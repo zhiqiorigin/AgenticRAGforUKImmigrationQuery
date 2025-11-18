@@ -1,1 +1,98 @@
-node_modules
+# ======================================
+# Node / pnpm
+# ======================================
+node_modules/
+pnpm-lock.yaml
+.pnpm-store/
+
+# ======================================
+# Build output
+# ======================================
+dist/
+build/
+out/
+coverage/
+
+# Apps build
+apps/*/dist/
+apps/*/build/
+
+# Vite build
+apps/frontend/dist/
+apps/frontend/.vite/
+
+# ======================================
+# Logs
+# ======================================
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+debug.log*
+
+# Logs directory
+logs/
+*.log
+*.log.*
+
+# ======================================
+# Environment
+# ======================================
+.env
+.env.*
+!.env.example
+
+# ======================================
+# OS / Editor
+# ======================================
+.DS_Store
+Thumbs.db
+
+# IntelliJ / WebStorm
+.idea/
+*.iml
+
+# VSCode
+.vscode/
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# ======================================
+# TypeScript
+# ======================================
+*.tsbuildinfo
+
+# Cache
+.tmp/
+.temp/
+.cache/
+.eslintcache/
+vite.config.timestamp-*
+
+# Turborepo / Nx / other monorepo tools (if used)
+.turbo/
+nx-out/
+nx-cache/
+
+# ======================================
+# Optional: test
+# ======================================
+.jest/
+*.test.js
+*.test.ts
+coverage/
+
+# ======================================
+# Optional: backend specific
+# ======================================
+apps/backend/.env
+apps/backend/dist/
+apps/backend/node_modules/
+
+# ======================================
+# Optional: frontend specific
+# ======================================
+apps/frontend/node_modules/
+apps/frontend/dist/
+apps/frontend/.vite/
+apps/frontend/.cache/
