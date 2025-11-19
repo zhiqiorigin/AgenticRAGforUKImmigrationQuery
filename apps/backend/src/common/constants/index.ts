@@ -1,0 +1,30 @@
+/**
+ * 通用常量定义
+ */
+
+export const HTTP_STATUS = {
+  SUCCESS: 200,
+  CREATED: 201,
+  BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  INTERNAL_ERROR: 500,
+} as const;
+
+export const ERROR_CODES = {
+  INVALID_INPUT: 'INVALID_INPUT',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  FORBIDDEN: 'FORBIDDEN',
+  NOT_FOUND: 'NOT_FOUND',
+  INTERNAL_ERROR: 'INTERNAL_ERROR',
+  RATE_LIMIT_EXCEEDED: 'RATE_LIMIT_EXCEEDED',
+  AI_PROCESSING_ERROR: 'AI_PROCESSING_ERROR',
+} as const;
+
+export const AI_MODES = {
+  RAG: 'rag',
+  AGENT: 'agent',
+  MULTIAGENT: 'multiagent',
+  MCP: 'mcp',
+} as const;
