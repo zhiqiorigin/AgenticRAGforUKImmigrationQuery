@@ -1,6 +1,6 @@
 # Memora — 企业级知识管理与智能对话的模块化 AI 系统（RAG → Agents → Multi‑Agent）
 
-[English](./Readme.md) | 简体中文
+[English](../Readme.md) | 简体中文
 
 Memora 致力于构建一个模块化、可扩展、面向企业级知识管理与智能对话的 AI 系统。从基础的 RAG 语义检索问答起步，逐步演进到具备工具使用能力的 Agent（含 MCP），最终实现多 Agent 协作的知识运营与内容生产。
 
