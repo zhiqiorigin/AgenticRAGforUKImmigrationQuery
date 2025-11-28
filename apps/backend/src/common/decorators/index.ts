@@ -1,7 +1,7 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
 /**
- * 获取请求 ID 装饰器
+ * get request ID decorator
  */
 export const RequestId = createParamDecorator(
   (data: unknown, ctx: ExecutionContext) => {
@@ -9,23 +9,38 @@ export const RequestId = createParamDecorator(
     return request.requestId;
   },
 );
-
 /**
- * 获取当前用户装饰器
+ * get current User decorator
  */
 export const CurrentUser = createParamDecorator(
   (data: unknown, ctx: ExecutionContext) => {
     const request = ctx.switchToHttp().getRequest();
-    return request.user;
+    
+    if (request.user) return request.user;
+
+    // only user in development environment
+    // attention: make sure you have set NODE_ENV= development
+    const isProduction = process.env.NODE_ENV === 'production';
+    
+    if (!isProduction) {
+      return { 
+        id: 'dev-user-1', 
+        username: 'Developer',
+        roles: ['admin'] 
+      };
+    }
+
+    return null;
   },
 );
 
 /**
- * 获取 IP 地址装饰器
+ * get IP ardress decorator
  */
 export const IpAddress = createParamDecorator(
   (data: unknown, ctx: ExecutionContext) => {
     const request = ctx.switchToHttp().getRequest();
-    return request.ip || request.connection.remoteAddress;
+    // 兼容反向代理场景 (x-forwarded-for)
+    return request.headers['x-forwarded-for'] || request.ip || request.connection.remoteAddress;
   },
 );

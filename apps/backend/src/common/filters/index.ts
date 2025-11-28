@@ -67,29 +67,3 @@ export class AllExceptionsFilter implements ExceptionFilter {
   }
 }
 
-/**
- * HTTP 异常过滤器
- */
-@Catch(HttpException)
-export class HttpExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(HttpExceptionFilter.name);
-
-  catch(exception: HttpException, host: ArgumentsHost) {
-    const ctx = host.switchToHttp();
-    const response = ctx.getResponse();
-    const request = ctx.getRequest();
-    const status = exception.getStatus();
-
-    this.logger.warn(
-      `HTTP Exception ${status}: ${exception.message}`,
-      exception.getResponse(),
-    );
-
-    response.status(status).json({
-      code: status,
-      message: exception.message,
-      timestamp: Date.now(),
-      path: request.url,
-    });
-  }
-}

@@ -8,7 +8,6 @@ import {
 import { Observable } from 'rxjs';
 import { tap, catchError } from 'rxjs/operators';
 import { generateRequestId } from '../utils';
-import { ApiResponse } from '../types';
 
 /**
  * 请求日志拦截器
@@ -41,39 +40,6 @@ export class LoggingInterceptor implements NestInterceptor {
           error.stack,
         );
         throw error;
-      }),
-    );
-  }
-}
-
-/**
- * 响应转换拦截器 - 统一 API 响应格式
- */
-@Injectable()
-export class TransformInterceptor implements NestInterceptor {
-  intercept(context: ExecutionContext, next: CallHandler): Observable<ApiResponse> {
-    const request = context.switchToHttp().getRequest();
-    const requestId = request.requestId;
-
-    return next.handle().pipe(
-      tap((data) => {
-        const response = context.switchToHttp().getResponse();
-        
-        // 如果已经是 ApiResponse 格式，直接返回
-        if (data && typeof data === 'object' && 'code' in data) {
-          return;
-        }
-
-        // 转换为标准 ApiResponse 格式
-        const transformedResponse: ApiResponse = {
-          code: '0',
-          message: 'Success',
-          data,
-          timestamp: Date.now(),
-          requestId,
-        };
-
-        response.json(transformedResponse);
       }),
     );
   }
