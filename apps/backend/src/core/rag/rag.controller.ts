@@ -13,7 +13,7 @@ import { LoggingInterceptor } from '@common/interceptors';
 import { CurrentUser } from '@common/decorators';
 import { Document } from '@langchain/core/documents';
 
-@Controller('api/rag')
+@Controller('rag')
 @UseGuards(RateLimitGuard)
 @UseInterceptors(LoggingInterceptor)
 export class RAGController {
