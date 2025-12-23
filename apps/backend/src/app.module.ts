@@ -5,6 +5,8 @@ import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { RAGModule } from './core/rag/rag.module';
+import { LLMModule } from './core/llm/llm.module';
+import { VectorizationModule } from './core/vectorization/vectorization.module';
 import { FilesModule } from './features/files/files.module';
 import { AllExceptionsFilter } from './common/filters';
 import { RequestIdInterceptor, LoggingInterceptor } from './common/interceptors';
@@ -27,6 +29,8 @@ import { RequestIdInterceptor, LoggingInterceptor } from './common/interceptors'
       }),
     }),
     RAGModule,
+    LLMModule,
+    VectorizationModule,
     FilesModule,
   ],
   controllers: [AppController],

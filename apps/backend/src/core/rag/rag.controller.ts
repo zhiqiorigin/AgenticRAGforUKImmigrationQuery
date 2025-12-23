@@ -7,11 +7,12 @@ import {
   Logger,
 } from '@nestjs/common';
 import { RagGenerationService } from './services/rag-generation.service';
-import { RagVectorService } from './services/rag-vector.service';
+import { RagRetrievalService } from './services/rag-retrieval.service';
 import { RateLimitGuard } from '@common/guards';
 import { LoggingInterceptor } from '@common/interceptors';
 import { CurrentUser } from '@common/decorators';
-import { Document } from '@langchain/core/documents';
+import { Inject } from '@nestjs/common';
+import type { VectorizationService } from '../vectorization/interfaces/vectorization.interface';
 
 @Controller('rag')
 @UseGuards(RateLimitGuard)
@@ -21,7 +22,9 @@ export class RAGController {
 
   constructor(
     private readonly generationService: RagGenerationService,
-    private readonly vectorService: RagVectorService,
+    private readonly retrievalService: RagRetrievalService,
+    @Inject('VectorizationService')
+    private readonly vectorizationService: VectorizationService,
   ) {}
 
   /**
@@ -30,10 +33,14 @@ export class RAGController {
    */
   @Post('chat')
   async chat(
-    @Body() body: { message: string },
+    @Body() body: { message: string; options?: any },
     @CurrentUser() user: any,
   ): Promise<any> {
-    return this.generationService.chat(body.message);
+    const response = await this.generationService.chat(body.message, body.options);
+    return {
+      success: true,
+      response,
+    };
   }
 
   /**
@@ -46,22 +53,33 @@ export class RAGController {
     @CurrentUser() user: any,
   ): Promise<any> {
     this.logger.log(`Ingesting text: ${body.text.substring(0, 20)}...`);
-    
-    const doc = new Document({
-      pageContent: body.text,
+
+    const document = {
+      id: `doc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      content: body.text,
       metadata: {
         ...body.metadata,
         uploadedBy: user?.id || 'anonymous',
         timestamp: new Date().toISOString(),
       },
-    });
-
-    await this.vectorService.addDocuments([doc]);
-    
-    return {
-      success: true,
-      message: 'Document ingested successfully',
     };
+
+    try {
+      await this.vectorizationService.addDocuments([document]);
+
+      return {
+        success: true,
+        message: 'Document ingested successfully',
+        documentId: document.id,
+      };
+    } catch (error) {
+      this.logger.error('Failed to ingest document', error);
+      return {
+        success: false,
+        message: 'Failed to ingest document',
+        error: error.message,
+      };
+    }
   }
 
   /**
@@ -70,23 +88,42 @@ export class RAGController {
    */
   @Post('query')
   async query(
-    @Body() body: { question: string },
+    @Body() body: {
+      question: string;
+      options?: {
+        topK?: number;
+        maxContextLength?: number;
+        generationOptions?: any;
+        advancedRetrieval?: boolean;
+      };
+    },
     @CurrentUser() user: any,
   ): Promise<any> {
     this.logger.log(`Querying: ${body.question}`);
 
-    // 1. 检索 (Retrieve)
-    const vectorStore = await this.vectorService.getVectorStore();
-    const results = await vectorStore.similaritySearch(body.question, 3); // Top 3
+    try {
+      // 使用新的完整RAG流程
+      const ragResult = await this.generationService.generateRAGAnswer(
+        body.question,
+        body.options || {}
+      );
 
-    this.logger.log(`Retrieved ${results.length} documents`);
-
-    // 2. 生成 (Generate)
-    const answer = await this.generationService.generateAnswer(
-      body.question,
-      results
-    );
-
-    return answer;
+      return {
+        success: true,
+        question: body.question,
+        answer: ragResult.answer,
+        citations: ragResult.citations,
+        usage: ragResult.usage,
+        metadata: ragResult.metadata,
+        retrieval: ragResult.retrieval,
+      };
+    } catch (error) {
+      this.logger.error('RAG query failed', error);
+      return {
+        success: false,
+        message: 'Failed to process query',
+        error: error.message,
+      };
+    }
   }
 }

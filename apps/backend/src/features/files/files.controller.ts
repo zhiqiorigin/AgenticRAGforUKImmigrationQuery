@@ -84,46 +84,4 @@ export class FilesController {
       file,
     };
   }
-
-  /**
-   * 创建向量化任务
-   */
-  @Post(':id/vectorize')
-  async createVectorizeJob(@Param('id') id: string) {
-    const job = await this.filesService.createVectorizeJob(id);
-    return {
-      success: true,
-      job: {
-        id: job.id,
-        fileId: job.fileId,
-        type: job.type,
-        status: job.status,
-        createdAt: job.createdAt,
-      },
-    };
-  }
-
-  /**
-   * 获取文件的所有任务
-   */
-  @Get(':id/jobs')
-  async getFileJobs(@Param('id') id: string) {
-    const jobs = await this.filesService.getFileJobs(id);
-    return {
-      success: true,
-      jobs,
-    };
-  }
-
-  /**
-   * 获取单个任务详情
-   */
-  @Get('jobs/:jobId')
-  async getJob(@Param('jobId') jobId: string) {
-    const job = await this.filesService.getJob(jobId);
-    return {
-      success: true,
-      job,
-    };
-  }
 }
