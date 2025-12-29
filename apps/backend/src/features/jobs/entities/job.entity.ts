@@ -49,6 +49,9 @@ export class JobEntity {
   @Column({ name: 'result_data', type: 'json', nullable: true })
   resultData?: any; // 任务结果数据 (e.g., chunkCount for vectorize)
 
+  @Column({ name: 'config', type: 'json', nullable: true })
+  config?: any; // 任务配置 (e.g., chunking options, embedding model)
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

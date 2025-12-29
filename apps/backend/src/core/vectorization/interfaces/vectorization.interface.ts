@@ -47,4 +47,60 @@ export interface VectorizationService {
     documentCount: number;
     collectionName: string;
   }>;
+
+  /**
+   * 处理文件：加载、切片、向量化、存储
+   */
+  processFile(
+    filePath: string,
+    fileId: string,
+    originalName: string,
+    chunkOptions?: ChunkOptions,
+  ): Promise<{ chunks: DocumentChunk[]; storedIds: string[] }>;
+
+  /**
+   * 切换嵌入模型
+   */
+  switchEmbeddingModel(provider: string, model: string): Promise<void>;
+
+  /**
+   * 获取当前嵌入配置
+   */
+  getCurrentEmbeddingConfig(): {
+    provider: string;
+    model: string;
+  };
+}
+
+// Loader 接口 - 负责读取文本
+export interface Loader {
+  load(filePath: string): Promise<string>;
+}
+
+// Chunker 接口 - 负责文本拆分
+export interface Chunker {
+  chunk(text: string, options?: ChunkOptions): Promise<DocumentChunk[]>;
+}
+
+export interface ChunkOptions {
+  chunkSize?: number;
+  chunkOverlap?: number;
+  metadata?: Record<string, any>;
+}
+
+// Embedder 接口 - 负责向量化
+export interface Embedder {
+  embed(texts: string[]): Promise<number[][]>;
+  getDimensions(): number;
+}
+
+// Store 接口 - 负责向量存储
+export interface VectorStore {
+  addDocuments(documents: DocumentChunk[]): Promise<string[]>;
+  similaritySearch(query: string, limit?: number): Promise<VectorSearchResult>;
+  deleteDocuments(ids: string[]): Promise<void>;
+  getStoreInfo(): Promise<{
+    documentCount: number;
+    collectionName: string;
+  }>;
 }

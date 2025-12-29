@@ -1,24 +1,45 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ChatOpenAI } from '@langchain/openai';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { HumanMessage, SystemMessage, AIMessage } from '@langchain/core/messages';
 import type { LLMService, LLMConfig, ChatMessage, ChatOptions, ChatResponse, LLMInfo, TokenUsage } from '../interfaces/llm.interface';
 
 @Injectable()
-export class DeepSeekLLMService implements LLMService {
+export class DeepSeekLLMService implements LLMService, OnModuleInit {
   private readonly logger = new Logger(DeepSeekLLMService.name);
   private chatModel: BaseChatModel;
+  private config: LLMConfig;
 
-  constructor(private config: LLMConfig) {
+  @Inject(ConfigService)
+  private configService: ConfigService;
+
+  constructor() {
+    // ConfigService will be injected automatically by NestJS
+    // We need to defer initialization to onModuleInit
+  }
+
+  async onModuleInit() {
+    this.config = {
+      provider: 'deepseek',
+      apiKey: this.configService.get<string>('DEEPSEEK_API_KEY'),
+      model: this.configService.get<string>('DEEPSEEK_MODEL') || 'deepseek-chat',
+      temperature: this.configService.get<number>('DEEPSEEK_TEMPERATURE') || 0.7,
+      maxTokens: this.configService.get<number>('DEEPSEEK_MAX_TOKENS'),
+      baseUrl: this.configService.get<string>('DEEPSEEK_BASE_URL') || 'https://api.deepseek.com/v1',
+    };
+
     this.chatModel = new ChatOpenAI({
-      openAIApiKey: config.apiKey,
-      modelName: config.model,
-      temperature: config.temperature || 0.7,
-      maxTokens: config.maxTokens,
+      openAIApiKey: this.config.apiKey,
+      modelName: this.config.model,
+      temperature: this.config.temperature,
+      maxTokens: this.config.maxTokens,
       configuration: {
-        baseURL: config.baseUrl || 'https://api.deepseek.com/v1',
+        baseURL: this.config.baseUrl,
       },
     });
+
+    this.logger.log(`DeepSeek LLM service initialized: ${this.config.model}`);
   }
 
   async chat(messages: ChatMessage[], options?: ChatOptions): Promise<ChatResponse> {

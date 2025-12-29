@@ -1,6 +1,7 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import type { LLMService, ChatMessage, ChatOptions, ChatResponse } from '../../llm/interfaces/llm.interface';
 import { RagRetrievalService } from './rag-retrieval.service';
+import { RagPromptService } from './rag-prompt.service';
 
 @Injectable()
 export class RagGenerationService {
@@ -10,8 +11,9 @@ export class RagGenerationService {
         @Inject('LLMService')
         private readonly llmService: LLMService,
         private readonly retrievalService: RagRetrievalService,
+        private readonly promptService: RagPromptService,
     ) {
-        this.logger.log('RAG Generation Service initialized with LLM and Retrieval services');
+        this.logger.log('RAG Generation Service initialized with LLM, Retrieval and Prompt services');
     }
 
     /**
@@ -76,17 +78,17 @@ export class RagGenerationService {
                 : await this.retrievalService.retrieveAndBuildContext(question, options);
 
             // 2. 构造RAG提示词
-            const prompt = this.retrievalService.buildRagPrompt(question, retrievalResult.context);
+            const promptTemplate = this.promptService.getBasicRagPrompt(question, retrievalResult.context);
 
             // 3. 调用LLM生成答案
             const messages: ChatMessage[] = [
                 {
                     role: 'system',
-                    content: '你是一个专业的知识库助手。请基于提供的上下文信息准确回答问题。'
+                    content: promptTemplate.systemPrompt
                 },
                 {
                     role: 'user',
-                    content: prompt
+                    content: promptTemplate.userPrompt
                 }
             ];
 

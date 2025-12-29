@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JobsController } from './jobs.controller';
 import { JobsService } from './jobs.service';
@@ -9,8 +9,8 @@ import { VectorizationModule } from '../../core/vectorization/vectorization.modu
 @Module({
   imports: [
     TypeOrmModule.forFeature([JobEntity]),
-    FilesModule, // 导入文件模块以使用FilesService
-    VectorizationModule, // 导入向量化模块
+    forwardRef(() => FilesModule), // 使用 forwardRef 打破循环依赖
+    forwardRef(() => VectorizationModule), // 使用 forwardRef 打破循环依赖
   ],
   controllers: [JobsController],
   providers: [JobsService],

@@ -1,22 +1,43 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ChatOpenAI } from '@langchain/openai';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { HumanMessage, SystemMessage, AIMessage } from '@langchain/core/messages';
 import type { LLMService, LLMConfig, ChatMessage, ChatOptions, ChatResponse, LLMInfo, TokenUsage } from '../interfaces/llm.interface';
 
 @Injectable()
-export class OpenAILLMService implements LLMService {
+export class OpenAILLMService implements LLMService, OnModuleInit {
   private readonly logger = new Logger(OpenAILLMService.name);
   private chatModel: BaseChatModel;
+  private config: LLMConfig;
 
-  constructor(private config: LLMConfig) {
+  @Inject(ConfigService)
+  private configService: ConfigService;
+
+  constructor() {
+    // ConfigService will be injected automatically by NestJS
+    // We need to defer initialization to onModuleInit
+  }
+
+  async onModuleInit() {
+    this.config = {
+      provider: 'openai',
+      apiKey: this.configService.get<string>('OPENAI_API_KEY'),
+      model: this.configService.get<string>('OPENAI_MODEL') || 'gpt-3.5-turbo',
+      temperature: this.configService.get<number>('OPENAI_TEMPERATURE') || 0.7,
+      maxTokens: this.configService.get<number>('OPENAI_MAX_TOKENS'),
+      baseUrl: this.configService.get<string>('OPENAI_BASE_URL'),
+    };
+
     this.chatModel = new ChatOpenAI({
-      openAIApiKey: config.apiKey,
-      modelName: config.model,
-      temperature: config.temperature || 0.7,
-      maxTokens: config.maxTokens,
-      configuration: config.baseUrl ? { baseURL: config.baseUrl } : undefined,
+      openAIApiKey: this.config.apiKey,
+      modelName: this.config.model,
+      temperature: this.config.temperature,
+      maxTokens: this.config.maxTokens,
+      configuration: this.config.baseUrl ? { baseURL: this.config.baseUrl } : undefined,
     });
+
+    this.logger.log(`OpenAI LLM service initialized: ${this.config.model}`);
   }
 
   async chat(messages: ChatMessage[], options?: ChatOptions): Promise<ChatResponse> {

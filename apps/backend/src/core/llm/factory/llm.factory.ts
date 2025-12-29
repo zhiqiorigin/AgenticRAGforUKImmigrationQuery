@@ -1,5 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
-import type { LLMService, LLMConfig } from '../interfaces/llm.interface';
+import { Injectable, Logger, Inject } from '@nestjs/common';
+import type { LLMService } from '../interfaces/llm.interface';
 import { OpenAILLMService } from '../providers/openai.llm';
 import { OllamaLLMService } from '../providers/ollama.llm';
 import { DeepSeekLLMService } from '../providers/deepseek.llm';
@@ -8,24 +8,33 @@ import { DeepSeekLLMService } from '../providers/deepseek.llm';
 export class LLMFactory {
   private readonly logger = new Logger(LLMFactory.name);
 
+  constructor(
+    @Inject(OpenAILLMService)
+    private openAILLMService: OpenAILLMService,
+    @Inject(OllamaLLMService)
+    private ollamaLLMService: OllamaLLMService,
+    @Inject(DeepSeekLLMService)
+    private deepSeekLLMService: DeepSeekLLMService,
+  ) {}
+
   /**
    * 创建LLM服务实例
    */
-  createLLMService(config: LLMConfig): LLMService {
-    this.logger.log(`Creating LLM service: ${config.provider} - ${config.model}`);
+  createLLMService(provider: string): LLMService {
+    this.logger.log(`Creating LLM service for provider: ${provider}`);
 
-    switch (config.provider) {
+    switch (provider) {
       case 'openai':
-        return new OpenAILLMService(config);
+        return this.openAILLMService;
 
       case 'ollama':
-        return new OllamaLLMService(config);
+        return this.ollamaLLMService;
 
       case 'deepseek':
-        return new DeepSeekLLMService(config);
+        return this.deepSeekLLMService;
 
       default:
-        throw new Error(`Unsupported LLM provider: ${config.provider}`);
+        throw new Error(`Unsupported LLM provider: ${provider}`);
     }
   }
 
@@ -34,21 +43,6 @@ export class LLMFactory {
    */
   createFromEnv(): LLMService {
     const provider = process.env.LLM_PROVIDER || 'ollama';
-    const model = process.env.LLM_MODEL || 'deepseek-r1:8b';
-    const apiKey = process.env.LLM_API_KEY;
-    const baseUrl = process.env.LLM_BASE_URL;
-    const temperature = parseFloat(process.env.LLM_TEMPERATURE || '0.7');
-    const maxTokens = parseInt(process.env.LLM_MAX_TOKENS || '4096');
-
-    const config: LLMConfig = {
-      provider: provider as any,
-      model,
-      apiKey,
-      baseUrl,
-      temperature,
-      maxTokens,
-    };
-
-    return this.createLLMService(config);
+    return this.createLLMService(provider);
   }
 }

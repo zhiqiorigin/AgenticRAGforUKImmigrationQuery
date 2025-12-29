@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FilesController } from './files.controller';
 import { FilesService } from './files.service';
@@ -11,7 +11,7 @@ import { S3StorageService } from './storage/s3-storage.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([FileEntity]),
-    JobsModule, // 导入作业模块
+    forwardRef(() => JobsModule), // 使用 forwardRef 打破循环依赖
   ],
   controllers: [FilesController],
   providers: [
@@ -21,6 +21,6 @@ import { S3StorageService } from './storage/s3-storage.service';
       useClass: process.env.STORAGE_TYPE === 's3' ? S3StorageService : LocalStorageService,
     },
   ],
-  exports: [FilesService],
+  exports: [FilesService, 'STORAGE_SERVICE'], // 导出存储服务
 })
 export class FilesModule {}

@@ -1,8 +1,7 @@
-import { Injectable, Logger, NotFoundException, Inject } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { FileEntity, FileStatus } from './entities/file.entity';
-import { RagDocumentService } from '../../core/rag/services/rag-document.service';
 import { JobsService } from '../jobs/jobs.service';
 import type { StorageService } from './storage/storage.interface';
 
@@ -13,7 +12,7 @@ export class FilesService {
   constructor(
     @InjectRepository(FileEntity)
     private fileRepository: Repository<FileEntity>,
-    private ragDocumentService: RagDocumentService,
+    @Inject(forwardRef(() => JobsService)) // 使用 forwardRef 注入
     private jobsService: JobsService,
     @Inject('STORAGE_SERVICE') private storageService: StorageService,
   ) {}

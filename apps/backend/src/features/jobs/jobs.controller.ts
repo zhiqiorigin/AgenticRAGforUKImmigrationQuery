@@ -1,5 +1,5 @@
-import { Controller, Post, Get, Delete, Param, Query, Logger } from '@nestjs/common';
-import { JobsService } from './jobs.service';
+import { Controller, Post, Get, Delete, Param, Query, Body, Logger } from '@nestjs/common';
+import { JobsService, VectorizeJobConfig } from './jobs.service';
 import { JobType, JobStatus } from './entities/job.entity';
 
 @Controller('jobs')
@@ -10,10 +10,40 @@ export class JobsController {
 
   /**
    * 创建向量化任务
+   * 
+   * @example
+   * POST /jobs/vectorize/file-123
+   * {
+   *   "config": {
+   *     "chunking": {
+   *       "chunkSize": 500,
+   *       "chunkOverlap": 50
+   *     },
+   *     "embedding": {
+   *       "provider": "openai",
+   *       "model": "text-embedding-ada-002"
+   *     },
+   *     "metadata": {
+   *       "priority": "high"
+   *     }
+   *   }
+   * }
+   * 
+   * @example
+   * POST /jobs/vectorize/file-123
+   * {} // 使用默认配置
    */
   @Post('vectorize/:resourceId')
-  async createVectorizeJob(@Param('resourceId') resourceId: string) {
-    const job = await this.jobsService.createVectorizeJob(resourceId);
+  async createVectorizeJob(
+    @Param('resourceId') resourceId: string,
+    @Body() body?: { config?: VectorizeJobConfig },
+  ) {
+    const job = await this.jobsService.createVectorizeJob(
+      resourceId,
+      'file', // 默认资源类型
+      body?.config, // 如果 body 或 config 不存在，会传递 undefined
+    );
+
     return {
       success: true,
       job: {
@@ -22,6 +52,7 @@ export class JobsController {
         resourceType: job.resourceType,
         type: job.type,
         status: job.status,
+        config: job.config, // 如果没有配置，会是 null
         createdAt: job.createdAt,
       },
     };

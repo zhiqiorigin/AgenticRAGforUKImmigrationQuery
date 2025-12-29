@@ -1,5 +1,6 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import type { VectorizationService, VectorSearchResult, DocumentChunk } from '../../vectorization/interfaces/vectorization.interface';
+import { RagPromptService, PromptTemplate } from './rag-prompt.service';
 
 @Injectable()
 export class RagRetrievalService {
@@ -8,6 +9,7 @@ export class RagRetrievalService {
   constructor(
     @Inject('VectorizationService')
     private readonly vectorizationService: VectorizationService,
+    private readonly promptService: RagPromptService,
   ) {}
 
   /**
@@ -84,24 +86,6 @@ export class RagRetrievalService {
     }
 
     return context.trim();
-  }
-
-  /**
-   * 构造RAG提示词
-   */
-  buildRagPrompt(question: string, context: string): string {
-    return `你是一个专业的知识库助手。请基于以下提供的上下文信息回答用户问题。
-
-上下文信息:
-${context}
-
-请注意：
-1. 如果上下文信息中包含答案，请基于上下文进行回答
-2. 如果上下文信息不足以回答问题，请明确说明"根据现有知识库无法回答"
-3. 保持回答准确、客观，并引用上下文中的关键信息
-4. 回答要简洁明了，直接切入重点
-
-问题：${question}`;
   }
 
   /**
