@@ -10,9 +10,11 @@ import {
   ParseFilePipe,
   MaxFileSizeValidator,
   FileTypeValidator,
+  Body,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { FilesService } from './files.service';
+import { UploadFileDto } from './dtos/upload-file.dto';
 
 @Controller('files')
 export class FilesController {
@@ -37,11 +39,12 @@ export class FilesController {
       }),
     )
     file: Express.Multer.File,
+    @Body() uploadDto: UploadFileDto,
   ) {
-    this.logger.log(`Uploading file: ${file.originalname}`);
+    this.logger.log(`Uploading file: ${file.originalname} to knowledge base: ${uploadDto.knowledgeBaseId}`);
 
     // 保存文件到磁盘和数据库
-    const savedFile = await this.filesService.saveFile(file);
+    const savedFile = await this.filesService.saveFile(file, uploadDto.knowledgeBaseId);
 
     return {
       success: true,

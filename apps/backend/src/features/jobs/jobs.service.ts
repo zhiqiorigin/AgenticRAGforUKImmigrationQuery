@@ -3,28 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { JobEntity, JobType, JobStatus } from './entities/job.entity';
 import { FilesService } from '../files/files.service';
+import { KnowledgeBaseService } from '../knowledgeBase/knowledgeBase.service';
 import type {
   VectorizationService,
   ChunkOptions,
 } from '../../core/vectorization/interfaces/vectorization.interface';
-
-/**
- * 向量化任务配置
- */
-export interface VectorizeJobConfig {
-  /** 文本拆分配置 */
-  chunking?: {
-    chunkSize?: number;
-    chunkOverlap?: number;
-  };
-  /** 嵌入模型配置 */
-  embedding?: {
-    provider?: string;
-    model?: string;
-  };
-  /** 其他元数据 */
-  metadata?: Record<string, any>;
-}
 
 @Injectable()
 export class JobsService {
@@ -37,33 +20,36 @@ export class JobsService {
     private vectorizationService: VectorizationService,
     @Inject(forwardRef(() => FilesService)) // 使用 forwardRef 注入
     private filesService: FilesService,
+    @Inject(forwardRef(() => KnowledgeBaseService))
+    private knowledgeBaseService: KnowledgeBaseService,
   ) {}
 
   /**
    * 创建向量化任务
    */
   async createVectorizeJob(
-    resourceId: string,
-    resourceType: string = 'file',
-    config?: VectorizeJobConfig,
+    fileId: string,
+    knowledgeBaseId: string,
   ): Promise<JobEntity> {
-    // 验证配置参数（可选）
-    if (config) {
-      this.validateVectorizeConfig(config);
-    }
+    // 获取知识库配置作为快照
+    const knowledgeBase = await this.knowledgeBaseService.findOne(knowledgeBaseId);
+    const configSnapshot = {
+      embedding: knowledgeBase.embeddingConfig,
+      chunk: knowledgeBase.defaultChunkConfig,
+    };
 
     // 创建任务记录
     const job = this.jobRepository.create({
-      resourceId,
-      resourceType,
+      fileId,
+      knowledgeBaseId,
       type: JobType.VECTORIZE,
-      status: JobStatus.PENDING,
-      config: config || null, // 明确处理 undefined -> null
+      status: JobStatus.CREATED,
+      configSnapshot,
     });
 
     const savedJob = await this.jobRepository.save(job);
     this.logger.log(
-      `Vectorize job created: ${savedJob.id} for resource: ${resourceId}`,
+      `Vectorize job created: ${savedJob.id} for file: ${fileId} in KB: ${knowledgeBaseId}`,
     );
 
     // 异步处理任务
@@ -79,28 +65,31 @@ export class JobsService {
    */
   private async processVectorizeJob(job: JobEntity): Promise<void> {
     try {
-      // 更新任务状态为处理中
-      await this.updateJobStatus(job.id, JobStatus.PROCESSING);
+      // 更新任务状态为队列中
+      await this.updateJobStatus(job.id, JobStatus.QUEUED);
+
+      // 设置开始时间
+      job.startedAt = new Date();
+      await this.jobRepository.save(job);
 
       // 获取文件信息
-      const file = await this.filesService.findOne(job.resourceId);
+      const file = await this.filesService.findOne(job.fileId);
 
-      // 获取任务配置，如果没有则使用默认配置
-      const config: VectorizeJobConfig = job.config || {};
+      // 使用配置快照
+      const config = job.configSnapshot;
 
       // 构建切片选项
       const chunkOptions: ChunkOptions = {
-        // 直接展开 chunking 配置，让 TextChunker 处理默认值
-        ...config.chunking,
+        chunkSize: config.chunk.chunkSize,
+        chunkOverlap: config.chunk.chunkOverlap,
         metadata: {
-          resource_type: job.resourceType,
+          file_id: job.fileId,
+          knowledge_base_id: job.knowledgeBaseId,
           job_id: job.id,
-          ...config.metadata,
         },
       };
 
       // 如果指定了嵌入模型，先切换模型
-      // 注意：这个切换是全局的，如果有并发任务可能会有问题
       if (config.embedding?.provider && config.embedding?.model) {
         await this.vectorizationService.switchEmbeddingModel(
           config.embedding.provider,
@@ -111,18 +100,22 @@ export class JobsService {
       // 使用向量化服务处理整个流程：加载、切片、向量化、存储
       const { chunks } = await this.vectorizationService.processFile(
         file.storagePath,
-        job.resourceId,
+        job.fileId,
         file.originalName,
         chunkOptions,
       );
 
       // 更新任务状态为完成
-      await this.updateJobStatus(job.id, JobStatus.DONE, {
+      job.finishedAt = new Date();
+      job.resultData = {
         chunkCount: chunks.length,
-        config: config, // 保存使用的配置
-      });
+        vectorCount: chunks.length, // 假设每个chunk产生一个向量
+        durationMs: job.finishedAt.getTime() - job.startedAt.getTime(),
+      };
+      await this.updateJobStatus(job.id, JobStatus.DONE, job.resultData);
     } catch (error) {
       // 更新任务状态为失败
+      job.finishedAt = new Date();
       await this.updateJobStatus(
         job.id,
         JobStatus.FAILED,
@@ -130,52 +123,6 @@ export class JobsService {
         error.message,
       );
       throw error;
-    }
-  }
-
-  /**
-   * 验证向量化配置
-   */
-  private validateVectorizeConfig(config: VectorizeJobConfig): void {
-    // 验证 chunkSize
-    if (config.chunking?.chunkSize !== undefined) {
-      if (
-        config.chunking.chunkSize < 100 ||
-        config.chunking.chunkSize > 10000
-      ) {
-        throw new Error('chunkSize must be between 100 and 10000');
-      }
-    }
-
-    // 验证 chunkOverlap
-    if (config.chunking?.chunkOverlap !== undefined) {
-      if (
-        config.chunking.chunkOverlap < 0 ||
-        config.chunking.chunkOverlap >= (config.chunking.chunkSize || 1000)
-      ) {
-        throw new Error('chunkOverlap must be >= 0 and < chunkSize');
-      }
-    }
-
-    // 验证 embedding provider
-    if (config.embedding?.provider) {
-      const validProviders = ['ollama', 'openai'];
-      if (!validProviders.includes(config.embedding.provider)) {
-        throw new Error(
-          `Invalid embedding provider: ${config.embedding.provider}. Must be one of: ${validProviders.join(', ')}`,
-        );
-      }
-    }
-
-    // 验证 embedding model
-    if (config.embedding?.model) {
-      // 这里可以添加更具体的模型验证逻辑
-      if (
-        typeof config.embedding.model !== 'string' ||
-        config.embedding.model.trim().length === 0
-      ) {
-        throw new Error('embedding model must be a non-empty string');
-      }
     }
   }
 
@@ -197,6 +144,11 @@ export class JobsService {
     if (resultData) job.resultData = resultData;
     if (errorMessage) job.errorMessage = errorMessage;
 
+    if (status === JobStatus.FAILED && job.retryCount < 3) {
+      job.retryCount += 1;
+      // 可以在这里添加重试逻辑
+    }
+
     return this.jobRepository.save(job);
   }
 
@@ -212,14 +164,21 @@ export class JobsService {
   }
 
   /**
-   * 获取资源的所有任务
+   * 获取文件的所有任务
    */
-  async getResourceJobs(
-    resourceId: string,
-    resourceType: string = 'file',
-  ): Promise<JobEntity[]> {
+  async getFileJobs(fileId: string): Promise<JobEntity[]> {
     return this.jobRepository.find({
-      where: { resourceId, resourceType },
+      where: { fileId },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  /**
+   * 获取知识库的所有任务
+   */
+  async getKnowledgeBaseJobs(knowledgeBaseId: string): Promise<JobEntity[]> {
+    return this.jobRepository.find({
+      where: { knowledgeBaseId },
       order: { createdAt: 'DESC' },
     });
   }
@@ -270,7 +229,7 @@ export class JobsService {
         // 这里需要获取所有相关的文档ID，但目前VectorizationService没有提供按前缀删除的方法
         // TODO: 需要在VectorizationService中添加按资源ID删除文档的方法
         this.logger.log(
-          `TODO: Delete vectors for job: ${jobId} (resource: ${job.resourceId})`,
+          `TODO: Delete vectors for job: ${jobId} (file: ${job.fileId})`,
         );
       } catch (error) {
         this.logger.warn(`Failed to delete vectors: ${error.message}`);

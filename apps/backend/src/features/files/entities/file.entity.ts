@@ -4,7 +4,11 @@ import {
   PrimaryGeneratedColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  ManyToOne,
+  JoinColumn,
+  Index,
 } from 'typeorm';
+import { KnowledgeBaseEntity } from '../../knowledgeBase/knowledgeBase.entity';
 
 export enum FileStatus {
   UPLOADED = 'uploaded',
@@ -12,6 +16,7 @@ export enum FileStatus {
 }
 
 @Entity('files')
+@Index(['knowledgeBaseId', 'originalName'], { unique: true })
 export class FileEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -37,6 +42,14 @@ export class FileEntity {
     default: FileStatus.UPLOADED,
   })
   status: FileStatus; // 文件状态
+
+  @Column({ name: 'knowledge_base_id' })
+  @Index()
+  knowledgeBaseId: string;
+
+  @ManyToOne(() => KnowledgeBaseEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'knowledge_base_id' })
+  knowledgeBase: KnowledgeBaseEntity;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

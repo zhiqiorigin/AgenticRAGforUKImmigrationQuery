@@ -20,7 +20,7 @@ export class FilesService {
   /**
    * 保存文件到存储
    */
-  async saveFile(file: Express.Multer.File): Promise<FileEntity> {
+  async saveFile(file: Express.Multer.File, knowledgeBaseId: string): Promise<FileEntity> {
     const timestamp = Date.now();
     const filename = `${timestamp}-${file.originalname}`;
 
@@ -35,11 +35,11 @@ export class FilesService {
       size: file.size,
       storagePath,
       status: FileStatus.UPLOADED,
+      knowledgeBaseId,
     });
 
     const savedFile = await this.fileRepository.save(fileEntity);
-    this.logger.log(`File saved: ${savedFile.id} - ${file.originalname}`);
-
+    this.logger.log(`File saved: ${savedFile.id} - ${file.originalname} for knowledge base: ${knowledgeBaseId}`);
     return savedFile;
   }
 
@@ -71,7 +71,7 @@ export class FilesService {
 
     // 1. 删除相关的作业调度
     try {
-      const jobs = await this.jobsService.getResourceJobs(id, 'file');
+      const jobs = await this.jobsService.getFileJobs(id);
       for (const job of jobs) {
         await this.jobsService.deleteJob(job.id);
       }

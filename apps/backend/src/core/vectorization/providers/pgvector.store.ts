@@ -127,7 +127,6 @@ export class PGVectorStoreProvider implements VectorStore, OnModuleInit {
       for (const id of ids) {
         await this.vectorStore.delete({ filter: { id } });
       }
-
       this.logger.log(`Successfully deleted ${ids.length} documents`);
     } catch (error) {
       this.logger.error('Failed to delete documents', error);
@@ -148,11 +147,9 @@ export class PGVectorStoreProvider implements VectorStore, OnModuleInit {
    */
   async getStoreInfo() {
     try {
-      // 尝试获取文档数量（如果 PGVectorStore 提供此方法）
-      let documentCount = 0;
-      if (typeof (this.vectorStore as any).getDocumentCount === 'function') {
-        documentCount = await (this.vectorStore as any).getDocumentCount();
-      }
+      // 获取文档数量：直接查询数据库表
+      const result = await (this.vectorStore as any).client.query(`SELECT COUNT(*) as count FROM ${this.collectionName}`);
+      const documentCount = parseInt(result.rows[0].count, 10);
 
       return {
         documentCount,

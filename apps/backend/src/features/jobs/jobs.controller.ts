@@ -1,5 +1,5 @@
 import { Controller, Post, Get, Delete, Param, Query, Body, Logger } from '@nestjs/common';
-import { JobsService, VectorizeJobConfig } from './jobs.service';
+import { JobsService } from './jobs.service';
 import { JobType, JobStatus } from './entities/job.entity';
 
 @Controller('jobs')
@@ -12,47 +12,33 @@ export class JobsController {
    * 创建向量化任务
    * 
    * @example
-   * POST /jobs/vectorize/file-123
+   * POST /jobs/vectorize
    * {
-   *   "config": {
-   *     "chunking": {
-   *       "chunkSize": 500,
-   *       "chunkOverlap": 50
-   *     },
-   *     "embedding": {
-   *       "provider": "openai",
-   *       "model": "text-embedding-ada-002"
-   *     },
-   *     "metadata": {
-   *       "priority": "high"
-   *     }
-   *   }
+   *   "fileId": "file-123",
+   *   "knowledgeBaseId": "kb-456"
    * }
-   * 
-   * @example
-   * POST /jobs/vectorize/file-123
-   * {} // 使用默认配置
    */
-  @Post('vectorize/:resourceId')
+  @Post('vectorize')
   async createVectorizeJob(
-    @Param('resourceId') resourceId: string,
-    @Body() body?: { config?: VectorizeJobConfig },
+    @Body() body: {
+      fileId: string;
+      knowledgeBaseId: string;
+    },
   ) {
     const job = await this.jobsService.createVectorizeJob(
-      resourceId,
-      'file', // 默认资源类型
-      body?.config, // 如果 body 或 config 不存在，会传递 undefined
+      body.fileId,
+      body.knowledgeBaseId,
     );
 
     return {
       success: true,
       job: {
         id: job.id,
-        resourceId: job.resourceId,
-        resourceType: job.resourceType,
+        fileId: job.fileId,
+        knowledgeBaseId: job.knowledgeBaseId,
         type: job.type,
         status: job.status,
-        config: job.config, // 如果没有配置，会是 null
+        configSnapshot: job.configSnapshot,
         createdAt: job.createdAt,
       },
     };
@@ -71,11 +57,23 @@ export class JobsController {
   }
 
   /**
-   * 获取资源的所有任务
+   * 获取文件的所有任务
    */
-  @Get('resource/:resourceId')
-  async getResourceJobs(@Param('resourceId') resourceId: string) {
-    const jobs = await this.jobsService.getResourceJobs(resourceId);
+  @Get('file/:fileId')
+  async getFileJobs(@Param('fileId') fileId: string) {
+    const jobs = await this.jobsService.getFileJobs(fileId);
+    return {
+      success: true,
+      jobs,
+    };
+  }
+
+  /**
+   * 获取知识库的所有任务
+   */
+  @Get('knowledgebase/:knowledgeBaseId')
+  async getKnowledgeBaseJobs(@Param('knowledgeBaseId') knowledgeBaseId: string) {
+    const jobs = await this.jobsService.getKnowledgeBaseJobs(knowledgeBaseId);
     return {
       success: true,
       jobs,

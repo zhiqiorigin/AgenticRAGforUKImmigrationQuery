@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { FilesModule } from '../../features/files/files.module';
 import { VectorizationService } from './vectorization.service';
+import { VectorizationController } from './vectorization.controller';
 import { FileLoader } from './providers/file.loader';
 import { TextChunker } from './providers/text.chunker';
 import { LangChainEmbedder } from './providers/langchain.embedder';
@@ -12,6 +13,7 @@ import { PGVectorStoreProvider } from './providers/pgvector.store';
     ConfigModule,
     forwardRef(() => FilesModule), // 使用 forwardRef 打破循环依赖
   ],
+  controllers: [VectorizationController],
   providers: [
     // 核心服务
     VectorizationService,
