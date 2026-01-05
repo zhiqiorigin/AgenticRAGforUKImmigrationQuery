@@ -6,9 +6,10 @@ import { RagRetrievalService } from './services/rag-retrieval.service';
 import { RagPromptService } from './services/rag-prompt.service';
 import { LLMModule } from '../llm/llm.module';
 import { VectorizationModule } from '../vectorization/vectorization.module';
+import { KnowledgeBaseModule } from '../../features/knowledgeBase/knowledgeBase.module';
 
 @Module({
-  imports: [ConfigModule, LLMModule, VectorizationModule],
+  imports: [ConfigModule, LLMModule, VectorizationModule, KnowledgeBaseModule],
   controllers: [RAGController],
   providers: [RagGenerationService, RagRetrievalService, RagPromptService],
   exports: [RagGenerationService, RagRetrievalService, RagPromptService],

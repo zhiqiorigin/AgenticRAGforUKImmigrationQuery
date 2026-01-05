@@ -5,14 +5,13 @@ import {
   UseGuards,
   UseInterceptors,
   Logger,
+  BadRequestException,
 } from '@nestjs/common';
 import { RagGenerationService } from './services/rag-generation.service';
-import { RagRetrievalService } from './services/rag-retrieval.service';
 import { RateLimitGuard } from '@common/guards';
 import { LoggingInterceptor } from '@common/interceptors';
 import { CurrentUser } from '@common/decorators';
-import { Inject } from '@nestjs/common';
-import type { VectorizationService } from '../vectorization/interfaces/vectorization.interface';
+import { KnowledgeBaseService } from '../../features/knowledgeBase/knowledgeBase.service';
 
 @Controller('rag')
 @UseGuards(RateLimitGuard)
@@ -22,65 +21,8 @@ export class RAGController {
 
   constructor(
     private readonly generationService: RagGenerationService,
-    private readonly retrievalService: RagRetrievalService,
-    @Inject('VectorizationService')
-    private readonly vectorizationService: VectorizationService,
+    private readonly knowledgeBaseService: KnowledgeBaseService,
   ) {}
-
-  /**
-   * 基础对话接口 (Pure Chat)
-   * 用于测试 LLM 连接，不涉及向量检索
-   */
-  @Post('chat')
-  async chat(
-    @Body() body: { message: string; options?: any },
-    @CurrentUser() user: any,
-  ): Promise<any> {
-    const response = await this.generationService.chat(body.message, body.options);
-    return {
-      success: true,
-      response,
-    };
-  }
-
-  /**
-   * 文档上传接口 (Ingest)
-   * 将文本转换为向量并存入数据库
-   */
-  @Post('ingest')
-  async ingest(
-    @Body() body: { text: string; metadata?: any },
-    @CurrentUser() user: any,
-  ): Promise<any> {
-    this.logger.log(`Ingesting text: ${body.text.substring(0, 20)}...`);
-
-    const document = {
-      id: `doc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-      content: body.text,
-      metadata: {
-        ...body.metadata,
-        uploadedBy: user?.id || 'anonymous',
-        timestamp: new Date().toISOString(),
-      },
-    };
-
-    try {
-      await this.vectorizationService.addDocuments([document]);
-
-      return {
-        success: true,
-        message: 'Document ingested successfully',
-        documentId: document.id,
-      };
-    } catch (error) {
-      this.logger.error('Failed to ingest document', error);
-      return {
-        success: false,
-        message: 'Failed to ingest document',
-        error: error.message,
-      };
-    }
-  }
 
   /**
    * RAG 问答接口 (Query)
@@ -90,6 +32,8 @@ export class RAGController {
   async query(
     @Body() body: {
       question: string;
+      knowledgeBaseId?: string; // 知识库ID (用于查找 vectorNamespace)
+      vectorNamespace?: string; // 直接指定向量库表名 (可选，优先级高于 knowledgeBaseId)
       options?: {
         topK?: number;
         maxContextLength?: number;
@@ -102,17 +46,54 @@ export class RAGController {
     this.logger.log(`Querying: ${body.question}`);
 
     try {
+      // 确定使用的向量库名称和嵌入模型配置
+      let collectionName = body.vectorNamespace;
+      let embeddingConfig;
+
+      // 如果指定了 knowledgeBaseId，则查询 KB 信息
+      if (body.knowledgeBaseId) {
+        try {
+          const kb = await this.knowledgeBaseService.findOne(body.knowledgeBaseId);
+          // 如果没有直接指定 vectorNamespace，则使用 KB 的
+          if (!collectionName) {
+            collectionName = kb.vectorNamespace;
+          }
+          // 获取嵌入模型配置
+          embeddingConfig = kb.embeddingConfig;
+        } catch (error) {
+          this.logger.warn(`Knowledge base not found: ${body.knowledgeBaseId}`);
+          if (!collectionName) {
+             throw new BadRequestException(`Invalid knowledgeBaseId: ${body.knowledgeBaseId}`);
+          }
+        }
+      }
+
+      // 如果两者都没传，默认使用 documents
+      if (!collectionName) {
+        collectionName = 'documents';
+        this.logger.warn('No vectorNamespace or knowledgeBaseId provided, using default "documents"');
+      }
+
+      this.logger.log(`Using vector collection: ${collectionName}`);
+      if (embeddingConfig) {
+        this.logger.log(`Using embedding config: ${JSON.stringify(embeddingConfig)}`);
+      }
+
       // 使用新的完整RAG流程
       const ragResult = await this.generationService.generateRAGAnswer(
         body.question,
-        body.options || {}
+        {
+          ...(body.options || {}),
+          collectionName, // 传入向量库名称
+          embeddingConfig, // 传入嵌入模型配置
+        }
       );
 
       return {
         success: true,
         question: body.question,
         answer: ragResult.answer,
-        citations: ragResult.citations,
+        citations: ragResult.citations, // 这里包含了信息源
         usage: ragResult.usage,
         metadata: ragResult.metadata,
         retrieval: ragResult.retrieval,

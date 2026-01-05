@@ -26,22 +26,36 @@ export class JobsService {
 
   /**
    * 创建向量化任务
+   * @param fileId 文件ID
+   * @param knowledgeBaseId 可选的知识库ID，如果不提供则从文件记录中自动获取
    */
   async createVectorizeJob(
     fileId: string,
-    knowledgeBaseId: string,
+    knowledgeBaseId?: string,
   ): Promise<JobEntity> {
+    // 获取文件信息
+    const file = await this.filesService.findOne(fileId);
+    console.log(file.knowledgeBaseId)
+    // 如果没有提供 knowledgeBaseId，从文件记录中获取
+    const targetKnowledgeBaseId = knowledgeBaseId || file.knowledgeBaseId;
+
+    // 确保 knowledgeBaseId 不为空
+    if (!targetKnowledgeBaseId) {
+      throw new Error(`File ${fileId} does not belong to any knowledge base. Please provide knowledgeBaseId explicitly or ensure the file is properly associated with a knowledge base.`);
+    }
+
     // 获取知识库配置作为快照
-    const knowledgeBase = await this.knowledgeBaseService.findOne(knowledgeBaseId);
+    const knowledgeBase = await this.knowledgeBaseService.findOne(targetKnowledgeBaseId);
     const configSnapshot = {
       embedding: knowledgeBase.embeddingConfig,
       chunk: knowledgeBase.defaultChunkConfig,
+      vectorNamespace: knowledgeBase.vectorNamespace,
     };
 
     // 创建任务记录
     const job = this.jobRepository.create({
       fileId,
-      knowledgeBaseId,
+      knowledgeBaseId: targetKnowledgeBaseId,
       type: JobType.VECTORIZE,
       status: JobStatus.CREATED,
       configSnapshot,
@@ -103,6 +117,7 @@ export class JobsService {
         job.fileId,
         file.originalName,
         chunkOptions,
+        config.vectorNamespace,
       );
 
       // 更新任务状态为完成
@@ -225,11 +240,17 @@ export class JobsService {
     if (job.type === JobType.VECTORIZE && job.status === JobStatus.DONE) {
       try {
         // 删除所有相关的向量文档
-        // 向量文档ID格式为: ${resourceId}_chunk_${index}
-        // 这里需要获取所有相关的文档ID，但目前VectorizationService没有提供按前缀删除的方法
-        // TODO: 需要在VectorizationService中添加按资源ID删除文档的方法
+        // 使用 configSnapshot 中的 vectorNamespace，如果不存在则使用默认值
+        const vectorNamespace = job.configSnapshot?.vectorNamespace;
+        
+        // 根据 file_id 删除向量
+        await this.vectorizationService.deleteDocumentsByMetadata(
+          { file_id: job.fileId },
+          vectorNamespace
+        );
+        
         this.logger.log(
-          `TODO: Delete vectors for job: ${jobId} (file: ${job.fileId})`,
+          `Deleted vectors for job: ${jobId} (file: ${job.fileId}, namespace: ${vectorNamespace || 'default'})`,
         );
       } catch (error) {
         this.logger.warn(`Failed to delete vectors: ${error.message}`);

@@ -55,6 +55,8 @@ export class RagGenerationService {
             maxContextLength?: number;
             generationOptions?: ChatOptions;
             advancedRetrieval?: boolean;
+            collectionName?: string;
+            embeddingConfig?: { provider: string; model: string };
         } = {}
     ): Promise<{
         answer: string;
@@ -69,7 +71,7 @@ export class RagGenerationService {
     }> {
         this.logger.log(`RAG generation for: ${question.substring(0, 50)}...`);
 
-        const { generationOptions, advancedRetrieval = false } = options;
+        const { generationOptions, advancedRetrieval = false, collectionName, embeddingConfig } = options;
 
         try {
             // 1. 执行检索和上下文构建

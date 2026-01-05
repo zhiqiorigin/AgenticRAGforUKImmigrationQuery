@@ -10,9 +10,9 @@ export class KnowledgeBaseController {
   async create(@Body() body: {
     name: string;
     description?: string;
-    vectorNamespace: string;
-    embeddingConfig: EmbeddingConfig;
-    defaultChunkConfig: ChunkConfig;
+    vectorNamespace?: string;
+    embeddingConfig?: EmbeddingConfig;
+    defaultChunkConfig?: ChunkConfig;
     defaultRetrievalConfig?: RetrievalConfig;
     metadata?: Record<string, any>;
   }): Promise<KnowledgeBaseEntity> {

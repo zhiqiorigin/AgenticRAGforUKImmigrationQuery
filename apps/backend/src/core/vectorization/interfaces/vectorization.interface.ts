@@ -28,22 +28,27 @@ export interface VectorizationService {
   /**
    * 添加文档到向量存储
    */
-  addDocuments(documents: DocumentChunk[]): Promise<string[]>;
+  addDocuments(documents: DocumentChunk[], collectionName?: string): Promise<string[]>;
 
   /**
    * 相似性搜索
    */
-  similaritySearch(query: string, limit?: number): Promise<VectorSearchResult>;
+  similaritySearch(query: string, limit?: number, collectionName?: string): Promise<VectorSearchResult>;
 
   /**
    * 删除文档
    */
-  deleteDocuments(ids: string[]): Promise<void>;
+  deleteDocuments(ids: string[], collectionName?: string): Promise<void>;
+
+  /**
+   * 根据元数据删除文档
+   */
+  deleteDocumentsByMetadata(filter: Record<string, any>, collectionName?: string): Promise<void>;
 
   /**
    * 获取向量存储信息
    */
-  getStoreInfo(): Promise<{
+  getStoreInfo(collectionName?: string): Promise<{
     documentCount: number;
     collectionName: string;
   }>;
@@ -56,6 +61,7 @@ export interface VectorizationService {
     fileId: string,
     originalName: string,
     chunkOptions?: ChunkOptions,
+    collectionName?: string,
   ): Promise<{ chunks: DocumentChunk[]; storedIds: string[] }>;
 
   /**
@@ -74,7 +80,7 @@ export interface VectorizationService {
 
 // Loader 接口 - 负责读取文本
 export interface Loader {
-  load(filePath: string): Promise<string>;
+  load(filePath: string, options?: { originalName?: string; mimeType?: string }): Promise<string>;
 }
 
 // Chunker 接口 - 负责文本拆分
@@ -96,10 +102,11 @@ export interface Embedder {
 
 // Store 接口 - 负责向量存储
 export interface VectorStore {
-  addDocuments(documents: DocumentChunk[]): Promise<string[]>;
-  similaritySearch(query: string, limit?: number): Promise<VectorSearchResult>;
-  deleteDocuments(ids: string[]): Promise<void>;
-  getStoreInfo(): Promise<{
+  addDocuments(documents: DocumentChunk[], collectionName?: string): Promise<string[]>;
+  similaritySearch(query: string, limit?: number, collectionName?: string): Promise<VectorSearchResult>;
+  deleteDocuments(ids: string[], collectionName?: string): Promise<void>;
+  deleteDocumentsByMetadata(filter: Record<string, any>, collectionName?: string): Promise<void>;
+  getStoreInfo(collectionName?: string): Promise<{
     documentCount: number;
     collectionName: string;
   }>;

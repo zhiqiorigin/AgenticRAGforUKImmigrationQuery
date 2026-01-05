@@ -14,8 +14,6 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { FilesService } from './files.service';
-import { UploadFileDto } from './dtos/upload-file.dto';
-
 @Controller('files')
 export class FilesController {
   private readonly logger = new Logger(FilesController.name);
@@ -39,12 +37,12 @@ export class FilesController {
       }),
     )
     file: Express.Multer.File,
-    @Body() uploadDto: UploadFileDto,
+    @Body('knowledgeBaseId') knowledgeBaseId: string,
   ) {
-    this.logger.log(`Uploading file: ${file.originalname} to knowledge base: ${uploadDto.knowledgeBaseId}`);
+    this.logger.log(`Uploading file: ${file.originalname} to knowledge base: ${knowledgeBaseId}`);
 
     // 保存文件到磁盘和数据库
-    const savedFile = await this.filesService.saveFile(file, uploadDto.knowledgeBaseId);
+    const savedFile = await this.filesService.saveFile(file, knowledgeBaseId);
 
     return {
       success: true,
@@ -85,6 +83,18 @@ export class FilesController {
     return {
       success: true,
       file,
+    };
+  }
+
+  /**
+   * 删除文件
+   */
+  @Delete(':id')
+  async deleteFile(@Param('id') id: string) {
+    await this.filesService.deleteFile(id);
+    return {
+      success: true,
+      message: 'File deleted successfully',
     };
   }
 }

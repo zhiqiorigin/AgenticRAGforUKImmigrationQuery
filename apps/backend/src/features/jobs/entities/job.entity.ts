@@ -8,8 +8,8 @@ import {
   JoinColumn,
   Index,
 } from 'typeorm';
-import { FileEntity } from '../files/file.entity';
-import { KnowledgeBaseEntity } from '../knowledgeBase/knowledgeBase.entity';
+import { FileEntity } from '../../files/entities/file.entity';
+import { KnowledgeBaseEntity } from '../../knowledgeBase/knowledgeBase.entity';
 
 export enum JobType {
   VECTORIZE = 'vectorize',
@@ -86,6 +86,7 @@ export class JobEntity {
       chunkSize: number;
       chunkOverlap: number;
     };
+    vectorNamespace?: string;
   };
 
   /**

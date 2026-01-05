@@ -14,15 +14,20 @@ export class JobsController {
    * @example
    * POST /jobs/vectorize
    * {
+   *   "fileId": "file-123"
+   * }
+   * 
+   * 或者：
+   * {
    *   "fileId": "file-123",
-   *   "knowledgeBaseId": "kb-456"
+   *   "knowledgeBaseId": "kb-456"  // 可选，用于验证
    * }
    */
   @Post('vectorize')
   async createVectorizeJob(
     @Body() body: {
       fileId: string;
-      knowledgeBaseId: string;
+      knowledgeBaseId?: string;  // 可选参数
     },
   ) {
     const job = await this.jobsService.createVectorizeJob(

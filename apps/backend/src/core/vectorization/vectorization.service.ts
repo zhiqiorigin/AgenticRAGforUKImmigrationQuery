@@ -36,11 +36,12 @@ export class VectorizationService implements IVectorizationService {
     fileId: string,
     originalName: string,
     chunkOptions?: ChunkOptions,
+    collectionName?: string,
   ): Promise<{ chunks: DocumentChunk[]; storedIds: string[] }> {
     this.logger.log(`Processing file: ${originalName} (${fileId})`);
 
     // 1. 加载文件内容
-    const content = await this.loader.load(filePath);
+    const content = await this.loader.load(filePath, { originalName });
 
     // 2. 文本切分
     const chunks = await this.chunker.chunk(content, {
@@ -55,26 +56,31 @@ export class VectorizationService implements IVectorizationService {
     this.logger.log(`Split into ${chunks.length} chunks`);
 
     // 3. 存储到向量数据库
-    const storedIds = await this.vectorStore.addDocuments(chunks);
+    const storedIds = await this.vectorStore.addDocuments(chunks, collectionName);
 
     this.logger.log(`Successfully processed ${chunks.length} chunks for file ${fileId}`);
     return { chunks, storedIds };
   }
 
-  async addDocuments(documents: DocumentChunk[]): Promise<string[]> {
-    return this.vectorStore.addDocuments(documents);
+  async addDocuments(documents: DocumentChunk[], collectionName?: string): Promise<string[]> {
+    return this.vectorStore.addDocuments(documents, collectionName);
   }
 
-  async similaritySearch(query: string, limit: number = 5): Promise<VectorSearchResult> {
-    return this.vectorStore.similaritySearch(query, limit);
+  async similaritySearch(query: string, limit: number = 5, collectionName?: string): Promise<VectorSearchResult> {
+    return this.vectorStore.similaritySearch(query, limit, collectionName);
   }
 
-  async deleteDocuments(ids: string[]): Promise<void> {
-    return this.vectorStore.deleteDocuments(ids);
+  async deleteDocuments(ids: string[], collectionName?: string): Promise<void> {
+    return this.vectorStore.deleteDocuments(ids, collectionName);
   }
 
-  async getStoreInfo() {
-    return this.vectorStore.getStoreInfo();
+  async deleteDocumentsByMetadata(filter: Record<string, any>, collectionName?: string): Promise<void> {
+    return this.vectorStore.deleteDocumentsByMetadata(filter, collectionName);
+  }
+
+  async getStoreInfo(collectionName?: string) {
+    this.logger.log(`Service getStoreInfo called with: ${collectionName}`);
+    return this.vectorStore.getStoreInfo(collectionName);
   }
 
   // 切换嵌入模型（线程安全：使用互斥锁防止并发覆盖）
