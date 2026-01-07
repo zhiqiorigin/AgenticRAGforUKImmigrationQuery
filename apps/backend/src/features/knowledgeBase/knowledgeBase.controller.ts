@@ -1,22 +1,19 @@
-import { Controller, Get, Post, Body, Param, Patch, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Patch, Delete, Logger } from '@nestjs/common';
 import { KnowledgeBaseService } from './knowledgeBase.service';
-import { KnowledgeBaseEntity, EmbeddingConfig, ChunkConfig, RetrievalConfig } from './knowledgeBase.entity';
+import { KnowledgeBaseEntity } from './knowledgeBase.entity';
+import { CreateKnowledgeBaseDto } from './dto/create-knowledgebase.dto';
+import { UpdateKnowledgeBaseDto } from './dto/update-knowledgebase.dto';
+import { IdParamDto } from '../../common/dto';
 
 @Controller('knowledgebases')
 export class KnowledgeBaseController {
+  private readonly logger = new Logger(KnowledgeBaseController.name);
+
   constructor(private readonly knowledgeBaseService: KnowledgeBaseService) {}
 
   @Post()
-  async create(@Body() body: {
-    name: string;
-    description?: string;
-    vectorNamespace?: string;
-    embeddingConfig?: EmbeddingConfig;
-    defaultChunkConfig?: ChunkConfig;
-    defaultRetrievalConfig?: RetrievalConfig;
-    metadata?: Record<string, any>;
-  }): Promise<KnowledgeBaseEntity> {
-    return this.knowledgeBaseService.create({ ...body, ownerId: 'system_admin' });
+  async create(@Body() dto: CreateKnowledgeBaseDto): Promise<KnowledgeBaseEntity> {
+    return this.knowledgeBaseService.create({ ...dto, ownerId: 'system_admin' });
   }
 
   @Get()
@@ -25,28 +22,20 @@ export class KnowledgeBaseController {
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string): Promise<KnowledgeBaseEntity> {
-    return this.knowledgeBaseService.findOne(id);
+  async findOne(@Param() params: IdParamDto): Promise<KnowledgeBaseEntity> {
+    return this.knowledgeBaseService.findOne(params.id);
   }
 
   @Patch(':id')
   async update(
-    @Param('id') id: string,
-    @Body() body: Partial<{
-      name: string;
-      description: string;
-      embeddingConfig: EmbeddingConfig;
-      defaultChunkConfig: ChunkConfig;
-      defaultRetrievalConfig: RetrievalConfig;
-      status: 'ACTIVE' | 'ARCHIVED';
-      metadata: Record<string, any>;
-    }>,
+    @Param() params: IdParamDto,
+    @Body() dto: UpdateKnowledgeBaseDto,
   ): Promise<KnowledgeBaseEntity> {
-    return this.knowledgeBaseService.update(id, body);
+    return this.knowledgeBaseService.update(params.id, dto);
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string): Promise<void> {
-    return this.knowledgeBaseService.remove(id);
+  async remove(@Param() params: IdParamDto): Promise<void> {
+    return this.knowledgeBaseService.remove(params.id);
   }
 }

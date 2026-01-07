@@ -12,6 +12,7 @@ import { RateLimitGuard } from '@common/guards';
 import { LoggingInterceptor } from '@common/interceptors';
 import { CurrentUser } from '@common/decorators';
 import { KnowledgeBaseService } from '../../features/knowledgeBase/knowledgeBase.service';
+import { RagQueryDto } from './dto/rag-query.dto';
 
 @Controller('rag')
 @UseGuards(RateLimitGuard)
@@ -29,31 +30,18 @@ export class RAGController {
    * 检索相关文档并生成回答
    */
   @Post('query')
-  async query(
-    @Body() body: {
-      question: string;
-      knowledgeBaseId?: string; // 知识库ID (用于查找 vectorNamespace)
-      vectorNamespace?: string; // 直接指定向量库表名 (可选，优先级高于 knowledgeBaseId)
-      options?: {
-        topK?: number;
-        maxContextLength?: number;
-        generationOptions?: any;
-        advancedRetrieval?: boolean;
-      };
-    },
-    @CurrentUser() user: any,
-  ): Promise<any> {
-    this.logger.log(`Querying: ${body.question}`);
+  async query(@Body() dto: RagQueryDto, @CurrentUser() user: any) {
+    this.logger.log(`Querying: ${dto.question}`);
 
     try {
       // 确定使用的向量库名称和嵌入模型配置
-      let collectionName = body.vectorNamespace;
+      let collectionName = dto.vectorNamespace;
       let embeddingConfig;
 
       // 如果指定了 knowledgeBaseId，则查询 KB 信息
-      if (body.knowledgeBaseId) {
+      if (dto.knowledgeBaseId) {
         try {
-          const kb = await this.knowledgeBaseService.findOne(body.knowledgeBaseId);
+          const kb = await this.knowledgeBaseService.findOne(dto.knowledgeBaseId);
           // 如果没有直接指定 vectorNamespace，则使用 KB 的
           if (!collectionName) {
             collectionName = kb.vectorNamespace;
@@ -61,9 +49,9 @@ export class RAGController {
           // 获取嵌入模型配置
           embeddingConfig = kb.embeddingConfig;
         } catch (error) {
-          this.logger.warn(`Knowledge base not found: ${body.knowledgeBaseId}`);
+          this.logger.warn(`Knowledge base not found: ${dto.knowledgeBaseId}`);
           if (!collectionName) {
-             throw new BadRequestException(`Invalid knowledgeBaseId: ${body.knowledgeBaseId}`);
+             throw new BadRequestException(`Invalid knowledgeBaseId: ${dto.knowledgeBaseId}`);
           }
         }
       }
@@ -81,17 +69,16 @@ export class RAGController {
 
       // 使用新的完整RAG流程
       const ragResult = await this.generationService.generateRAGAnswer(
-        body.question,
+        dto.question,
         {
-          ...(body.options || {}),
-          collectionName, // 传入向量库名称
-          embeddingConfig, // 传入嵌入模型配置
+          ...(dto.options || {}),
+          collectionName, 
+          embeddingConfig,
         }
       );
 
       return {
-        success: true,
-        question: body.question,
+        question: dto.question,
         answer: ragResult.answer,
         citations: ragResult.citations, // 这里包含了信息源
         usage: ragResult.usage,
@@ -100,11 +87,7 @@ export class RAGController {
       };
     } catch (error) {
       this.logger.error('RAG query failed', error);
-      return {
-        success: false,
-        message: 'Failed to process query',
-        error: error.message,
-      };
+      throw error;
     }
   }
 }

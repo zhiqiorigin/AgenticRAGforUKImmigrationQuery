@@ -1,6 +1,8 @@
 import { Controller, Post, Get, Delete, Param, Query, Body, Logger } from '@nestjs/common';
 import { JobsService } from './jobs.service';
-import { JobType, JobStatus } from './entities/job.entity';
+import { CreateVectorizeJobDto } from './dto/create-vectorize-job.dto';
+import { JobQueryDto } from './dto/job-query.dto';
+import { IdParamDto } from '../../common/dto';
 
 @Controller('jobs')
 export class JobsController {
@@ -10,55 +12,35 @@ export class JobsController {
 
   /**
    * 创建向量化任务
-   * 
-   * @example
-   * POST /jobs/vectorize
-   * {
-   *   "fileId": "file-123"
-   * }
-   * 
-   * 或者：
-   * {
-   *   "fileId": "file-123",
-   *   "knowledgeBaseId": "kb-456"  // 可选，用于验证
-   * }
+   * 使用 DTO 标准化 Body 输入
    */
   @Post('vectorize')
-  async createVectorizeJob(
-    @Body() body: {
-      fileId: string;
-      knowledgeBaseId?: string;  // 可选参数
-    },
-  ) {
+  async createVectorizeJob(@Body() dto: CreateVectorizeJobDto) {
     const job = await this.jobsService.createVectorizeJob(
-      body.fileId,
-      body.knowledgeBaseId,
+      dto.fileId,
+      dto.knowledgeBaseId,
     );
 
+    // 标准化输出：由全局拦截器统一封装
     return {
-      success: true,
-      job: {
-        id: job.id,
-        fileId: job.fileId,
-        knowledgeBaseId: job.knowledgeBaseId,
-        type: job.type,
-        status: job.status,
-        configSnapshot: job.configSnapshot,
-        createdAt: job.createdAt,
-      },
+      id: job.id,
+      fileId: job.fileId,
+      knowledgeBaseId: job.knowledgeBaseId,
+      type: job.type,
+      status: job.status,
+      configSnapshot: job.configSnapshot,
+      createdAt: job.createdAt,
     };
   }
 
   /**
    * 获取单个任务详情
+   * 使用 DTO 标准化 Param 输入
    */
-  @Get(':jobId')
-  async getJob(@Param('jobId') jobId: string) {
-    const job = await this.jobsService.getJob(jobId);
-    return {
-      success: true,
-      job,
-    };
+  @Get(':id')
+  async getJob(@Param() params: IdParamDto) {
+    const job = await this.jobsService.getJob(params.id);
+    return job;
   }
 
   /**
@@ -67,10 +49,7 @@ export class JobsController {
   @Get('file/:fileId')
   async getFileJobs(@Param('fileId') fileId: string) {
     const jobs = await this.jobsService.getFileJobs(fileId);
-    return {
-      success: true,
-      jobs,
-    };
+    return jobs;
   }
 
   /**
@@ -80,46 +59,35 @@ export class JobsController {
   async getKnowledgeBaseJobs(@Param('knowledgeBaseId') knowledgeBaseId: string) {
     const jobs = await this.jobsService.getKnowledgeBaseJobs(knowledgeBaseId);
     return {
-      success: true,
       jobs,
     };
   }
 
   /**
    * 获取所有任务 (支持分页和过滤)
+   * 使用 DTO 标准化 Query 输入
    */
   @Get()
-  async getAllJobs(
-    @Query('page') page: string = '1',
-    @Query('limit') limit: string = '20',
-    @Query('status') status?: JobStatus,
-    @Query('type') type?: JobType,
-  ) {
-    const pageNum = parseInt(page, 10) || 1;
-    const limitNum = parseInt(limit, 10) || 20;
+  async getAllJobs(@Query() query: JobQueryDto) {
+    const { page, limit, status, type } = query;
 
-    const result = await this.jobsService.getAllJobs(pageNum, limitNum, status, type);
+    const result = await this.jobsService.getAllJobs(page, limit, status, type);
+    
+    // 构建分页响应结构
     return {
-      success: true,
-      jobs: result.jobs,
-      pagination: {
-        page: pageNum,
-        limit: limitNum,
-        total: result.total,
-        totalPages: Math.ceil(result.total / limitNum),
-      },
+      items: result.jobs,
+      total: result.total,
+      page,
+      limit,
+      totalPages: Math.ceil(result.total / limit),
     };
   }
 
   /**
    * 删除任务
    */
-  @Delete(':jobId')
-  async deleteJob(@Param('jobId') jobId: string) {
-    await this.jobsService.deleteJob(jobId);
-    return {
-      success: true,
-      message: 'Job deleted successfully',
-    };
+  @Delete(':id')
+  async deleteJob(@Param() params: IdParamDto) {
+    await this.jobsService.deleteJob(params.id);
   }
 }
