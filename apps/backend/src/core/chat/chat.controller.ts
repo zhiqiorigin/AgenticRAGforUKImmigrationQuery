@@ -7,30 +7,49 @@ import {
   Logger,
   BadRequestException,
 } from '@nestjs/common';
-import { RagGenerationService } from './services/rag-generation.service';
+import { WorkflowService } from '../workflow/workflow.service';
 import { RateLimitGuard } from '@common/guards';
 import { LoggingInterceptor } from '@common/interceptors';
 import { CurrentUser } from '@common/decorators';
 import { KnowledgeBaseService } from '../../features/knowledgeBase/knowledgeBase.service';
-import { RagQueryDto } from './dto/rag-query.dto';
+import { ChatQueryDto } from './dto/chat-query.dto';
 
-@Controller('rag')
+@Controller('chat')
 @UseGuards(RateLimitGuard)
 @UseInterceptors(LoggingInterceptor)
-export class RAGController {
-  private readonly logger = new Logger(RAGController.name);
+export class ChatController {
+  private readonly logger = new Logger(ChatController.name);
 
   constructor(
-    private readonly generationService: RagGenerationService,
+    private readonly workflowService: WorkflowService,
     private readonly knowledgeBaseService: KnowledgeBaseService,
   ) {}
 
   /**
-   * RAG 问答接口 (Query)
+   * 简单对话接口 (Pure Chat)
+   * 不经过 RAG 检索，直接对话
+   */
+  @Post('simple')
+  async chat(@Body() dto: ChatQueryDto) {
+    this.logger.log(`Chatting: ${dto.question}`);
+    try {
+      const result = await this.workflowService.chat(
+        dto.question, 
+        dto.options?.generationOptions
+      );
+      return result;
+    } catch (error) {
+       this.logger.error('Chat failed', error);
+       throw error;
+    }
+  }
+
+  /**
+   * 问答接口 (Query)
    * 检索相关文档并生成回答
    */
   @Post('query')
-  async query(@Body() dto: RagQueryDto, @CurrentUser() user: any) {
+  async query(@Body() dto: ChatQueryDto, @CurrentUser() user: any) {
     this.logger.log(`Querying: ${dto.question}`);
 
     try {
@@ -68,7 +87,7 @@ export class RAGController {
       }
 
       // 使用新的完整RAG流程
-      const ragResult = await this.generationService.generateRAGAnswer(
+      const ragResult = await this.workflowService.generateRAGAnswer(
         dto.question,
         {
           ...(dto.options || {}),
@@ -86,7 +105,7 @@ export class RAGController {
         retrieval: ragResult.retrieval,
       };
     } catch (error) {
-      this.logger.error('RAG query failed', error);
+      this.logger.error('Chat query failed', error);
       throw error;
     }
   }

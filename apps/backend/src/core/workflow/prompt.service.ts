@@ -7,8 +7,8 @@ export interface PromptTemplate {
 }
 
 @Injectable()
-export class RagPromptService {
-  private readonly logger = new Logger(RagPromptService.name);
+export class PromptService {
+  private readonly logger = new Logger(PromptService.name);
 
   /**
    * 基础RAG提示词模板

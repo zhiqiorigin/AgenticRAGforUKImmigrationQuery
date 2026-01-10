@@ -1,6 +1,6 @@
 import { IsString, IsOptional, IsBoolean, IsNumber, IsObject } from 'class-validator';
 
-export class RagOptionsDto {
+export class ChatOptionsDto {
   @IsOptional()
   @IsNumber()
   topK?: number;
@@ -18,7 +18,7 @@ export class RagOptionsDto {
   advancedRetrieval?: boolean;
 }
 
-export class RagQueryDto {
+export class ChatQueryDto {
   @IsString()
   question: string;
 
@@ -32,5 +32,5 @@ export class RagQueryDto {
 
   @IsOptional()
   @IsObject()
-  options?: RagOptionsDto;
+  options?: ChatOptionsDto;
 }

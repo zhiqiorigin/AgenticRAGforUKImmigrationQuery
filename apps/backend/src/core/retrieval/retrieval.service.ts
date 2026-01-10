@@ -1,15 +1,13 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
-import type { VectorizationService, VectorSearchResult, DocumentChunk } from '../../vectorization/interfaces/vectorization.interface';
-import { RagPromptService, PromptTemplate } from './rag-prompt.service';
+import type { VectorizationService, VectorSearchResult, DocumentChunk } from '../vectorization/interfaces/vectorization.interface';
 
 @Injectable()
-export class RagRetrievalService {
-  private readonly logger = new Logger(RagRetrievalService.name);
+export class RetrievalService {
+  private readonly logger = new Logger(RetrievalService.name);
 
   constructor(
     @Inject('VectorizationService')
     private readonly vectorizationService: VectorizationService,
-    private readonly promptService: RagPromptService,
   ) {}
 
   /**

@@ -1,19 +1,19 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
-import type { LLMService, ChatMessage, ChatOptions, ChatResponse } from '../../llm/interfaces/llm.interface';
-import { RagRetrievalService } from './rag-retrieval.service';
-import { RagPromptService } from './rag-prompt.service';
+import type { LLMService, ChatMessage, ChatOptions, ChatResponse } from '../llm/interfaces/llm.interface';
+import { RetrievalService } from '../retrieval/retrieval.service';
+import { PromptService } from './prompt.service';
 
 @Injectable()
-export class RagGenerationService {
-    private readonly logger = new Logger(RagGenerationService.name);
+export class WorkflowService {
+    private readonly logger = new Logger(WorkflowService.name);
 
     constructor(
         @Inject('LLMService')
         private readonly llmService: LLMService,
-        private readonly retrievalService: RagRetrievalService,
-        private readonly promptService: RagPromptService,
+        private readonly retrievalService: RetrievalService,
+        private readonly promptService: PromptService,
     ) {
-        this.logger.log('RAG Generation Service initialized with LLM, Retrieval and Prompt services');
+        this.logger.log('Workflow Service initialized');
     }
 
     /**

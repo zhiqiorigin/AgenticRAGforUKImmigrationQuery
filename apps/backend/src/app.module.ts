@@ -4,7 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { RAGModule } from './core/rag/rag.module';
+import { ChatModule } from './core/chat/chat.module';
 import { LLMModule } from './core/llm/llm.module';
 import { VectorizationModule } from './core/vectorization/vectorization.module';
 import { FilesModule } from './features/files/files.module';
@@ -29,7 +29,7 @@ import { RequestIdInterceptor, LoggingInterceptor } from './common/interceptors'
         logging: false,
       }),
     }),
-    RAGModule,
+    ChatModule,
     LLMModule,
     VectorizationModule,
     FilesModule,
