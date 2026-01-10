@@ -49,6 +49,7 @@ src/
 
 #### 🔄 Vectorization Pipeline (向量化流水线)
 > *从非结构化文档到高维向量的 ETL 管道。*
+- [x] **Multi-format Loader**: 重构为策略模式，支持 PDF, DOCX, PPTX, TXT 等多格式解析。
 - [x] **Pipeline**: 实现了 Loader (加载) -> Chunker (切分) -> Embedding (向量化) 的自动化流转。
 - [x] **VectorStore**: 封装了基于 `pgvector` 的 CRUD 与相似度搜索操作。
 
@@ -62,7 +63,7 @@ src/
 
 ### Phase 1: 数据底座与内容解析 (Data Ingestion & Parsing)
 **Target**: 让系统能够理解所有主流格式，并保留关键的版面信息（如页码）。
-- [ ] **1.1 多格式加载器 (Multi-format Loader)**
+- [x] **1.1 多格式加载器 (Multi-format Loader)**
   - 集成 `@langchain/community` 生态。
   - 实现 `DocxLoader`, `PPTXLoader`, `TextLoader`。
   - 重构 `FileLoader`: 实现策略模式，统一返回 `Document` 结构。

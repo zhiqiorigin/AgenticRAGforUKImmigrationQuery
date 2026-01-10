@@ -1,3 +1,5 @@
+import { Document } from '@langchain/core/documents';
+
 /**
  * 向量化服务接口
  * 负责文档向量化、向量存储和检索
@@ -80,12 +82,12 @@ export interface VectorizationService {
 
 // Loader 接口 - 负责读取文本
 export interface Loader {
-  load(filePath: string, options?: { originalName?: string; mimeType?: string }): Promise<string>;
+  load(filePath: string, options?: { originalName?: string; mimeType?: string }): Promise<Document[]>;
 }
 
 // Chunker 接口 - 负责文本拆分
 export interface Chunker {
-  chunk(text: string, options?: ChunkOptions): Promise<DocumentChunk[]>;
+  chunk(data: string | Document[], options?: ChunkOptions): Promise<DocumentChunk[]>;
 }
 
 export interface ChunkOptions {
