@@ -5,6 +5,7 @@ import { VectorizationService } from './vectorization.service';
 import { VectorizationController } from './vectorization.controller';
 import { FileLoader } from './providers/file.loader';
 import { TextChunker } from './providers/text.chunker';
+import { TextCleaner } from './providers/text.cleaner';
 import { LangChainEmbedder } from './providers/langchain.embedder';
 import { PGVectorStoreProvider } from './providers/pgvector.store';
 
@@ -31,6 +32,7 @@ import { PGVectorStoreProvider } from './providers/pgvector.store';
       provide: 'Chunker',
       useClass: TextChunker,
     },
+    TextCleaner,
     {
       provide: 'Embedder',
       useClass: LangChainEmbedder,

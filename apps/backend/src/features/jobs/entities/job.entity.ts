@@ -69,6 +69,9 @@ export class JobEntity {
   })
   status: JobStatus;
 
+  @Column({ name: 'retry_count', type: 'int', default: 0 })
+  retryCount: number;
+
   /**
    * === 配置快照（极其重要） ===
    * Job 执行时所使用的 embedding / chunk 配置
@@ -104,12 +107,6 @@ export class JobEntity {
    */
   @Column({ name: 'error_message', type: 'text', nullable: true })
   errorMessage?: string;
-
-  /**
-   * === 审计 & 重试支持 ===
-   */
-  @Column({ name: 'retry_count', default: 0 })
-  retryCount: number;
 
   @Column({ name: 'started_at', type: 'timestamp', nullable: true })
   startedAt?: Date;

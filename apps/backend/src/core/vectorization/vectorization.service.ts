@@ -1,6 +1,7 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Mutex } from 'async-mutex';
+import { TextCleaner } from './providers/text.cleaner';
 import type { Loader, Chunker, Embedder, VectorStore, VectorizationService as IVectorizationService, VectorizationConfig, DocumentChunk, VectorSearchResult, ChunkOptions } from './interfaces/vectorization.interface';
 
 @Injectable()
@@ -11,6 +12,7 @@ export class VectorizationService implements IVectorizationService {
 
   constructor(
     private configService: ConfigService,
+    private readonly textCleaner: TextCleaner,
     @Inject('Loader') private readonly loader: Loader,
     @Inject('Chunker') private readonly chunker: Chunker,
     @Inject('Embedder') private readonly embedder: Embedder,
@@ -41,7 +43,10 @@ export class VectorizationService implements IVectorizationService {
     this.logger.log(`Processing file: ${originalName} (${fileId})`);
 
     // 1. 加载文件内容
-    const content = await this.loader.load(filePath, { originalName });
+    let content = await this.loader.load(filePath, { originalName });
+
+    // 1.5 清洗文本
+    content = this.textCleaner.clean(content);
 
     // 2. 文本切分
     const chunks = await this.chunker.chunk(content, {

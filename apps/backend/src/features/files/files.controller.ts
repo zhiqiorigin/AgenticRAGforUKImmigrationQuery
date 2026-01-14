@@ -35,9 +35,9 @@ export class FilesController {
     @UploadedFile(
       new ParseFilePipe({
         validators: [
-          new MaxFileSizeValidator({ maxSize: 10 * 1024 * 1024 }), // 10MB
+          new MaxFileSizeValidator({ maxSize: 20 * 1024 * 1024 }), // 20MB
           new FileTypeValidator({
-            fileType: /(pdf|txt|md|doc|docx)$/,
+            fileType: /(pdf|text|word|presentation|plain|markdown)/,
           }),
         ],
       }),

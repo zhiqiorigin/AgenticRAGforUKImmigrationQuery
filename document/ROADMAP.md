@@ -24,7 +24,7 @@ src/
 
 基于 NestJS 构建的 Clean Architecture 风格 RAG 后端，遵循 **Data (Assets) -> Policy (KB) -> Execution (Jobs)** 的核心设计理念。
 
-
+8
 ### 1.1 核心模块完成度 (Core Modules Status)
 
 #### 🧠 Knowledge Base (策略容器)
@@ -67,23 +67,31 @@ src/
   - 集成 `@langchain/community` 生态。
   - 实现 `DocxLoader`, `PPTXLoader`, `TextLoader`。
   - 重构 `FileLoader`: 实现策略模式，统一返回 `Document` 结构。
-- [ ] **1.2 高级 PDF 解析 (Advanced PDF Parsing)**
-  - 实现自定义 PDF Loader (基于 `pdfjs-dist`)。
-  - **核心目标**: 提取 `chunks` 的同时提取 `text` (文本) 和 `page` (页码)。
-  - **难点**: 建立 `text -> metadata` 的映射，为前端高亮溯源做数据准备。
-- [ ] **1.3 容错与清洗 (Robustness & Cleaning)**
-  - 增加文本清洗 Pipeline (去噪、去乱码)。
-  - 增加 Job 失败重试机制。
 
-### Phase 2: 混合检索增强 (Hybrid Search & Retrieval)
+- [ ] **1.2 容错与清洗 (Robustness & Cleaning)** [PRIORITY: HIGH]
+  - 增加 `TextCleaner` 用于去除不可见字符与乱码 (Pre-processing).
+  - 增加 Job 失败重试机制 (Resilience).
+
+### Phase 2: 混合检索增强 (Hybrid Search & Retrieval) [NEXT SPRINT]
 **Target**: 引入关键词检索，解决向量检索“对专有名词不敏感”的问题。
-- [ ] **2.1 Postgres 全文检索 (Full-Text Search)**
-  - 修改 Entity，增加 `tsvector` 字段。
-  - 编写 Migration，自动同步 `content` 到 `tsvector`。
-- [ ] **2.2 混合检索策略 (Hybrid Strategy)**
-  - 实现 `Vector Similarity` + `Keyword Match` 的加权算法。
-  - (Optional) 引入 RRF (Reciprocal Rank Fusion) 算法。
-- [ ] **2.3 引用溯源 (Citation)**
+
+#### 2.1 Postgres 全文检索 (Full-Text Search)
+- [ ] **Schema Migration**:
+  - 由于使用 LangChain `PGVectorStore`，需要通过 raw query 修改表结构。
+  - 添加 `tsvector` 列与 `GIN Index`。
+  - 创建 Trigger 自动将新增文档内容同步到 `tsvector`。
+- [ ] **Keyword Query Implementation**:
+  - 实现基于 `plainto_tsquery` 或 `websearch_to_tsquery` 的 SQL 查询方法。
+
+#### 2.2 混合检索策略 (Hybrid Strategy)
+- [ ] **Weighted Search (加权融合)**:
+  - 实现公式: $Score = \alpha \cdot VectorScore + (1-\alpha) \cdot KeywordScore$。
+- [ ] **RRF (Reciprocal Rank Fusion)**:
+  - (进阶) 使用倒数排名融合算法，无需归一化分数，效果更稳健。
+  - 公式: $RRFscore(d) = \sum_{r \in R} \frac{1}{k + r(d)}$
+
+#### 2.3 引用溯源 (Citation)
+- [ ] **Citation Schema**:
   - 统一 RAG 返回格式，携带 `citations` 数组 (含 Metadata, PageNum, FileID)。
 
 ### Phase 3: 智能体与工具链 (Agents & Tools)

@@ -51,15 +51,3 @@ export class TextChunker implements Chunker {
     }));
   }
 }
-      content: chunk,
-      metadata: {
-        ...metadata,
-        chunk_index: index,
-        total_chunks: chunks.length,
-        chunk_size: chunkSize,
-        chunk_overlap: chunkOverlap,
-        processed_at: new Date().toISOString(),
-      },
-    }));
-  }
-}

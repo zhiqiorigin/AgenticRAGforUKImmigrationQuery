@@ -129,15 +129,29 @@ export class JobsService {
       };
       await this.updateJobStatus(job.id, JobStatus.DONE, job.resultData);
     } catch (error) {
+      if (job.retryCount < 3) {
+        job.retryCount++;
+        this.logger.warn(`Job ${job.id} failed, retrying (${job.retryCount}/3)... Error: ${error.message}`);
+        await this.jobRepository.save(job);
+        
+        // 简单的指数退避重试 (1s, 2s, 4s)
+        const delay = Math.pow(2, job.retryCount - 1) * 1000;
+        setTimeout(() => {
+           this.processVectorizeJob(job).catch(err => this.logger.error(`Retry failed for job ${job.id}`, err));
+        }, delay);
+        
+        return; 
+      }
+
       // 更新任务状态为失败
       job.finishedAt = new Date();
       await this.updateJobStatus(
         job.id,
         JobStatus.FAILED,
         undefined,
-        error.message,
+        `Failed after ${job.retryCount} retries. Error: ${error.message}`,
       );
-      throw error;
+      // throw error; // Don't throw here, as it's an async background process
     }
   }
 
