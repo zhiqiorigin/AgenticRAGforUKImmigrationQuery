@@ -72,6 +72,10 @@ src/
   - 增加 `TextCleaner` 用于去除不可见字符与乱码 (Pre-processing).
   - 增加 Job 失败重试机制 (Resilience).
 
+上述已经完成
+
+现在发现问题，  上传的时候物理文件都在upload里面了，然后这个存储方式无法实现不同用户之间的隔离
+
 ### Phase 2: 混合检索增强 (Hybrid Search & Retrieval) [NEXT SPRINT]
 **Target**: 引入关键词检索，解决向量检索“对专有名词不敏感”的问题。
 

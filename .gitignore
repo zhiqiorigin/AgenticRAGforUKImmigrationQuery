@@ -89,6 +89,8 @@ apps/backend/.env
 apps/backend/dist/
 apps/backend/node_modules/
 
+
+apps/backend/uploads/
 # ======================================
 # Optional: frontend specific
 # ======================================
