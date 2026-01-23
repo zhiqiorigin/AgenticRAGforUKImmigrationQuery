@@ -9,7 +9,7 @@ src/
 ├── core/               # AI 核心能力层 (Infrastructure & Engine)
 │   ├── llm/            # [Done] 模型供应商适配
 │   ├── vectorization/  # [Done] 文本向量化流水线 (Text Embedding)
-│   ├── deepdoc/        # [Evolution] 深度文档理解 (Visual/Layout/OCR) -> 补充 vectorization
+│   ├── deepdoc/        # [Evolution] 深度文档理解 (Layout/Formula/Table) -> 论文解析核心
 │   ├── retrieval/      # [Evolution] 独立检索内核 (Hybrid Search) -> 从 rag 模块解耦
 │   ├── workflow/       # [Evolution] 推理编排引擎 (Decision Graph) -> 替代硬编码的 RAG 流程
 │   ├── agent/          # [Pending] 智能体运行时 (Runtime & Tools)
@@ -71,10 +71,25 @@ src/
 - [ ] **1.2 容错与清洗 (Robustness & Cleaning)** [PRIORITY: HIGH]
   - 增加 `TextCleaner` 用于去除不可见字符与乱码 (Pre-processing).
   - 增加 Job 失败重试机制 (Resilience).
+- [ ] **1.3 存储层重构 (Storage Refactoring)** [PRIORITY: HIGH]
+  - **背景**: 当前所有文件平铺在 `uploads` 根目录，缺乏用户/租户隔离，存在安全隐患。
+  - **任务**:
+    - [ ] 实现 `Key-Based Storage`: 采用 `user_id/kb_id/file_hash.pdf` 的层级结构。
+    - [ ] 接入对象存储适配器 (S3/MinIO/OSS)，为未来上云做准备。
 
-上述已经完成
-
-现在发现问题，  上传的时候物理文件都在upload里面了，然后这个存储方式无法实现不同用户之间的隔离
+### Phase 1.5: 深度研读能力 (Deep Research Capabilities) [NEW FOCUS]
+**Target**: 针对学术论文(PDF)进行深度解析，还原人类阅读体验。
+- [ ] **1.5.1 复杂版面分析 (Layout Analysis)**
+  - **Column Detection**: 识别并正确排序双栏/多栏排版，防止跨栏阅读导致的语义错乱。
+  - **Artifact Removal**: 自动剔除页眉、页脚、页码，减少噪声对检索的干扰。
+  - **技术选型**: 调研集成 `Nougat` (Meta) 或 Microsoft `LayoutLM`。
+- [ ] **1.5.2 结构化提取 (Structured Extraction)**
+  - **Table Parsing**: 识别 PDF 中的表格并转换为 Markdown/HTML 格式，保留行列表头语义。
+  - **Formula Preservation**: 识别行内与块级数学公式，转换为 LaTeX 格式，避免 OCR 为乱码。
+- [ ] **1.5.3 元数据增强 (Metadata Enrichment)**
+  - **Auto-Tagging**: 利用 LLM 或正则自动提取论文的核心元数据 (Title, Authors, Publish Year, Journal/Conference)。
+  - **External API**: (Optional) 对接 CrossRef/ArXiv/Semantic Scholar API 补全引用格式 (BibTeX)。
+  - **解决**: 用户上传 "1234.pdf" 后能自动重命名为 "Attention Is All You Need.pdf"，并归档到正确年份。
 
 ### Phase 2: 混合检索增强 (Hybrid Search & Retrieval) [NEXT SPRINT]
 **Target**: 引入关键词检索，解决向量检索“对专有名词不敏感”的问题。
@@ -94,17 +109,24 @@ src/
   - (进阶) 使用倒数排名融合算法，无需归一化分数，效果更稳健。
   - 公式: $RRFscore(d) = \sum_{r \in R} \frac{1}{k + r(d)}$
 
-#### 2.3 引用溯源 (Citation)
+#### 2.3 精确引用与溯源 (Visual Citation)
 - [ ] **Citation Schema**:
   - 统一 RAG 返回格式，携带 `citations` 数组 (含 Metadata, PageNum, FileID)。
+- [ ] **Visual Grounding (视觉定位)**:
+  - 在解析阶段记录文本块的 Bounding Box (坐标)。
+  - 支持前端在 PDF 预览中高亮显示答案来源段落 (Highlighting)。
 
 ### Phase 3: 智能体与工具链 (Agents & Tools)
 **Target**: 从单纯的 RAG 问答进化为能够自主执行任务的 Agent。
-- [ ] **3.1 智能体会话管理 (Agent Session)**
-  - 区分 `SimpleChat` (纯对话) 和 `AgentChat` (带思考)。
-- [ ] **3.2 工具注册机制 (Tool Registry)**
-  - 实现 `@Tool()` 装饰器，方便注册 Backend Service 为 LLM 工具。
-  - 预置工具: `WebSearch`, `Calculator`, `DatabaseQuery`.
+- [ ] **3.0 会话记忆与上下文 (Contextual Memory)** [FOUNDATION]
+  - **Session Persistence**: 实现基于 `ConversationID` 的会话持久化，区分“单文档模式”与“全库模式”。
+  - **Context Optimization**: 引入滑动窗口 (Sliding Window) 与摘要记忆 (Summary Memory)，支持长篇研读场景下的连续追问。
+- [ ] **3.1 科研智能体 (Research Agents)**
+  - **Literature Review Agent**: 给定主题，自动从知识库中综合多篇论文生成综述。
+  - **Contrast Agent**: 针对两篇或多篇论文的方法、数据、结论进行表格化对比。
+- [ ] **3.2 引用图谱 (Citation Graph)**
+  - 自动提取 PDF 的参考文献列表 (References)。
+  - 构建论文引用网络，推荐相关联的已读/未读文献。
 
 ### Phase 4: 运维与监控 (Ops & Observability)
 - [ ] **4.1 链路追踪 (Tracing)**
