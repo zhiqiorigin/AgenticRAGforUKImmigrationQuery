@@ -68,13 +68,14 @@ src/
   - 实现 `DocxLoader`, `PPTXLoader`, `TextLoader`。
   - 重构 `FileLoader`: 实现策略模式，统一返回 `Document` 结构。
 
-- [ ] **1.2 容错与清洗 (Robustness & Cleaning)** [PRIORITY: HIGH]
+- [x] **1.2 容错与清洗 (Robustness & Cleaning)** [PRIORITY: HIGH]
   - 增加 `TextCleaner` 用于去除不可见字符与乱码 (Pre-processing).
   - 增加 Job 失败重试机制 (Resilience).
-- [ ] **1.3 存储层重构 (Storage Refactoring)** [PRIORITY: HIGH]
+
+- [x] **1.3 存储层重构 (Storage Refactoring)** [PRIORITY: HIGH]
   - **背景**: 当前所有文件平铺在 `uploads` 根目录，缺乏用户/租户隔离，存在安全隐患。
   - **任务**:
-    - [ ] 实现 `Key-Based Storage`: 采用 `user_id/kb_id/file_hash.pdf` 的层级结构。
+    - [x] 实现 `Key-Based Storage`: 实现 `user_id/kb_id/filename` 层级结构，并在 Controller 层适配 CurrentUser 隔离。
     - [ ] 接入对象存储适配器 (S3/MinIO/OSS)，为未来上云做准备。
 
 ### Phase 1.5: 深度研读能力 (Deep Research Capabilities) [NEW FOCUS]
@@ -116,6 +117,18 @@ src/
   - 在解析阶段记录文本块的 Bounding Box (坐标)。
   - 支持前端在 PDF 预览中高亮显示答案来源段落 (Highlighting)。
 
+### Phase 2.5: RAG 精度极致优化 (Accuracy Optimization) [DEEP DIVE]
+**Target**: 通过引入“重排序”与“查询重写”等高阶技巧，突破单纯向量检索的精度天花板。
+- [ ] **2.5.1 重排序 (Re-ranking)** [CRITICAL]
+  - **背景**: 向量检索(Bi-encoder)计算速度快但精度一般，容易召回“似是而非”的内容。
+  - **任务**: 引入 Cross-Encoder (如 `bge-reranker` 或 `Cohere`) 对初步召回的 Top-50 结果进行二次精细打分，最终只取 Top-8 给 LLM。**这是提升 RAG 准确率最有效的单一手段。**
+- [ ] **2.5.2 高级切片策略 (Advanced Chunking)**
+  - **Parent-Child Indexing**: "小块索引，大块召回"。对句子级(Small Chunk)进行向量化以提高检索灵敏度，但召回时返回其所属的父文档块(Large Chunk)以提供完整上下文。
+  - **Semantic Chunking**: 摒弃固定字符数切分，基于 Embedding 相似度的突变点进行自然断句，避免把一个完整的论证逻辑切碎。
+- [ ] **2.5.3 查询增强 (Query Transformation)**
+  - **Query Expansion**: 针对学术场景，利用 LLM 将用户的短问题扩展为包含同义词、专业术语的丰富查询（e.g. 搜 "Attention机制" -> 扩展为 "Self-Attention", "Transformer Architecture"）。
+  - **HyDE (Hypothetical Document Embeddings)**: 面对抽象问题，先让 LLM 生成一个“假设性答案”，再用这个答案去检索文档，大幅提升语义匹配度。
+
 ### Phase 3: 智能体与工具链 (Agents & Tools)
 **Target**: 从单纯的 RAG 问答进化为能够自主执行任务的 Agent。
 - [ ] **3.0 会话记忆与上下文 (Contextual Memory)** [FOUNDATION]
@@ -127,9 +140,16 @@ src/
 - [ ] **3.2 引用图谱 (Citation Graph)**
   - 自动提取 PDF 的参考文献列表 (References)。
   - 构建论文引用网络，推荐相关联的已读/未读文献。
+- [ ] **3.3 多语言翻译服务 (Multilingual Service)** [MATCH FRONTEND 3.4]
+  - **Document Translation**: 实现“全文翻译”异步任务，将解析后的 Markdown 逐段翻译并保留原文结构。
+  - **Translation Cache**: 缓存翻译结果 (Translated Markdown)，支持前端“沉浸式双语”模式的秒级切换。
+  - **Terminology Consistency**: (进阶) 维护文档级的术语一致性词典，避免同一个术语在不同段落翻译不同。
 
 ### Phase 4: 运维与监控 (Ops & Observability)
 - [ ] **4.1 链路追踪 (Tracing)**
   - 接入 LangSmith 或 Jaeger，追踪 LLM Token 消耗与耗时。
 - [ ] **4.2 缓存层 (Caching)**
   - 引入 Redis 缓存高频 Embedding 结果。
+- [ ] **4.3 实时网关 (Real-time Gateway)** [MATCH FRONTEND 2.3]
+  - **WebSocket / SSE**: 建立双向通信通道，实时推送 `File Parsing` 和 `Translation Job` 的进度与状态。
+  - **Event Bus**: 内部集成 Redis Pub/Sub，解耦任务执行器与前端通知服务。

@@ -32,8 +32,8 @@ export class TextCleaner {
         // 2. 规范化换行符 (Windows \r\n -> Unix \n)
         content = content.replace(/\r\n/g, '\n');
 
-        // 3. 去除零宽空格等 Unicode 不可见字符 (Zero Width Space, etc)
-        content = content.replace(/[\u200B-\u200D\uFEFF]/g, '');
+        // 3. 去除零宽空格等 Unicode 不可见字符 (Zero Width Space, etc) 和 替换字符 ()
+        content = content.replace(/[\u200B-\u200D\uFEFF\uFFFD]/g, '');
 
         // 4. (可选) 替换连续的空白字符 (除了换行符) 为单个空格
         // 这有助于减少 token 消耗，但可能会破坏表格格式，这里暂时只处理连续空格

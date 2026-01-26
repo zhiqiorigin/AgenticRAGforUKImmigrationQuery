@@ -20,12 +20,15 @@ export class FilesService {
   /**
    * 保存文件到存储
    */
-  async saveFile(file: Express.Multer.File, knowledgeBaseId: string): Promise<FileEntity> {
+  async saveFile(file: Express.Multer.File, knowledgeBaseId: string, userId: string): Promise<FileEntity> {
     const timestamp = Date.now();
     const filename = `${timestamp}-${file.originalname}`;
 
+    // Construct storage key with isolation: user_id/kb_id/filename
+    const storageKey = `${userId}/${knowledgeBaseId}/${filename}`;
+
     // 使用存储服务上传文件
-    const storagePath = await this.storageService.upload(file, filename);
+    const storagePath = await this.storageService.upload(file, storageKey);
 
     // 保存记录到数据库
     const fileEntity = this.fileRepository.create({

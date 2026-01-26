@@ -18,6 +18,7 @@ import { FilesService } from './files.service';
 import { FileUploadDto } from './dto/file-upload.dto';
 import { FileQueryDto } from './dto/file-query.dto';
 import { IdParamDto } from '../../common/dto';
+import { CurrentUser } from '../../common/decorators';
 
 @Controller('files')
 export class FilesController {
@@ -44,11 +45,12 @@ export class FilesController {
     )
     file: Express.Multer.File,
     @Body() dto: FileUploadDto, // 使用 DTO 替代 @Body('knowledgeBaseId')
+    @CurrentUser() user: any,
   ) {
     this.logger.log(`Uploading file: ${file.originalname} to knowledge base: ${dto.knowledgeBaseId}`);
 
     // 保存文件到磁盘和数据库
-    const savedFile = await this.filesService.saveFile(file, dto.knowledgeBaseId);
+    const savedFile = await this.filesService.saveFile(file, dto.knowledgeBaseId, user.id);
 
     // 直接返回对象，由拦截器统一包装
     return {

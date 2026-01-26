@@ -1,0 +1,42 @@
+{
+  "name": "@memora/doc-parser",
+  "version": "0.1.0",
+  "description": "Advanced document parser for Memora with layout analysis capabilities",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build",
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "debug": "ts-node examples/debug-parser.ts"
+  },
+  "dependencies": {
+    "pdfjs-dist": "3.11.174"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.10",
+    "@types/pdfjs-dist": "^2.10.378",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.0.0"
+  },
+  "keywords": [
+    "pdf",
+    "parser",
+    "layout-analysis",
+    "memora"
+  ],
+  "author": "",
+  "license": "ISC"
+}

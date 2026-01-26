@@ -173,11 +173,6 @@ export class JobsService {
     if (resultData) job.resultData = resultData;
     if (errorMessage) job.errorMessage = errorMessage;
 
-    if (status === JobStatus.FAILED && job.retryCount < 3) {
-      job.retryCount += 1;
-      // 可以在这里添加重试逻辑
-    }
-
     return this.jobRepository.save(job);
   }
 

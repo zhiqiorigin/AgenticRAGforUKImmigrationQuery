@@ -19,8 +19,12 @@ export class LocalStorageService implements StorageService {
     }
   }
 
-  async upload(file: Express.Multer.File, filename: string): Promise<string> {
-    const storagePath = path.join(this.uploadDir, filename);
+  async upload(file: Express.Multer.File, key: string): Promise<string> {
+    const storagePath = path.join(this.uploadDir, key);
+    
+    // 确保存储路径的父目录存在 (支持 user_id/kb_id/.. 结构)
+    await fs.mkdir(path.dirname(storagePath), { recursive: true });
+
     await fs.writeFile(storagePath, file.buffer);
     return storagePath;
   }
