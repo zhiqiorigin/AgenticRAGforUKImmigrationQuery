@@ -19,8 +19,14 @@ export interface TextItem extends BoundingBox {
 export interface TextBlock extends BoundingBox {
   lines: TextItem[][]; // 该块包含的多行文本
   text: string;        // 聚合后的纯文本
-  type: 'paragraph' | 'header' | 'footer' | 'table_cell' | 'unknown';
+  type: 'paragraph' | 'header' | 'footer' | 'table_cell' | 'list' | 'quote' | 'unknown';
   columnIndex?: number; // 0 = left, 1 = right (for multi-column layouts)
+  metadata?: {
+    avgFontSize?: number;
+    lineCount?: number;
+    headerLevel?: number; // 1, 2, 3 等
+    [key: string]: any; // 扩展字段
+  };
 }
 
 export interface PageContent {

@@ -1,151 +1,463 @@
 import { TextItem, TextBlock, PageContent, BoundingBox } from '../common/types';
 
 /**
- * 负责基于几何坐标的版面分析
+ * 版面分析引擎 - 增强版
+ * 
  * 核心功能：
- * 1. 行聚合 (Line Clustering)
- * 2. 栏检测 (Column Detection)
+ * 1. 智能行聚合 (Smart Line Clustering)
+ * 2. 自适应栏检测 (Adaptive Column Detection) - 支持混合布局
  * 3. 阅读顺序重排 (Reading Order Sorting)
+ * 4. 元素类型识别 (Element Type Classification)
+ * 
+ * 改进点：
+ * - 支持复杂论文布局（标题/摘要单栏 + 正文双栏）
+ * - 更智能的段落分割
+ * - 更准确的标题识别
+ * - 支持多级标题
  */
+
+interface PageStatistics {
+  baseFontSize: number;
+  baseLineHeight: number;
+  totalItems: number;
+}
+
+interface ColumnInfo {
+  isTwoColumn: boolean;
+  splitX: number | null;
+}
+
+interface VerticalRegion {
+  startY: number;
+  endY: number;
+  items: TextItem[];
+}
+
 export class LayoutAnalyzer {
   
+  // 配置参数
+  private readonly CONFIG = {
+    // 页眉页脚检测
+    HEADER_THRESHOLD: 0.08,   // 顶部 8% 区域
+    FOOTER_THRESHOLD: 0.92,   // 底部 8% 区域
+    MIN_FONT_SIZE: 6,          // 最小有效字号
+    
+    // 分栏检测
+    COLUMN_SEARCH_START: 0.25, // 搜索区域起始 25%
+    COLUMN_SEARCH_END: 0.75,   // 搜索区域结束 75%
+    MIN_GAP_WIDTH: 8,          // 最小间隙宽度
+    GAP_DENSITY_FACTOR: 2.5,   // 间隙两侧密度倍数
+    WIDE_ELEMENT_THRESHOLD: 0.65, // 宽元素阈值（判断是否通栏）
+    
+    // 行聚类
+    Y_TOLERANCE: 4,            // Y轴容差（像素）
+    
+    // 段落分割
+    PARAGRAPH_GAP_RATIO: 1.5,  // 段落间距比例
+    
+    // 标题识别
+    HEADER_FONT_RATIO: 1.15,   // 标题字号比例
+    HEADER_MAX_LINES: 4,       // 标题最大行数
+    LARGE_HEADER_FONT_RATIO: 1.4, // 大标题字号比例
+  };
+  
   /**
-   * 主要入口：将一页零散的 TextItems 组装成有语义顺序的 TextBlocks
+   * 主入口：分析页面并返回结构化的文本块
+   * 
+   * 改进的分析流程（支持垂直分区混合布局）：
+   * 1. 预处理：过滤噪声和页眉页脚
+   * 2. 统计分析：计算基准字号
+   * 3. 垂直分区：将页面按Y轴分成多个区域
+   * 4. 每个区域独立检测分栏
+   * 5. 分区域处理：单栏/双栏分别聚类
+   * 6. 语义分析：识别标题、段落等元素类型
    */
   public analyzePage(items: TextItem[], pageWidth: number, pageHeight: number): TextBlock[] {
     if (!items || items.length === 0) return [];
 
-    // 1. 初步清洗：过滤掉极小的噪声 (Artifacts) 和 页眉页脚
+    // === 1. 预处理阶段 ===
     const validItems = this.filterArtifacts(items, pageHeight);
+    if (validItems.length === 0) return [];
 
-    // 计算页面基准字号 (Mode)
-    const fontFreq: Record<number, number> = {};
-    for (const item of validItems) {
-        const fs = Math.round(item.fontSize || 0);
-        if (fs > 0) fontFreq[fs] = (fontFreq[fs] || 0) + 1;
-    }
-    let baseFontSize = 10; // default
-    let maxFreq = 0;
-    for (const fsStr in fontFreq) {
-        if (fontFreq[fsStr] > maxFreq) {
-            maxFreq = fontFreq[fsStr];
-            baseFontSize = Number(fsStr);
-        }
-    }
+    // === 2. 统计分析阶段 ===
+    const stats = this.analyzePageStatistics(validItems);
 
-    // 2. 检测页面栏数 (单栏 vs 双栏) & 获取分割点
-    // 关键优化：为了解决混合排版（Mixed Layout, 如 Header/Abstract 单栏 + 正文双栏）的问题，
-    // 我们在检测分栏时，先过滤掉那些明显是通栏的宽元素（例如宽度超过 65% 的行）。
-    // 这样剩下的行就是短行，更容易暴露中间的 Gap。
-    const detectionItems = validItems.filter(i => i.width <= pageWidth * 0.65);
-    
-    // 如果过滤后剩下的 items 太少（说明几乎全是通栏），则大概率是单栏
-    let splitX: number | null = null;
-    if (detectionItems.length > validItems.length * 0.1) {
-       splitX = this.findColumnSplit(detectionItems, pageWidth);
-    }
-    
-    const isTwoColumn = splitX !== null;
+    // === 3. 垂直分区 - 关键改进！===
+    const regions = this.segmentPageVertically(validItems, pageWidth, pageHeight);
     
     let blocks: TextBlock[] = [];
 
-    if (isTwoColumn && splitX !== null) {
-        // 双栏模式：需要先拆分 Item，再分别聚类，防止跨栏合并行
-        const leftItems: TextItem[] = [];
-        const rightItems: TextItem[] = [];
-        
-        const BUFFER = 5;
+    // === 4. 对每个区域独立处理 ===
+    for (const region of regions) {
+      const regionBlocks = this.processRegion(region, stats, pageWidth, pageHeight);
+      blocks.push(...regionBlocks);
+    }
 
-        for (const item of validItems) {
-            const itemLeft = item.x;
-            const itemRight = item.x + item.width;
-            
-            // 是否真正“横跨”了分割线
-            const spansAcross = (itemLeft < splitX - BUFFER) && (itemRight > splitX + BUFFER);
-            
-            if (spansAcross) {
-                // 如果宽度极大 (>85%)，肯定是通栏。否则按中心点分。
-                if (item.width > pageWidth * 0.85) {
-                    leftItems.push(item);
-                } else {
-                     // 按中心点分配
-                     if ((itemLeft + item.width/2) < splitX) {
-                         leftItems.push(item);
-                     } else {
-                         rightItems.push(item);
-                     }
-                }
-            } else {
-                // 没有横跨
-                if ((itemLeft + item.width/2) < splitX) {
-                    leftItems.push(item);
-                } else {
-                    rightItems.push(item);
-                }
-            }
+    // === 5. 智能识别页脚元素 ===
+    // 策略：找出页面底部30%区域中，字号小于平均值的块
+    const headerBlocks: TextBlock[] = [];
+    const contentBlocks: TextBlock[] = [];
+    const footerBlocks: TextBlock[] = [];
+    
+    // 计算页面中位Y值（用于判断上下部分）
+    const sortedByY = [...blocks].sort((a, b) => a.y - b.y);
+    const medianY = sortedByY[Math.floor(sortedByY.length / 2)]?.y || pageHeight / 2;
+    
+    blocks.forEach(block => {
+      const relativeY = block.y / pageHeight;
+      const metadata = block.metadata || {};
+      const avgFontSize = metadata.avgFontSize || stats.baseFontSize;
+      
+      // 页眉：顶部12%
+      if (relativeY < 0.12) {
+        block.columnIndex = -1;
+        headerBlocks.push(block);
+      }
+      // 页脚候选：底部40% + 字号小于正文85%
+      else if (block.y > medianY && avgFontSize < stats.baseFontSize * 0.85) {
+        block.columnIndex = 99;
+        footerBlocks.push(block);
+      }
+      // 正文
+      else {
+        contentBlocks.push(block);
+      }
+    });
+
+    // === 6. 最终排序 ===
+    // 页眉按Y排序
+    headerBlocks.sort((a, b) => a.y - b.y);
+    
+    // 正文按栏索引和Y坐标排序
+    contentBlocks.sort((a, b) => {
+      const colA = a.columnIndex || 0;
+      const colB = b.columnIndex || 0;
+      
+      if (colA !== colB) {
+        return colA - colB;
+      }
+      return a.y - b.y;
+    });
+    
+    // 页脚按Y排序
+    footerBlocks.sort((a, b) => a.y - b.y);
+    
+    // 组合：页眉 → 正文 → 页脚
+    blocks = [...headerBlocks, ...contentBlocks, ...footerBlocks];
+
+    return blocks;
+  }
+
+  /**
+   * 垂直分区：将页面按内容特征分成多个区域
+   * 每个区域可能有不同的栏数（单栏/双栏）
+   * 
+   * 策略：
+   * 1. 检测大间隙（段落间距远大于行间距）
+   * 2. 检测宽度变化（通栏 vs 窄栏）
+   * 3. 检测字号变化（标题 vs 正文）
+   */
+  private segmentPageVertically(items: TextItem[], pageWidth: number, pageHeight: number): VerticalRegion[] {
+    if (items.length === 0) return [];
+
+    // 按Y坐标排序
+    const sorted = [...items].sort((a, b) => a.y - b.y);
+    
+    // 先聚类成行，便于分析
+    const lines = this.clusterItemsIntoLines(sorted);
+    
+    const regions: VerticalRegion[] = [];
+    let currentRegionLines: TextItem[][] = [];
+    let currentRegionItems: TextItem[] = [];
+    let regionStartY = lines[0][0].y;
+    let lastLineY = lines[0][0].y;
+    let lastLineHeight = Math.max(...lines[0].map(i => i.height));
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const lineY = line[0].y;
+      const lineHeight = Math.max(...line.map(item => item.height));
+      const lineWidth = Math.max(...line.map(item => item.x + item.width)) - Math.min(...line.map(item => item.x));
+      
+      const gap = lineY - (lastLineY + lastLineHeight);
+      
+      // 判断是否应该分割区域
+      let shouldSplit = false;
+      
+      // 条件1: 大间隙（超过3倍行高）
+      const avgLineHeight = (lineHeight + lastLineHeight) / 2;
+      if (gap > avgLineHeight * 3) {
+        shouldSplit = true;
+      }
+      
+      // 条件2: 宽度显著变化（从窄变宽或从宽变窄）
+      if (i > 0) {
+        const prevLine = lines[i - 1];
+        const prevLineWidth = Math.max(...prevLine.map(item => item.x + item.width)) - Math.min(...prevLine.map(item => item.x));
+        
+        const widthChange = Math.abs(lineWidth - prevLineWidth);
+        const avgWidth = (lineWidth + prevLineWidth) / 2;
+        
+        // 宽度变化超过40%
+        if (widthChange > avgWidth * 0.4 && gap > avgLineHeight * 1.5) {
+          shouldSplit = true;
         }
-
-        // 分别聚类
-        const leftBlocks = this.processUtils(leftItems, pageWidth, 0, baseFontSize);
-        const rightBlocks = this.processUtils(rightItems, pageWidth, 1, baseFontSize);
-        
-        blocks = [...leftBlocks, ...rightBlocks];
-        
-        // 双栏排序：先按 Column Index，再按 Y
-        blocks.sort((a, b) => {
-            if (a.columnIndex !== b.columnIndex) {
-                return (a.columnIndex || 0) - (b.columnIndex || 0);
-            }
-            return a.y - b.y;
+      }
+      
+      if (shouldSplit && currentRegionLines.length > 0) {
+        // 保存当前区域
+        regions.push({
+          startY: regionStartY,
+          endY: lastLineY + lastLineHeight,
+          items: currentRegionItems
         });
+        
+        // 开始新区域
+        currentRegionLines = [line];
+        currentRegionItems = [...line];
+        regionStartY = lineY;
+      } else {
+        currentRegionLines.push(line);
+        currentRegionItems.push(...line);
+      }
+      
+      lastLineY = lineY;
+      lastLineHeight = lineHeight;
+    }
+
+    // 保存最后一个区域
+    if (currentRegionLines.length > 0) {
+      regions.push({
+        startY: regionStartY,
+        endY: lastLineY + lastLineHeight,
+        items: currentRegionItems
+      });
+    }
+
+    // 调试信息
+    if (regions.length > 1) {
+      console.log(`[Layout] 检测到 ${regions.length} 个垂直区域:`);
+      regions.forEach((r, i) => {
+        const narrowItems = r.items.filter(item => item.width < pageWidth * 0.65);
+        const wideItems = r.items.filter(item => item.width >= pageWidth * 0.65);
+        console.log(`  区域 ${i + 1}: Y=${r.startY.toFixed(0)}-${r.endY.toFixed(0)}, 元素数=${r.items.length}, 窄元素=${narrowItems.length}, 宽元素=${wideItems.length}`);
+      });
+    }
+
+    return regions;
+  }
+
+  /**
+   * 处理单个垂直区域
+   */
+  private processRegion(region: VerticalRegion, stats: PageStatistics, pageWidth: number, pageHeight: number): TextBlock[] {
+    const items = region.items;
+    
+    // 检测此区域的分栏情况
+    const columnInfo = this.detectColumns(items, pageWidth);
+    
+    let blocks: TextBlock[] = [];
+
+    if (columnInfo.isTwoColumn && columnInfo.splitX !== null) {
+      // 双栏处理
+      console.log(`  → 检测为双栏布局，分割线 X=${columnInfo.splitX.toFixed(1)}`);
+      
+      const { leftItems, rightItems, wideItems } = this.splitItemsByColumn(
+        items, 
+        columnInfo.splitX, 
+        pageWidth
+      );
+
+      const leftBlocks = this.processColumn(leftItems, stats, 0);
+      const rightBlocks = this.processColumn(rightItems, stats, 1);
+      const wideBlocks = this.processColumn(wideItems, stats, 2); // columnIndex=2 表示通栏
+      
+      console.log(`  → 左栏 ${leftBlocks.length} 块, 右栏 ${rightBlocks.length} 块, 通栏 ${wideBlocks.length} 块`);
+      
+      // 收集所有块（全局排序会在analyze方法中完成）
+      blocks = [...leftBlocks, ...rightBlocks, ...wideBlocks];
 
     } else {
-        // 单栏模式：直接聚类
-        blocks = this.processUtils(validItems, pageWidth, 0, baseFontSize);
-        // 单栏排序：只按 Y
-        blocks.sort((a, b) => a.y - b.y);
+      // 单栏处理
+      console.log(`  → 检测为单栏布局`);
+      blocks = this.processColumn(items, stats, 0);
+      console.log(`  → 生成 ${blocks.length} 块`);
     }
 
     return blocks;
   }
 
   /**
-   * 内部通用流程：聚类行 -> 聚类块
+   * 统计分析：计算页面的统计特征
    */
-  private processUtils(items: TextItem[], pageWidth: number, columnIndex: number, baseFontSize: number): TextBlock[] {
-      const lines = this.clusterItemsIntoLines(items);
-      const blocks = this.clusterLinesIntoBlocks(lines, pageWidth, baseFontSize);
-      // 设置 Column Index
-      blocks.forEach(b => b.columnIndex = columnIndex);
-      return blocks;
+  private analyzePageStatistics(items: TextItem[]): PageStatistics {
+    const fontSizes: number[] = [];
+    const lineHeights: number[] = [];
+    
+    for (const item of items) {
+      if (item.fontSize && item.fontSize > 0) {
+        fontSizes.push(item.fontSize);
+      }
+      if (item.height && item.height > 0) {
+        lineHeights.push(item.height);
+      }
+    }
+
+    // 计算众数（最常见的字号）
+    const baseFontSize = this.calculateMode(fontSizes) || 10;
+    const baseLineHeight = this.calculateMode(lineHeights) || 12;
+
+    return {
+      baseFontSize,
+      baseLineHeight,
+      totalItems: items.length
+    };
   }
 
+  /**
+   * 计算数组的众数
+   */
+  private calculateMode(values: number[]): number {
+    if (values.length === 0) return 0;
+    
+    const frequency: Record<number, number> = {};
+    for (const val of values) {
+      const rounded = Math.round(val);
+      frequency[rounded] = (frequency[rounded] || 0) + 1;
+    }
+
+    let mode = 0;
+    let maxFreq = 0;
+    for (const [valStr, freq] of Object.entries(frequency)) {
+      if (freq > maxFreq) {
+        maxFreq = freq;
+        mode = Number(valStr);
+      }
+    }
+
+    return mode;
+  }
 
   /**
-   * 过滤噪声和 Artifacts (页眉、页脚)
+   * 检测栏布局
+   * 返回分栏信息
+   */
+  private detectColumns(items: TextItem[], pageWidth: number): ColumnInfo {
+    // 先过滤出窄元素用于检测
+    // 宽元素（通栏）会干扰分栏检测
+    const narrowItems = items.filter(
+      item => item.width <= pageWidth * this.CONFIG.WIDE_ELEMENT_THRESHOLD
+    );
+
+    // 如果窄元素太少，说明基本都是通栏，判定为单栏
+    if (narrowItems.length < items.length * 0.1) {
+      return { isTwoColumn: false, splitX: null };
+    }
+
+    const splitX = this.findColumnSplit(narrowItems, pageWidth);
+    
+    return {
+      isTwoColumn: splitX !== null,
+      splitX: splitX
+    };
+  }
+
+  /**
+   * 将items按分栏线分割成左右两部分
+   * 通栏元素单独处理
+   */
+  private splitItemsByColumn(
+    items: TextItem[], 
+    splitX: number, 
+    pageWidth: number
+  ): { leftItems: TextItem[], rightItems: TextItem[], wideItems: TextItem[] } {
+    const leftItems: TextItem[] = [];
+    const rightItems: TextItem[] = [];
+    const wideItems: TextItem[] = []; // 通栏元素
+    const BUFFER = 5;
+
+    for (const item of items) {
+      const itemLeft = item.x;
+      const itemRight = item.x + item.width;
+      const itemCenter = item.x + item.width / 2;
+      
+      // 判断是否横跨分割线
+      const spansAcross = (itemLeft < splitX - BUFFER) && (itemRight > splitX + BUFFER);
+      
+      if (spansAcross) {
+        // 如果宽度很大（通栏），单独归类
+        if (item.width > pageWidth * 0.85) {
+          wideItems.push(item);
+        } else {
+          // 按中心点分配
+          if (itemCenter < splitX) {
+            leftItems.push(item);
+          } else {
+            rightItems.push(item);
+          }
+        }
+      } else {
+        // 不横跨，按中心点分配
+        if (itemCenter < splitX) {
+          leftItems.push(item);
+        } else {
+          rightItems.push(item);
+        }
+      }
+    }
+
+    return { leftItems, rightItems, wideItems };
+  }
+
+  /**
+   * 处理单个栏的内容
+   */
+  private processColumn(
+    items: TextItem[], 
+    stats: PageStatistics, 
+    columnIndex: number
+  ): TextBlock[] {
+    if (items.length === 0) return [];
+
+    // 1. 聚类成行
+    const lines = this.clusterItemsIntoLines(items);
+    
+    // 2. 聚类成块
+    const blocks = this.clusterLinesIntoBlocks(lines, stats);
+    
+    // 3. 设置栏索引
+    blocks.forEach(block => block.columnIndex = columnIndex);
+    
+    // 4. 元素类型分类
+    this.classifyBlocks(blocks, stats);
+    
+    return blocks;
+  }
+
+  /**
+   * 过滤噪声和页眉页脚
    */
   private filterArtifacts(items: TextItem[], pageHeight: number): TextItem[] {
-    const HEADER_THRESHOLD = 0.08; // Top 8% 视为页眉区域
-    const FOOTER_THRESHOLD = 0.92; // Bottom 8% 视为页脚区域
-
     return items.filter(item => {
       // 1. 过滤空字符串
       if (!item.str || item.str.trim().length === 0) return false;
 
       const fontSize = item.fontSize || 12;
 
-      // 2. 坐标判定 (假设 Y=0 在顶部)
-      // 如果 Y 坐标极小 (页眉)
-      if (item.y < pageHeight * HEADER_THRESHOLD) {
-         // 只有当它看起来不像大标题时才删 (通常标题 > 12px)
+      // 2. 过滤过小字号（可能是噪声）
+      if (fontSize < this.CONFIG.MIN_FONT_SIZE) return false;
+
+      // 3. 页眉检测 (顶部区域)
+      if (item.y < pageHeight * this.CONFIG.HEADER_THRESHOLD) {
+         // 只保留较大字号的内容（可能是标题）
          if (fontSize < 11) {
              return false; 
          }
       }
 
-      // 如果 Y 坐标极大 (页脚)
-      if (item.y > pageHeight * FOOTER_THRESHOLD) {
-         // 页脚通常只有页码，或者 copyright info，字体通常较小
+      // 4. 页脚检测 (底部区域)
+      if (item.y > pageHeight * this.CONFIG.FOOTER_THRESHOLD) {
+         // 页脚通常是小字号
          if (fontSize < 11) {
             return false;
          }
@@ -155,22 +467,23 @@ export class LayoutAnalyzer {
     });
   }
 
-   /**
+  /**
    * 自动寻找最佳的列分割线
-   * 适用于：
-   * 1. 传统的双栏布局 (中间有 Gap)
-   * 2. 左侧行号/小标题，右侧正文 (非对称双栏)
+   * 
+   * 改进算法：
+   * 1. 高分辨率X轴投影
+   * 2. 自适应阈值检测
+   * 3. 间隙有效性验证
    */
   private findColumnSplit(items: TextItem[], width: number): number | null {
     if (items.length === 0) return null;
 
-    // 1. 构建高分辨率 X 轴投影 (Pixel-level projection)
+    // 1. 构建X轴投影直方图
     const binCount = Math.ceil(width);
     const histogram = new Array(binCount).fill(0);
 
     for (const item of items) {
-        // 过滤掉可能是噪声的极小元素（例如单个标点，或者极其扁平的线条）
-        // 只有当高度 > 2 且 宽度 > 2 时才参与投影
+        // 过滤极小元素
         if (item.height < 2 || item.width < 2) continue;
 
         const start = Math.floor(Math.max(0, item.x));
@@ -181,32 +494,23 @@ export class LayoutAnalyzer {
         }
     }
 
-    // 2. 寻找波谷 (Valley) - 改进版：寻找相对低谷，而非绝对低阈值
-    // 假设分栏线一定在页面中间区域 [30%, 70%]
-    const searchStart = Math.floor(width * 0.3);
-    const searchEnd = Math.floor(width * 0.7);
+    // 2. 在中心区域寻找间隙
+    const searchStart = Math.floor(width * this.CONFIG.COLUMN_SEARCH_START);
+    const searchEnd = Math.floor(width * this.CONFIG.COLUMN_SEARCH_END);
 
-    // 寻找搜索区域内的最小密度
+    // 找出最小密度
     let minDensity = Infinity;
     for (let i = searchStart; i <= searchEnd; i++) {
         if (histogram[i] < minDensity) minDensity = histogram[i];
     }
     
-    // 如果最小密度依然很大（说明满屏都是字），那可能就是单栏
-    // 设定一个相对阈值：Gap 的密度不应该超过 Text 区域平均密度的 20%
-    // 我们先估算一下“非 Gap”区域的平均密度 (粗略采样几个点)
-    // 或者更简单：Gap 的密度必须很低（绝对值），或者相对于 items 总数很低
-    
-    // 这里的策略是：允许一定的基底噪声 (Base Noise)，比如 minDensity
-    // 凡是 <= minDensity + tolerance 的都视为 Gap 候选
-    // tolerance 可以是 totalItems * 0.005 (0.5%)
+    // 自适应阈值：允许一定的噪声
     const tolerance = Math.max(1, items.length * 0.005);
     const gapThreshold = minDensity + tolerance;
     
-    // 寻找最宽的 Gap
+    // 3. 寻找最宽的间隙
     let bestGapCenter = -1;
     let bestGapWidth = 0;
-    
     let currentGapStart = -1;
     
     for (let i = searchStart; i <= searchEnd; i++) {
@@ -223,7 +527,8 @@ export class LayoutAnalyzer {
             }
         }
     }
-    // Check trailing
+    
+    // 处理尾部间隙
     if (currentGapStart !== -1) {
         const gapW = (searchEnd + 1) - currentGapStart;
         if (gapW > bestGapWidth) {
@@ -232,34 +537,33 @@ export class LayoutAnalyzer {
         }
     }
     
-    // 3. 验证 Gap 是否有效
-    // 条件：
-    // a. Gap 宽度不能太小 ( > 5px )
-    // b. Gap 两侧必须有内容 (左侧 30px 内有高密度区，右侧 30px 内有高密度区)
-    //    这能防止 Gap 其实是页边的留白，或者只是因为文字不均匀
-    
-    if (bestGapCenter !== -1 && bestGapWidth > 5) {
-         // 检查两侧内容密度
-         // 向左检查 50px，向右检查 50px
-         const leftDensity = this.getAverageDensity(histogram, bestGapCenter - bestGapWidth/2 - 50, bestGapCenter - bestGapWidth/2);
-         const rightDensity = this.getAverageDensity(histogram, bestGapCenter + bestGapWidth/2, bestGapCenter + bestGapWidth/2 + 50);
+    // 4. 验证间隙有效性
+    if (bestGapCenter !== -1 && bestGapWidth > this.CONFIG.MIN_GAP_WIDTH) {
+         // 检查两侧密度
+         const leftDensity = this.getAverageDensity(
+           histogram, 
+           bestGapCenter - bestGapWidth/2 - 50, 
+           bestGapCenter - bestGapWidth/2
+         );
+         const rightDensity = this.getAverageDensity(
+           histogram, 
+           bestGapCenter + bestGapWidth/2, 
+           bestGapCenter + bestGapWidth/2 + 50
+         );
          
-         // 简单的判断：两侧平均密度要显著高于 Gap 区域密度
-         // 例如：至少是 gapThreshold 的 3 倍？或者如果 gapThreshold 是 0，则 > 0
-         if (leftDensity > gapThreshold * 2 && rightDensity > gapThreshold * 2) {
-             // console.log(`[Layout] Found Split at X=${bestGapCenter.toFixed(1)} (Width: ${bestGapWidth}, MinDensity: ${minDensity})`);
+         // 两侧密度必须显著高于间隙
+         if (leftDensity > gapThreshold * this.CONFIG.GAP_DENSITY_FACTOR && 
+             rightDensity > gapThreshold * this.CONFIG.GAP_DENSITY_FACTOR) {
              return bestGapCenter;
          }
-         
-         // console.log(`[Layout] Split candidate rejected: X=${bestGapCenter}, W=${bestGapWidth}, L_Den=${leftDensity.toFixed(1)}, R_Den=${rightDensity.toFixed(1)}, GapThresh=${gapThreshold}`);
-    } else {
-         // console.log(`[Layout] No valid gap found in center region. BestWidth=${bestGapWidth}`);
     }
     
     return null;
   }
 
-  // 辅助：计算区域平均密度
+  /**
+   * 计算区域平均密度
+   */
   private getAverageDensity(histogram: number[], start: number, end: number): number {
       const s = Math.floor(Math.max(0, start));
       const e = Math.floor(Math.min(histogram.length - 1, end));
@@ -267,30 +571,20 @@ export class LayoutAnalyzer {
       
       let sum = 0;
       for (let i = s; i <= e; i++) sum += histogram[i];
-      return sum / (e - s);
+      return sum / (e - s + 1);
   }
-
-  // 辅助：检查直方图某区间内是否有内容 (Deprecated, use getAverageDensity)
-  private checkDensity(histogram: number[], start: number, end: number): boolean {
-      return this.getAverageDensity(histogram, start, end) > 0;
-  }
-
-
 
   /**
-   * 将散乱的 items 按 Y 坐标聚类成行
-   * 容差：3px
+   * 将散乱的items按Y坐标聚类成行
    */
   private clusterItemsIntoLines(items: TextItem[]): TextItem[][] {
     if (items.length === 0) return [];
     
-    // 先按 Y 排序 (主要)，X (次要)
+    // 按 Y 排序 (主要)，X (次要)
     const sorted = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
     
     const lines: TextItem[][] = [];
     let currentLine: TextItem[] = [];
-    
-    const Y_TOLERANCE = 4; // pixels (稍微收紧一点，避免错行)
 
     for (const item of sorted) {
       if (currentLine.length === 0) {
@@ -300,8 +594,8 @@ export class LayoutAnalyzer {
 
       const lastItem = currentLine[currentLine.length - 1];
       
-      // 判断是否在同一行 (只看 Y，不看 X，因为我们已经拆分了栏)
-      if (Math.abs(item.y - lastItem.y) < Y_TOLERANCE) {
+      // 判断是否在同一行 (Y轴容差)
+      if (Math.abs(item.y - lastItem.y) < this.CONFIG.Y_TOLERANCE) {
         currentLine.push(item);
       } else {
         // 新起一行
@@ -318,48 +612,58 @@ export class LayoutAnalyzer {
 
   /**
    * 将行聚类成块 (段落)
+   * 
+   * 改进：更智能的段落分割算法
    */
-  private clusterLinesIntoBlocks(lines: TextItem[][], pageWidth: number, baseFontSize: number): TextBlock[] {
+  private clusterLinesIntoBlocks(lines: TextItem[][], stats: PageStatistics): TextBlock[] {
     const blocks: TextBlock[] = [];
     if (lines.length === 0) return blocks;
 
     let currentBlockLines: TextItem[][] = [];
     let previousLineBottom = 0;
-
-    const baseLineHeight = lines[0][0]?.height || 12;
-    // 段落间距阈值
-    const PARAGRAPH_BREAK_RATIO = 1.6; 
+    let previousLineHeight = stats.baseLineHeight;
 
     for (const line of lines) {
         const firstItem = line[0];
+        const lineHeight = Math.max(...line.map(item => item.height));
         
         if (currentBlockLines.length === 0) {
             currentBlockLines.push(line);
-            previousLineBottom = firstItem.y + firstItem.height;
+            previousLineBottom = firstItem.y + lineHeight;
+            previousLineHeight = lineHeight;
             continue;
         }
 
         const currentLineTop = firstItem.y;
         const gap = currentLineTop - previousLineBottom;
         
-        if (gap > baseLineHeight * PARAGRAPH_BREAK_RATIO) {
-            // 结束当前 block
-            blocks.push(this.createBlockFromLines(currentBlockLines, baseFontSize));
+        // 动态段落间距阈值
+        const avgLineHeight = (previousLineHeight + lineHeight) / 2;
+        const paragraphThreshold = avgLineHeight * this.CONFIG.PARAGRAPH_GAP_RATIO;
+        
+        if (gap > paragraphThreshold) {
+            // 结束当前块
+            blocks.push(this.createBlockFromLines(currentBlockLines, stats));
             currentBlockLines = [line];
         } else {
-             currentBlockLines.push(line);
+            currentBlockLines.push(line);
         }
-        previousLineBottom = firstItem.y + firstItem.height;
+        
+        previousLineBottom = firstItem.y + lineHeight;
+        previousLineHeight = lineHeight;
     }
     
     if (currentBlockLines.length > 0) {
-        blocks.push(this.createBlockFromLines(currentBlockLines, baseFontSize));
+        blocks.push(this.createBlockFromLines(currentBlockLines, stats));
     }
 
     return blocks;
   }
 
-  private createBlockFromLines(lines: TextItem[][], baseFontSize: number): TextBlock {
+  /**
+   * 从行创建文本块
+   */
+  private createBlockFromLines(lines: TextItem[][], stats: PageStatistics): TextBlock {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     let fullText = '';
     
@@ -378,21 +682,13 @@ export class LayoutAnalyzer {
              totalItems++;
          }
        }
-       // 改进拼写逻辑：判断字间距? 
-       // 目前简单处理: 每个 Item 视为一个独立的 "词" 或 "片段"，简单拼接
+       
+       // 拼接行文本
        const lineText = line.map(i => i.str).join(' '); 
        fullText += lineText + '\n';
     }
     
-    const avgFontSize = totalItems > 0 ? totalFontSize / totalItems : baseFontSize;
-    
-    // 简单的标题检测规则:
-    // 1. 平均字号显著大于基准字号 (例如 1.2 倍)
-    // 2. 块的行数较少 (例如 <= 3 行)
-    let type: TextBlock['type'] = 'paragraph';
-    if (avgFontSize > baseFontSize * 1.15 && lines.length <= 4) {
-        type = 'header';
-    }
+    const avgFontSize = totalItems > 0 ? totalFontSize / totalItems : stats.baseFontSize;
 
     return {
       x: minX,
@@ -401,11 +697,102 @@ export class LayoutAnalyzer {
       height: maxY - minY,
       lines: lines,
       text: fullText.trim(),
-      type: type,
-      columnIndex: 0 // Will be set by caller
+      type: 'paragraph', // 默认类型，后续会重新分类
+      columnIndex: 0,
+      metadata: {
+        avgFontSize: avgFontSize,
+        lineCount: lines.length
+      }
     };
   }
 
-  // sortBlocksForTwoColumns removed as it is now inline logic
+  /**
+   * 对块进行语义分类
+   * 
+   * 识别：
+   * - 一级标题 (大字号，少行数)
+   * - 二级标题 (中字号，少行数)
+   * - 列表 (包含列表标记)
+   * - 引用 (特定格式或缩进)
+   * - 段落 (正常字号)
+   */
+  private classifyBlocks(blocks: TextBlock[], stats: PageStatistics): void {
+    for (const block of blocks) {
+      const metadata = block.metadata || {};
+      const avgFontSize = metadata.avgFontSize || stats.baseFontSize;
+      const lineCount = metadata.lineCount || 1;
+      const text = block.text;
+      
+      // 优先级1: 列表识别
+      if (this.isListBlock(text)) {
+        block.type = 'list';
+        block.metadata = metadata;
+        continue;
+      }
+      
+      // 优先级2: 标题识别
+      if (lineCount <= this.CONFIG.HEADER_MAX_LINES) {
+        // 大标题（1.4倍以上字号）
+        if (avgFontSize > stats.baseFontSize * this.CONFIG.LARGE_HEADER_FONT_RATIO) {
+          block.type = 'header';
+          metadata.headerLevel = 1;
+        }
+        // 普通标题（1.15倍以上字号）
+        else if (avgFontSize > stats.baseFontSize * this.CONFIG.HEADER_FONT_RATIO) {
+          block.type = 'header';
+          metadata.headerLevel = 2;
+        }
+      }
+      
+      // 优先级3: 引用识别
+      if (this.isQuoteBlock(block, stats)) {
+        block.type = 'quote';
+      }
+      
+      // 更新metadata
+      block.metadata = metadata;
+    }
+  }
 
+  /**
+   * 检测是否为列表块
+   */
+  private isListBlock(text: string): boolean {
+    const lines = text.split('\n').filter(l => l.trim());
+    if (lines.length === 0) return false;
+    
+    let listItemCount = 0;
+    
+    for (const line of lines) {
+      const trimmed = line.trim();
+      // 检测常见的列表标记
+      if (/^[\d]+\./.test(trimmed) ||           // 1. 2. 3.
+          /^[•\-\*\+]/.test(trimmed) ||         // • - * +
+          /^\([a-z]\)/.test(trimmed) ||         // (a) (b) (c)
+          /^[ivxIVX]+\./.test(trimmed)) {       // i. ii. iii.
+        listItemCount++;
+      }
+    }
+    
+    // 如果超过50%的行都有列表标记，判定为列表
+    return listItemCount >= lines.length * 0.5;
+  }
+
+  /**
+   * 检测是否为引用块
+   * 引用通常有特殊的缩进或字号
+   */
+  private isQuoteBlock(block: TextBlock, stats: PageStatistics): boolean {
+    const metadata = block.metadata || {};
+    const avgFontSize = metadata.avgFontSize || stats.baseFontSize;
+    
+    // 引用通常字号略小
+    if (avgFontSize < stats.baseFontSize * 0.95) {
+      // 检查是否有缩进（相对于页边距）
+      // 这需要更多上下文信息，暂时简化处理
+      return false;
+    }
+    
+    return false;
+  }
 }

@@ -15,8 +15,11 @@ describe('AppController', () => {
   });
 
   describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World!');
+    it('should return BFF status', () => {
+      expect(appController.getHello()).toMatchObject({
+        name: 'UK Visa Helper BFF',
+        status: 'running',
+      });
     });
   });
 });

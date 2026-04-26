@@ -1,0 +1,69 @@
+"""
+Configuration management.
+"""
+from functools import lru_cache
+from typing import List
+from pydantic import field_validator
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    """Application settings."""
+    
+    # Database
+    database_url: str = "postgresql://postgres:postgres@localhost:5432/uk_immigration_rag_db"
+    
+    # LLM
+    llm_provider: str = "ollama"
+    llm_model: str = "qwen2.5:14b"
+    llm_base_url: str = "http://localhost:11434"
+    llm_api_key: str = ""
+    
+    # Embedding
+    embedding_provider: str = "ollama"
+    embedding_model: str = "nomic-embed-text"
+    embedding_base_url: str = "http://localhost:11434"
+    embedding_api_key: str = ""
+    embedding_dimensions: int = 768
+
+    # RAG defaults
+    default_top_k: int = 5
+    default_chunk_size: int = 1000
+    default_chunk_overlap: int = 200
+    
+    # App
+    debug: bool = True
+    port: int = 8000
+    
+    # File Upload
+    upload_dir: str = "./uploads"
+    max_file_size: int = 52428800  # 50MB
+    
+    # CORS
+    cors_origins: List[str] = ["http://localhost:5173", "http://localhost:3000"]
+
+    @field_validator("debug", mode="before")
+    @classmethod
+    def parse_debug(cls, value):
+        if isinstance(value, bool):
+            return value
+        if value is None:
+            return True
+        normalized = str(value).strip().lower()
+        if normalized in {"1", "true", "yes", "y", "dev", "development", "debug"}:
+            return True
+        if normalized in {"0", "false", "no", "n", "prod", "production", "release"}:
+            return False
+        return value
+    
+    class Config:
+        env_file = ".env"
+        case_sensitive = False
+
+
+@lru_cache()
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

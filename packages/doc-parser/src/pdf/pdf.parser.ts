@@ -2,12 +2,14 @@ import * as pdfjsLib from 'pdfjs-dist';
 import { LayoutAnalyzer } from './layout.analyzer';
 import { PageContent, ParseOptions } from '../common/types';
 
-// 设置 worker (如果是 Node 环境，不需要 standard path，直接 require 可能会报错，通常需要指定 workerSrc)
-// 在纯 Node 环境下使用 pdfjs-dist 需要引入 'pdfjs-dist/legacy/build/pdf' 或者确保 canvas 依赖
-// 简单起见，我们假设是 Node.js 环境，且 pdfjs-dist 可以通过 standard import 工作。
-// 为了避免 "Fake worker" warning，通常需要指向具体的 worker 文件。
-// 但在 Node 环境下，如果不画图，通常不需要 canvas。
-
+/**
+ * PDF 解析器
+ * 
+ * 改进点：
+ * - 更准确的坐标转换
+ * - 更好的字体大小提取
+ * - 支持不同的PDF坐标系统
+ */
 export class PdfParser {
   private analyzer: LayoutAnalyzer;
 
@@ -25,7 +27,6 @@ export class PdfParser {
     // 加载文档
     const loadingTask = pdfjsLib.getDocument({
       data: uint8Array,
-      // 禁用字体加载以加速（如果不关心字体名）-- 但我们需要字体名来判断 Header
       disableFontFace: false, 
       useSystemFonts: true,
     });
@@ -42,48 +43,59 @@ export class PdfParser {
       const textContent = await page.getTextContent();
       
       // 映射为内部 TextItem 格式
-      // 注意：pdfjs 的 transform 是 [scaleX, skewY, skewX, scaleY, tx, ty]
-      // item.transform[4] is x, item.transform[5] is y (bottom-left origin usually)
-      // 如果我们需要 Top-Left 坐标系，需要转换。
-      
       const items = textContent.items.map((item: any) => {
-        // PDF 坐标系转换
-        // pdf.js 的 transform[5] 是 Y 坐标 (原点在左下角)
-        // 我们要转成网页常用的 Top-Left 原点
+        // PDF.js 坐标系转换
+        // transform 数组: [scaleX, skewY, skewX, scaleY, translateX, translateY]
+        // transform[4] = X 坐标
+        // transform[5] = Y 坐标 (原点在左下角)
+        
         const tx = item.transform[4];
         const ty = item.transform[5];
         
-        // 简单计算：y = viewport.height - ty
-        // 注意：这只是个近似，还要考虑 font height
+        // 提取字体大小
+        // transform[0] 是 X 方向的缩放，通常等于字体大小
+        // transform[3] 是 Y 方向的缩放（可能是负数）
+        const scaleX = Math.abs(item.transform[0]);
+        const scaleY = Math.abs(item.transform[3]);
+        const fontSize = Math.max(scaleX, scaleY);
+        
+        // 计算文本高度（如果有 height 属性则使用，否则使用字号）
+        const height = item.height || fontSize;
+        
+        // 坐标转换：PDF 坐标系（左下角原点）-> 屏幕坐标系（左上角原点）
+        const y = viewport.height - ty - height;
         
         return {
           str: item.str,
-          dir: item.dir,
-          width: item.width,
-          height: item.height || 10,
-          fontName: item.fontName,
-          fontSize: item.transform[0] || item.height || 10, // Extract font size from transform matrix (Scale X)
-          hasEOL: item.hasEOL,
+          dir: item.dir || 'ltr',
+          width: item.width || 0,
+          height: height,
+          fontName: item.fontName || '',
+          fontSize: fontSize,
+          hasEOL: item.hasEOL || false,
           x: tx,
-          y: viewport.height - ty - (item.height || 0), // Flip Y axis
+          y: Math.max(0, y), // 确保 Y 坐标不为负
         };
       });
 
+      // 过滤掉空白项
+      const validItems = items.filter((item: any) => item.str && item.str.trim().length > 0);
+
       // 执行版面分析
       let blocks = [];
-      if (options.analyzeLayout) {
-        blocks = this.analyzer.analyzePage(items, viewport.width, viewport.height);
+      if (options.analyzeLayout !== false) { // 默认开启版面分析
+        blocks = this.analyzer.analyzePage(validItems, viewport.width, viewport.height);
       } else {
-         // 如果不分析，就全塞在一个大 block 里或者每行一个
-         // 这里还是调用 analyzePage 但可能 options 不同，目前统一走 analyzePage
-         blocks = this.analyzer.analyzePage(items, viewport.width, viewport.height); 
+         // 如果不分析版面，仍然需要基本的聚类
+         blocks = this.analyzer.analyzePage(validItems, viewport.width, viewport.height); 
       }
 
       result.push({
         pageNumber: i,
         width: viewport.width,
         height: viewport.height,
-        blocks: blocks
+        blocks: blocks,
+        rawItems: validItems // 保留原始数据用于调试
       });
     }
 

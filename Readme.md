@@ -1,113 +1,163 @@
-# Memora — Modular AI Knowledge OS for Enterprise (RAG → Agents → Multi‑Agent)
+# UK Visa Helper
 
-English | [简体中文](./language/README.zh-CN.md)
+英国签证理解小助手
 
-Memora is a modular, extensible AI system for enterprise knowledge management and intelligent dialogue. It spans from foundational RAG-based Q&A to advanced multi-agent collaboration, built as a pnpm monorepo with a NestJS backend and a React + Vite frontend.
+UK Visa Helper 是一个面向英国签证政策理解的小助手。它的目标不是替代专业法律建议，而是帮助用户更清楚地理解 GOV.UK 上的签证政策、费用、材料要求和申请流程。
 
-## Feasibility & Plan Adjustments
-- Feasible overall: the staged approach (RAG → Agents → Multi‑Agent) is practical. Start with a solid monorepo baseline (Milestone 0) to reduce later friction.
-- Make each milestone deliverable-driven with clear acceptance criteria and non‑functional targets (latency, accuracy, observability, security).
-- De‑risk early: choose a pluggable vector store (pgvector as default; Qdrant/Milvus supported later), and abstract LLM providers. Add an evaluation harness from day one.
-- Enterprise guardrails from MVP: basic RBAC, data isolation, PII scrubbing, audit logs and rate limits.
+当前项目重点是一个 Python FastAPI 后端，通过 Standard RAG 和 Agentic RAG 结合 GOV.UK 政策文件进行问答。系统会根据用户问题识别签证类别、判断意图、抽取必要事实，在信息不足时先澄清，在可以查结构化规则时优先查规则，并尽量返回带 citation 的回答。
 
-## Monorepo Layout
+仓库仍然保留 monorepo 结构。`apps/backend-python` 是核心 RAG / Agentic RAG 后端，`apps/backend` 现在作为 NestJS BFF 层，为前端提供稳定 API 并转发到 Python 后端。
+
+## 当前重点
+
+当前后端围绕英国签证理解场景设计：
+
+- 基于 GOV.UK 政策内容的 Standard RAG。
+- Agentic Router：识别签证类别、用户意图、缺失信息和下一步工具。
+- 信息不足时先问澄清问题，而不是直接猜答案。
+- 费用类问题优先使用结构化规则查询。
+- 使用 namespace-aware retrieval 限定检索范围，减少相似签证路线混淆。
+- 回答中尽量附带 GOV.UK citation。
+- 使用离线 evaluation 对比 Standard RAG 和 Agentic RAG。
+
+长期目标架构：
+
+```text
+User question
+  -> Router Agent
+       -> route = content_generation -> Content Generation Agent
+       -> route = policy_qa -> Policy QA Agent
+  -> candidate answer
+  -> Evaluation Agent / reliability gate
+  -> Final answer
 ```
-Memora/
+
+## 项目结构
+
+```text
+UK-Visa-Helper/
 ├── apps/
-│   ├── backend/          # NestJS API & services
-│   └── frontend/         # React + Vite web app
+│   ├── backend-python/      # 当前主要 FastAPI RAG / Agentic RAG 后端
+│   ├── backend/             # NestJS BFF，代理到 Python 后端
+│   └── frontend/            # 前端应用
 ├── packages/
-│   └── utils/            # Shared TypeScript utilities
-├── package.json          # workspace scripts (pnpm)
-└── pnpm-workspace.yaml   # workspace definition
+│   └── doc-parser/          # 文档解析包
+├── document/                # 项目笔记和流程文档
+├── language/                # 早期翻译文档
+├── docker-compose.yml       # 本地基础设施
+├── package.json             # pnpm workspace 脚本
+└── pnpm-workspace.yaml
 ```
 
-## Quick Start (Windows / PowerShell)
-Prereqs: a recent Node.js (LTS recommended) and pnpm 10. Ensure you have workspace dependencies installed.
+## 后端快速启动
+
+运行当前 Python 后端：
+
+```powershell
+cd apps/backend-python
+python -m pip install -r requirements.txt
+copy .env.example .env
+alembic upgrade head
+uvicorn app.main:app --reload --port 8000
+```
+
+API 文档：
+
+```text
+http://localhost:8000/docs
+```
+
+常用接口：
+
+```text
+GET  /api/health
+POST /api/chat/rag
+POST /api/chat/agentic
+POST /api/chat/query
+GET  /api/documents
+GET  /api/knowledge-base
+GET  /api/import-runs
+```
+
+## Evaluation
+
+运行 Agentic RAG evaluation：
+
+```powershell
+cd apps/backend-python
+python -m app.evaluation.run_agentic_rag_eval
+```
+
+输出目录：
+
+```text
+apps/backend-python/app/evaluation/results/<timestamp>/
+```
+
+当前 smoke evaluation 会检查 category detection、intent detection、clarification、tool selection、fee rule match、fact extraction、citations 和 selected namespace。
+
+## 文档入口
+
+建议从这里开始：
+
+- `apps/backend-python/doc/00_INDEX.zh-CN.md` - backend documentation index.
+- `apps/backend-python/doc/90_QUICKSTART.md` - quick backend startup guide.
+- `apps/backend-python/doc/01_PROJECT_OVERVIEW.zh-CN.md` - current project overview.
+- `apps/backend-python/doc/03_BACKEND_ARCHITECTURE.zh-CN.md` - backend architecture.
+- `apps/backend-python/doc/04_BACKEND_TASKS.zh-CN.md` - task list and progress notes.
+
+Agentic RAG documentation:
+
+- `apps/backend-python/doc/05_AGENTIC_RAG_SYSTEM.zh-CN.md` - Agentic RAG entry point.
+- `apps/backend-python/doc/05a_AGENTIC_RAG_OVERVIEW.zh-CN.md` - current Agentic RAG overview.
+- `apps/backend-python/doc/05b_AGENTIC_RAG_ROUTER_AND_TOOLS.zh-CN.md` - router and tool design.
+- `apps/backend-python/doc/05c_AGENTIC_RAG_TARGET_AND_EVALUATION.zh-CN.md` - target architecture and evaluation.
+- `apps/backend-python/doc/05d_AGENTIC_RAG_ROADMAP.zh-CN.md` - roadmap.
+- `apps/backend-python/doc/05e_AGENTIC_RAG_NEXT_TASK_NAMESPACE.zh-CN.md` - current namespace-aware retrieval task.
+
+## 根目录 Workspace 命令
+
+根目录仍然使用 pnpm 管理 TypeScript packages 和 apps：
 
 ```powershell
 pnpm install
-
-# Run backend and frontend in parallel
 pnpm dev
-
-# Or run individually
-pnpm dev:backend
-pnpm dev:frontend
-
-# Build all
 pnpm build
 ```
 
-## Tech Stack
-- Backend: NestJS (TypeScript), modular features (`rag`, `agent`, `mcp`, `multiagent`, `users`).
-- Frontend: React + Vite (TypeScript).
-- Shared: `packages/utils` for common utilities.
-- Retrieval: pluggable vector store (pgvector recommended initially; Qdrant/Milvus optional).
-- Reranking: BGE/Cohere‐style rerankers (pluggable).
-- Knowledge Graph (Milestone 2+): Neo4j or Postgres property‑graph approach.
-- Agents & Tools: Agent layer with MCP adapters; orchestrator for multi‑agent flows.
+当前后端开发优先进入 `apps/backend-python` 执行命令。
 
-## Architecture (High‑Level)
-- Ingestion pipeline: upload → parse → chunk → embed → store (vector DB and docs store).
-- Retrieval & QA: hybrid search (BM25 + dense) → rerank → grounded answer with citations.
-- Knowledge Graph (opt‑in): entity/relation extraction → graph store → graph‑aware retrieval.
-- Agent layer (MCP): tool execution (search, CRUD, notifications), short/long‑term memory.
-- Multi‑Agent: role templates, dispatcher/orchestrator, review loops, audit trail.
+NestJS BFF 使用：
 
-## Roadmap & Milestones
+```powershell
+cd apps/backend
+pnpm dev
+```
 
-### Milestone 0 — Monorepo Foundation
-- Goals: pnpm workspaces, consistent tsconfig/eslint/prettier, shared utils package, env management.
-- Deliverables: `pnpm dev` runs both apps; `pnpm build` builds all; basic CI skeleton (lint/build).
-- Acceptance: fresh clone can install, dev, and build successfully; utils imported from apps.
+默认通过 `PYTHON_BACKEND_URL=http://localhost:8000` 连接 Python 后端。
 
-### Milestone 1 — Internal Wiki RAG MVP
-- Goals: upload docs and answer questions via semantic search.
-- Deliverables:
-	- Upload API (PDF/Markdown) with parsing + chunking, async embedding job.
-	- Vector store with metadata (source, path, section, timestamp, ACL hints).
-	- Retrieval + QA endpoint with citations; minimal admin UI to upload/manage.
-	- Basic RBAC (viewer/uploader), audit logs for Q/A.
-- Acceptance:
-	- Typical Q&A latency under ~3s on small corpora; top‑k contains correct chunk(s) for curated set.
-	- Idempotent ingestion; re‑ingest updates versions without duplication.
+## 测试
 
-### Milestone 2 — RAG Optimization & Knowledge Graph
-- Goals: improve search accuracy and structural understanding of knowledge.
-- Deliverables:
-	- Hybrid search (BM25 + dense) and reranking; metadata filtering; document linking.
-	- Entity/relation extraction pipeline; graph store integration; graph‑aware retrieval fallback.
-	- Feedback capture for hard queries and offline evaluation dashboard.
-- Acceptance:
-	- Offline eval shows uplift vs MVP (e.g., NDCG@10 / Recall@5); error analysis reports.
-	- Admin can browse graph (entities/relations) and trace answers to sources.
+Python 后端测试：
 
-### Milestone 3 — Agent + MCP Assistant
-- Goals: beyond Q&A, proactively help employees complete tasks with tools.
-- Deliverables:
-	- MCP tool execution layer (e.g., doc search, task notes, notifications, simple CRUD).
-	- Agent memory (short‑term context + long‑term knowledge hooks to RAG/graph).
-	- Chat UI with tool traces, citations, and guardrails (allowlist, rate limits).
-- Acceptance:
-	- Agent resolves a curated set of templated tasks end‑to‑end; safety checks enforced.
+```powershell
+cd apps/backend-python
+python -m pytest
+```
 
-### Milestone 4 — Multi‑Agent Collaboration
-- Goals: multiple agents collaborate to curate knowledge and generate content.
-- Deliverables:
-	- Orchestrator/dispatcher with role libraries (Researcher, Editor, Reviewer, Operator).
-	- Workflow templates (ingest → draft → review → publish) with human‑in‑the‑loop.
-	- Long‑running jobs with checkpoints and audit logs.
-- Acceptance:
-	- Team workflows complete reliably with rollback/compensation on failed steps.
+## 当前状态
 
-## Internationalization
-This repository offers bilingual documentation. Prefer English here, or switch to [简体中文](./README.zh-CN.md). To add more languages, copy this README and link it here.
+当前实现状态：
 
-## Contributing
-- Use pnpm workspaces. Run `pnpm install` at the root.
-- Conventional Commits are recommended for clarity.
-- Lint/build before PRs: `pnpm -r build` and project‑specific lint scripts.
+- FastAPI 后端已存在。
+- NestJS BFF 层已存在，用于前端 API 聚合和代理。
+- Standard RAG 路径已存在。
+- Agentic RAG router 和 fee rule lookup 已存在。
+- Namespace-aware retrieval 已接入 agent / RAG / retrieval 边界。
+- Evaluation harness 已存在。
+- Content Generation Agent 和 runtime Evaluation Agent 是后续规划。
+- Graph retrieval / Policy Graph 暂时延后，等核心 Agentic RAG 稳定后再考虑。
 
 ## License
-UNLICENSED
+
+See `LICENSE`.

@@ -9,7 +9,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: memora_db
+      POSTGRES_DB: uk_immigration_rag_db
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: always

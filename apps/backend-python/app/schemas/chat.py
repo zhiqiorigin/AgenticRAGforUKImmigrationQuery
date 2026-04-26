@@ -1,0 +1,53 @@
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.schemas.citation import Citation
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=5000)
+    system_prompt: str | None = None
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    model: str
+
+
+class RAGQueryRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=5000)
+    top_k: int = Field(default=5, ge=1, le=20)
+    knowledge_base_id: str | None = None
+    conversation_id: str | None = None
+    category: str | None = None
+    known_facts: dict[str, Any] = Field(default_factory=dict)
+    prior_intent: str | None = None
+    system_prompt: str | None = None
+
+
+class AgentState(BaseModel):
+    mode: str = "rag"
+    needs_clarification: bool = False
+    intent: str | None = None
+    selected_categories: list[str] = Field(default_factory=list)
+    selected_namespace: str | None = None
+    selected_tool: str | None = None
+    matched_rule_id: str | None = None
+    extracted_facts: dict[str, Any] = Field(default_factory=dict)
+    missing_facts: list[str] = Field(default_factory=list)
+    asked_missing_facts: list[str] = Field(default_factory=list)
+    asked_missing_fact_keys: list[str] = Field(default_factory=list)
+    next_question: str | None = None
+    verification_status: str | None = None
+    verification_checks: list[str] = Field(default_factory=list)
+    unsupported_claims: list[str] = Field(default_factory=list)
+
+
+class RAGQueryResponse(BaseModel):
+    question: str
+    answer: str
+    citations: list[Citation]
+    retrieval_count: int
+    agent_state: AgentState
+    conversation_id: str | None = None
