@@ -1,0 +1,74 @@
+.lp-workspace-cta {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 28px;
+  margin-bottom: 30px;
+  padding: 34px 38px;
+  overflow: hidden;
+  border: 1px solid rgba(13, 59, 102, 0.16);
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 92% 18%, rgba(119, 183, 230, 0.22), transparent 16rem),
+    linear-gradient(120deg, rgba(251, 253, 255, 0.94), rgba(236, 246, 252, 0.78)),
+    linear-gradient(90deg, rgba(13, 59, 102, 0.08), transparent 44%),
+    repeating-linear-gradient(90deg, rgba(13, 59, 102, 0.035) 0 1px, transparent 1px 64px);
+  box-shadow: 0 24px 58px rgba(13, 59, 102, 0.11);
+}
+
+.lp-workspace-cta::before {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(110deg, transparent 0%, rgba(251, 253, 255, 0.62) 36%, transparent 58%),
+    linear-gradient(180deg, rgba(13, 59, 102, 0.06), transparent 42%);
+  opacity: 0.72;
+  content: "";
+  pointer-events: none;
+}
+
+.lp-workspace-cta::after {
+  position: absolute;
+  right: 24px;
+  top: 24px;
+  bottom: 24px;
+  width: 1px;
+  background: linear-gradient(180deg, transparent, rgba(37, 99, 166, 0.28), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.lp-workspace-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 760px;
+}
+
+.lp-workspace-copy h2 {
+  max-width: 760px;
+}
+
+.lp-workspace-action {
+  position: relative;
+  z-index: 1;
+  min-width: 168px;
+}
+
+.lp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: min(1120px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 28px 0 36px;
+  border-top: 1px solid var(--lp-line);
+  color: var(--lp-muted);
+  font-size: 13px;
+}
+
+.lp-footer a {
+  color: var(--lp-green);
+  font-weight: 900;
+  text-decoration: none;
+}

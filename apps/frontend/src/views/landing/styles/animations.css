@@ -1,0 +1,219 @@
+﻿@keyframes lp-copy-enter {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lp-visual-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 28px, 0) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(calc(var(--mx) * -10px), calc(var(--my) * -8px), 0) scale(1);
+  }
+}
+
+@keyframes lp-sheen {
+  0%,
+  42% {
+    transform: translateX(-48%);
+  }
+
+  72%,
+  100% {
+    transform: translateX(54%);
+  }
+}
+
+@keyframes lp-particle-flow {
+  0% {
+    opacity: 0;
+    transform: translate3d(-30px, 34px, 0) scale(0.6);
+  }
+
+  18%,
+  72% {
+    opacity: 0.58;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(128px, -142px, 0) scale(1.18);
+  }
+}
+
+@keyframes lp-orbit-breathe {
+  0%,
+  100% {
+    transform: scale(0.985);
+  }
+
+  50% {
+    transform: scale(1.015);
+  }
+}
+
+@keyframes lp-orbit-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes lp-orbit-tracer {
+  0% {
+    left: 8%;
+    top: 18%;
+    opacity: 0;
+  }
+
+  12%,
+  82% {
+    opacity: 1;
+  }
+
+  28% {
+    left: 84%;
+    top: 20%;
+  }
+
+  56% {
+    left: 72%;
+    top: 78%;
+  }
+
+  78% {
+    left: 13%;
+    top: 72%;
+  }
+
+  100% {
+    left: 8%;
+    top: 18%;
+    opacity: 0;
+  }
+}
+
+@keyframes lp-node-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  50% {
+    translate: 0 -9px;
+  }
+}
+
+@keyframes lp-node-pulse {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  45% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes lp-answer-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  50% {
+    translate: 0 -8px;
+  }
+}
+
+@keyframes lp-stream-write {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  45%,
+  75% {
+    transform: translateX(0);
+  }
+
+  100% {
+    transform: translateX(160%);
+  }
+}
+
+@keyframes lp-beacon-ring {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.82);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+
+@keyframes lp-node-active {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 8px rgba(37, 99, 166, 0.12),
+      0 0 24px rgba(37, 99, 166, 0.32);
+  }
+
+  50% {
+    box-shadow:
+      0 0 0 13px rgba(37, 99, 166, 0.06),
+      0 0 34px rgba(37, 99, 166, 0.42);
+  }
+}
+
+@keyframes lp-thread-move {
+  to {
+    background-position: 180px 0, 56px 0;
+  }
+}
+
+@keyframes lp-scan {
+  0% {
+    transform: translateY(-120%);
+  }
+
+  55%,
+  100% {
+    transform: translateY(520%);
+  }
+}
+
+@keyframes lp-card-focus {
+  0% {
+    opacity: 0.42;
+    transform: translate3d(18px, 18px, 0) scale(0.96);
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes lp-meter-fill {
+  from {
+    transform: scaleX(0.68);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+

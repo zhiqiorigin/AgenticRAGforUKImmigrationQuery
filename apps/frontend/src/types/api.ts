@@ -55,6 +55,8 @@ export type Message = {
   role: 'user' | 'assistant'
   text: string
   response?: QueryResponse
+  status?: 'sending' | 'streaming' | 'completed' | 'failed' | 'cancelled'
+  error?: string
 }
 
 export type ConversationContext = {
@@ -64,3 +66,5 @@ export type ConversationContext = {
 }
 
 export type WorkspaceView = 'overview' | 'assistant' | 'materials' | 'policy' | 'review' | 'operations'
+
+export type Locale = 'en' | 'zh-CN'

@@ -1,8 +1,8 @@
-import { VisaAssistantRoute } from './routes/VisaAssistantRoute'
+import { AppProviders } from './app/AppProviders'
 import './App.css'
 
 function App() {
-  return <VisaAssistantRoute />
+  return <AppProviders />
 }
 
 export default App

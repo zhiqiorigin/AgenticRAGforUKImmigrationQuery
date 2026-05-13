@@ -1,0 +1,93 @@
+:root {
+  --bg-canvas: #f4f0e8;
+  --bg-panel: #fffdf9;
+  --bg-soft: #f8f4ec;
+  --ink: #191816;
+  --muted: #746d62;
+  --line: #ddd5c8;
+  --primary: #4f3442;
+  --primary-2: #6f4958;
+  --accent: #b08a4a;
+  --danger: #a94735;
+  --source: #315f7d;
+  --success: #3f6f5a;
+  --shadow: 0 22px 54px rgba(35, 30, 25, 0.1);
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-ui: "Aptos", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+button,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 500;
+  line-height: 1.12;
+}
+
+h2 {
+  margin-bottom: 12px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.eyebrow {
+  margin: 0 0 7px;
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.header-copy,
+.muted {
+  color: var(--muted);
+}
+
+.header-copy {
+  max-width: 700px;
+  margin-bottom: 0;
+  font-size: 14px;
+}
+
+.select-button,
+.ghost-button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 253, 249, 0.82);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.ghost-button {
+  min-height: 32px;
+  padding: 0 11px;
+  background: var(--bg-panel);
+  font-weight: 800;
+}

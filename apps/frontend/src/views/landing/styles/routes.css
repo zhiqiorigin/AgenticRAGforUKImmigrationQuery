@@ -1,0 +1,62 @@
+﻿.lp-routes,
+.lp-reliability,
+.lp-workspace-cta {
+  display: grid;
+  gap: clamp(22px, 3.4vw, 44px);
+  width: min(1120px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 64px 0;
+}
+
+.lp-routes {
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  align-items: start;
+}
+
+.lp-route-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lp-route-card {
+  display: grid;
+  gap: 8px;
+  min-height: 130px;
+  padding: 20px;
+  border: 1px solid rgba(213, 226, 238, 0.96);
+  border-radius: 8px;
+  background: rgba(251, 253, 255, 0.8);
+  color: var(--lp-ink);
+  text-decoration: none;
+  box-shadow: 0 16px 34px rgba(35, 30, 25, 0.08);
+  transition:
+    transform 180ms ease,
+    border-color 180ms ease;
+}
+
+.lp-route-card:hover {
+  border-color: rgba(13, 59, 102, 0.32);
+  transform: translateY(-3px);
+}
+
+.lp-route-card span {
+  color: var(--lp-blue);
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.lp-route-card strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 25px;
+  font-weight: 500;
+}
+
+.lp-route-card em {
+  color: var(--lp-muted);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 800;
+}
+

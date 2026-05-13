@@ -1,0 +1,251 @@
+.workspace-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 32px;
+}
+
+.workspace-grid > .wide,
+.hero-workspace,
+.assistant-focus,
+.command-board {
+  grid-column: 1 / -1;
+}
+
+.hero-workspace,
+.assistant-focus {
+  padding: 24px;
+}
+
+.hero-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 20px;
+}
+
+.passport-card {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px dashed rgba(79, 52, 66, 0.34);
+  border-radius: 8px;
+  background: #f7f1e7;
+}
+
+.passport-card span,
+.passport-card strong,
+.passport-card em {
+  display: block;
+}
+
+.passport-card span {
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.passport-card strong {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 38px;
+  line-height: 1;
+}
+
+.passport-card em {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.command-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.command-board button {
+  display: grid;
+  gap: 7px;
+  justify-items: start;
+  min-height: 94px;
+  padding: 16px;
+  color: var(--ink);
+  text-align: left;
+}
+
+.command-board button span,
+.policy-card span,
+.review-card span,
+.metric-card span,
+.metric-strip span {
+  color: var(--source);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.command-board button strong,
+.policy-card strong,
+.review-card strong {
+  color: var(--ink);
+  font-size: 18px;
+}
+
+.dashboard-card,
+.policy-card,
+.review-card {
+  padding: 17px;
+}
+
+.case-timeline {
+  display: grid;
+  gap: 10px;
+}
+
+.case-timeline span,
+.action-list span {
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.case-timeline span.done {
+  color: var(--success);
+}
+
+.case-timeline span.pending {
+  color: var(--accent);
+}
+
+.metric-strip,
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.metric-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.metric-card,
+.metric-strip div {
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8f4ec;
+}
+
+.metric-card.wide {
+  grid-column: 1 / -1;
+}
+
+.metric-card strong,
+.metric-strip strong,
+.large-number {
+  display: block;
+  margin-top: 5px;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 500;
+}
+
+.action-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.progress-label {
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.progress-track {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8ded0;
+}
+
+.progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+}
+
+.policy-card,
+.review-card {
+  display: grid;
+  gap: 8px;
+}
+
+.policy-card p {
+  margin-bottom: 0;
+  color: var(--muted);
+}
+
+.policy-card em,
+.review-card em {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 800;
+}
+
+.operations-table {
+  display: grid;
+  gap: 8px;
+}
+
+.operations-table div {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 95px 90px;
+  gap: 10px;
+  align-items: center;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(221, 213, 200, 0.72);
+  font-size: 13px;
+}
+
+.operations-table span {
+  color: var(--source);
+  font-family: var(--font-mono);
+  font-weight: 900;
+}
+
+.operations-table strong {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.operations-table em {
+  color: var(--muted);
+  font-style: normal;
+  text-align: right;
+}
+
+.route-list,
+.route-row,
+.assistant-mode-bar,
+.segmented-control,
+.assurance-grid,
+.workspace-topbar,
+.document-visual {
+  display: none;
+}

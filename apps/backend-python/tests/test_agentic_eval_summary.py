@@ -1,6 +1,6 @@
 import pytest
 
-from app.evaluation.run_agentic_rag_eval import build_turn_case, run_single_case, summarize
+from app.evaluation.common import build_turn_case, run_single_case, summarize
 from app.schemas.chat import AgentState, RAGQueryResponse
 
 

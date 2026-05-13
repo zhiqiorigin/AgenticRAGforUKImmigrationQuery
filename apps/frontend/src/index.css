@@ -1,9 +1,11 @@
+@import "tailwindcss";
+
 :root {
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Aptos, "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     sans-serif;
-  color: #17202a;
-  background: #f6f8fb;
+  color: #191816;
+  background: #f4f0e8;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -16,13 +18,17 @@
 
 html {
   min-width: 320px;
+  height: 100%;
   min-height: 100%;
+  overflow: hidden;
 }
 
 body {
   min-width: 320px;
+  height: 100vh;
   min-height: 100vh;
   margin: 0;
+  overflow: hidden;
 }
 
 button,
@@ -33,10 +39,12 @@ textarea {
 button:focus-visible,
 textarea:focus-visible,
 a:focus-visible {
-  outline: 3px solid rgba(11, 59, 92, 0.35);
+  outline: 3px solid rgba(79, 52, 66, 0.34);
   outline-offset: 2px;
 }
 
 #root {
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
 }
