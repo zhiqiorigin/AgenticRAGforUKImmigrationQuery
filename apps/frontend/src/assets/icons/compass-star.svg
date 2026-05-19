@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">Compass star</title>
+  <path fill="#0B5CFF" d="M16 2.4 18.6 12.5 28.4 9.3 20.1 15.7 28.4 22.4 18.5 19.3 16 29.6 13.5 19.3 3.6 22.4 11.9 15.7 3.6 9.3 13.4 12.5 16 2.4Z"/>
+  <circle cx="16" cy="16" r="3" fill="#14B8A6"/>
+</svg>

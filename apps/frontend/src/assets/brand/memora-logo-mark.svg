@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">UK Visa Compass logo mark</title>
+  <desc id="desc">A blue compass star mark for UK Visa Compass.</desc>
+  <defs>
+    <linearGradient id="ukvc-mark-gradient" x1="6" x2="58" y1="6" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2F7CFF"/>
+      <stop offset="0.52" stop-color="#0B5CFF"/>
+      <stop offset="1" stop-color="#062E91"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ukvc-mark-gradient)" d="M32 4 37.6 25.2 59.6 18.1 41 31.8 59.2 46.2 37.4 39.1 32 60 26.6 39.1 4.8 46.2 23 31.8 4.4 18.1 26.4 25.2 32 4Z"/>
+  <path fill="#FFFFFF" d="M32 14.2 35.3 27.6 49.2 23.1 37.5 31.8 49 40.8 35.2 36.2 32 49.6 28.8 36.2 15 40.8 26.5 31.8 14.8 23.1 28.7 27.6 32 14.2Z" opacity=".94"/>
+  <circle cx="32" cy="32" r="5.8" fill="#0B5CFF"/>
+</svg>

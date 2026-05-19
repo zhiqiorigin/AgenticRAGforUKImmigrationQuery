@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewBox="0 0 420 260" role="img" aria-labelledby="title desc">
+  <title id="title">Case library folder</title>
+  <desc id="desc">Cases page illustration with a blue folder, documents, shield, and paper plane.</desc>
+  <defs>
+    <linearGradient id="case-folder" x1="92" x2="292" y1="114" y2="228" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#60A5FA"/>
+      <stop offset="1" stop-color="#0B5CFF"/>
+    </linearGradient>
+    <linearGradient id="case-shield" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="case-plane" x1="0" x2="1">
+      <stop stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="210" cy="226" rx="143" ry="20" fill="#DBEAFE"/>
+  <g opacity=".45" fill="#BFDBFE">
+    <path d="M318 44l22-11-8 25z"/>
+    <path d="M88 67l18-9-6 20z"/>
+    <path d="M351 96l16-8-5 18z"/>
+  </g>
+  <g transform="translate(150 34)">
+    <rect x="20" y="0" width="128" height="92" rx="12" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="2"/>
+    <rect x="44" y="26" width="72" height="9" rx="4.5" fill="#93C5FD"/>
+    <rect x="44" y="50" width="88" height="8" rx="4" fill="#DBEAFE"/>
+  </g>
+  <g transform="translate(100 83)">
+    <path d="M30 0h96l22 25h132c16 0 29 13 29 29v112H0V30C0 13 13 0 30 0z" fill="url(#case-folder)"/>
+    <path d="M0 71h309v95H0z" fill="#075FEF" opacity=".68"/>
+  </g>
+  <g transform="translate(265 105)">
+    <path d="M48 0l43 14v39c0 33-28 49-43 54C33 102 5 86 5 53V14z" fill="#E0F2FE"/>
+    <path d="M48 10l33 11v30c0 25-20 37-33 42-13-5-33-17-33-42V21z" fill="url(#case-shield)"/>
+    <path d="M30 51l13 13 25-29" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(304 28)">
+    <path d="M0 18 58 0 37 49 25 30z" fill="url(#case-plane)"/>
+    <path d="M28 34c-24 23-55 10-66 38" fill="none" stroke="#93C5FD" stroke-width="2" stroke-dasharray="5 8"/>
+  </g>
+</svg>

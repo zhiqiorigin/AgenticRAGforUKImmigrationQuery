@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewBox="0 0 420 260" role="img" aria-labelledby="title desc">
+  <title id="title">Consultation appointment calendar</title>
+  <desc id="desc">Appointment booking illustration with calendar date cards, time slots, and confirmation state.</desc>
+  <defs>
+    <linearGradient id="appt-primary" x1="0" x2="1">
+      <stop stop-color="#0EA5E9"/>
+      <stop offset="1" stop-color="#0B5CFF"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="210" cy="226" rx="142" ry="20" fill="#DBEAFE"/>
+  <rect x="78" y="36" width="264" height="178" rx="18" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="2"/>
+  <rect x="78" y="36" width="264" height="44" rx="18" fill="url(#appt-primary)"/>
+  <rect x="78" y="62" width="264" height="18" fill="url(#appt-primary)"/>
+  <circle cx="126" cy="37" r="9" fill="#FFFFFF"/>
+  <circle cx="294" cy="37" r="9" fill="#FFFFFF"/>
+  <rect x="112" y="94" width="48" height="44" rx="10" fill="#F8FBFF" stroke="#DBE4F0"/>
+  <rect x="186" y="94" width="48" height="44" rx="10" fill="#EFF6FF" stroke="#0B5CFF" stroke-width="2"/>
+  <rect x="260" y="94" width="48" height="44" rx="10" fill="#F8FBFF" stroke="#DBE4F0"/>
+  <text x="136" y="121" text-anchor="middle" fill="#64748B" font-family="Inter, Noto Sans SC, sans-serif" font-size="16" font-weight="800">27</text>
+  <text x="210" y="121" text-anchor="middle" fill="#0B5CFF" font-family="Inter, Noto Sans SC, sans-serif" font-size="16" font-weight="800">28</text>
+  <text x="284" y="121" text-anchor="middle" fill="#64748B" font-family="Inter, Noto Sans SC, sans-serif" font-size="16" font-weight="800">29</text>
+  <rect x="112" y="156" width="62" height="26" rx="8" fill="#F8FBFF" stroke="#DBE4F0"/>
+  <rect x="186" y="156" width="62" height="26" rx="8" fill="#EFF6FF" stroke="#0B5CFF" stroke-width="2"/>
+  <rect x="260" y="156" width="62" height="26" rx="8" fill="#F8FBFF" stroke="#DBE4F0"/>
+  <rect x="112" y="194" width="210" height="34" rx="10" fill="url(#appt-primary)"/>
+  <path d="M183 211l16 16 38-45" fill="none" stroke="#14B8A6" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity=".18"/>
+</svg>

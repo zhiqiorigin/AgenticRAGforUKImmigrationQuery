@@ -63,48 +63,26 @@
   text-decoration: none;
 }
 
-.lp-brand > span:first-child {
-  position: relative;
+.lp-brand-mark {
   display: grid;
   place-items: center;
   width: 30px;
   height: 30px;
-  border: 1px solid rgba(13, 59, 102, 0.34);
+  object-fit: contain;
   border-radius: 9px;
-  background:
-    radial-gradient(circle at 32% 22%, rgba(119, 183, 230, 0.65), transparent 34%),
-    linear-gradient(160deg, #0d3b66, #102a44);
-  color: #fbfdff;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 18px;
-  font-weight: 900;
   box-shadow: 0 8px 18px rgba(13, 59, 102, 0.2);
   transition:
     width 260ms ease,
     height 260ms ease,
     border-radius 260ms ease,
-    font-size 260ms ease,
     box-shadow 260ms ease;
 }
 
-.lp-nav.is-scrolled .lp-brand > span:first-child {
+.lp-nav.is-scrolled .lp-brand-mark {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  font-size: 17px;
   box-shadow: 0 7px 14px rgba(13, 59, 102, 0.18);
-}
-
-.lp-brand > span:first-child::after {
-  position: absolute;
-  right: -2px;
-  top: -2px;
-  width: 8px;
-  height: 8px;
-  border: 2px solid rgba(251, 253, 255, 0.92);
-  border-radius: 50%;
-  background: var(--lp-sky);
-  content: "";
 }
 
 .lp-brand-copy {

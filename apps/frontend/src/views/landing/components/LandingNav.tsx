@@ -1,13 +1,14 @@
 import { Link } from 'react-router-dom'
+import { memoraLogoMark } from '../../../assets'
 
 export function LandingNav({ isScrolled }: { isScrolled: boolean }) {
   return (
     <nav className={`lp-nav ${isScrolled ? 'is-scrolled' : ''}`} aria-label="Public navigation">
       <Link className="lp-brand" to="/">
-        <span>V</span>
+        <img className="lp-brand-mark" src={memoraLogoMark} alt="" aria-hidden="true" />
         <span className="lp-brand-copy">
-          <strong>Veridex</strong>
-          <em>UK Visa Evidence Assistant</em>
+          <strong>Memora</strong>
+          <em>UK Visa Compass</em>
         </span>
       </Link>
 

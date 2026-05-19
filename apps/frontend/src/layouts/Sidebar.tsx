@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router-dom'
+import { memoraLogoMark } from '../assets'
 import { useTranslation } from '../i18n/useTranslation'
 
 const NAV_ITEMS = [
@@ -16,9 +17,9 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="brand-block">
-        <div className="brand-mark">V</div>
+        <img className="brand-mark" src={memoraLogoMark} alt="" aria-hidden="true" />
         <div>
-          <strong>Veridex</strong>
+          <strong>Memora</strong>
           <span>{t('app.subtitle')}</span>
         </div>
       </div>

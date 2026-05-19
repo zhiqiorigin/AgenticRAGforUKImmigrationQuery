@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="320" viewBox="0 0 520 320" role="img" aria-labelledby="title desc">
+  <title id="title">Assistant chat workspace preview</title>
+  <desc id="desc">Workspace chat preview with sidebar, message bubbles, checklist, and recent conversations.</desc>
+  <rect width="520" height="320" rx="20" fill="#F8FBFF"/>
+  <rect width="96" height="320" rx="20" fill="#06235B"/>
+  <rect x="12" y="42" width="72" height="26" rx="7" fill="#0B5CFF"/>
+  <rect x="12" y="86" width="55" height="9" rx="4.5" fill="#BFDBFE" opacity=".8"/>
+  <rect x="12" y="120" width="61" height="9" rx="4.5" fill="#BFDBFE" opacity=".8"/>
+  <rect x="12" y="154" width="50" height="9" rx="4.5" fill="#BFDBFE" opacity=".8"/>
+  <rect x="12" y="252" width="72" height="46" rx="9" fill="#073B88" stroke="#0EA5E9"/>
+  <rect x="96" y="0" width="424" height="46" fill="#FFFFFF"/>
+  <rect x="116" y="64" width="170" height="52" rx="10" fill="#FFFFFF" stroke="#DBE4F0"/>
+  <rect x="214" y="128" width="198" height="50" rx="10" fill="#0B5CFF"/>
+  <rect x="116" y="190" width="235" height="70" rx="10" fill="#FFFFFF" stroke="#DBE4F0"/>
+  <rect x="116" y="276" width="274" height="28" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="408" y="64" width="94" height="126" rx="10" fill="#FFFFFF" stroke="#DBE4F0"/>
+  <rect x="420" y="86" width="63" height="6" rx="3" fill="#14B8A6"/>
+  <circle cx="425" cy="111" r="5" fill="#14B8A6"/>
+  <circle cx="425" cy="134" r="5" fill="#14B8A6"/>
+  <circle cx="425" cy="157" r="5" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/>
+  <rect x="408" y="204" width="94" height="88" rx="10" fill="#FFFFFF" stroke="#DBE4F0"/>
+  <rect x="421" y="226" width="58" height="7" rx="3.5" fill="#64748B" opacity=".55"/>
+  <rect x="421" y="250" width="46" height="7" rx="3.5" fill="#64748B" opacity=".4"/>
+  <rect x="421" y="274" width="64" height="7" rx="3.5" fill="#0B5CFF" opacity=".22"/>
+</svg>

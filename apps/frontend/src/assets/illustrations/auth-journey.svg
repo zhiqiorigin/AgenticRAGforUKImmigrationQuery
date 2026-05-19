@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="360" viewBox="0 0 520 360" role="img" aria-labelledby="title desc">
+  <title id="title">Secure visa account journey</title>
+  <desc id="desc">Light authentication illustration with UK landmarks, documents, a folder, and a security shield.</desc>
+  <defs>
+    <linearGradient id="auth-folder" x1="120" x2="350" y1="170" y2="305" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#60A5FA"/>
+      <stop offset="1" stop-color="#0B5CFF"/>
+    </linearGradient>
+    <linearGradient id="auth-shield" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+    <linearGradient id="auth-plane" x1="0" x2="1">
+      <stop stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#0EA5E9"/>
+    </linearGradient>
+  </defs>
+  <path d="M3 306c93-35 152-21 224-62 76-43 133-95 290-83v199H3z" fill="#EFF6FF"/>
+  <path d="M16 330c110-49 194-17 297-82 52-33 96-71 194-64" fill="none" stroke="#93C5FD" stroke-width="1.5" opacity=".55"/>
+  <path d="M27 344c126-54 210-19 328-91 45-27 83-57 152-54" fill="none" stroke="#BFDBFE" stroke-width="1.2" opacity=".7"/>
+  <g transform="translate(48 102)" fill="#DBEAFE" opacity=".85">
+    <polygon points="44 0 88 70 0 70"/>
+    <rect x="10" y="70" width="68" height="156"/>
+    <rect x="27" y="92" width="34" height="34" rx="17" fill="#BFDBFE"/>
+    <rect x="22" y="140" width="7" height="64"/>
+    <rect x="40" y="140" width="7" height="64"/>
+    <rect x="58" y="140" width="7" height="64"/>
+  </g>
+  <g transform="translate(210 70)" opacity=".65" stroke="#93C5FD" fill="none">
+    <circle cx="68" cy="68" r="58" stroke-width="4"/>
+    <circle cx="68" cy="68" r="7" fill="#60A5FA" stroke="none"/>
+    <line x1="68" y1="10" x2="68" y2="126"/>
+    <line x1="10" y1="68" x2="126" y2="68"/>
+    <line x1="27" y1="27" x2="109" y2="109"/>
+    <line x1="109" y1="27" x2="27" y2="109"/>
+  </g>
+  <g transform="translate(158 155)">
+    <rect x="17" y="0" width="144" height="120" rx="14" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="2"/>
+    <circle cx="89" cy="46" r="21" fill="#DBEAFE"/>
+    <path d="M89 37c8 0 14 6 14 14v2H75v-2c0-8 6-14 14-14z" fill="#93C5FD"/>
+    <circle cx="89" cy="29" r="11" fill="#93C5FD"/>
+    <rect x="43" y="82" width="92" height="9" rx="4.5" fill="#BFDBFE"/>
+    <rect x="58" y="101" width="62" height="8" rx="4" fill="#DBEAFE"/>
+  </g>
+  <g transform="translate(117 232)">
+    <path d="M28 0h95l20 21h126c15 0 27 12 27 27v55H0V28C0 13 13 0 28 0z" fill="url(#auth-folder)"/>
+    <path d="M0 66h296v37H0z" fill="#075FEF" opacity=".7"/>
+  </g>
+  <g transform="translate(93 199)">
+    <path d="M66 0l58 19v53c0 43-38 65-58 71C46 137 8 115 8 72V19z" fill="#E0F2FE"/>
+    <path d="M66 13l44 15v42c0 31-27 49-44 55-17-6-44-24-44-55V28z" fill="url(#auth-shield)"/>
+    <path d="M42 66l17 17 32-37" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(385 113)">
+    <path d="M0 22 70 0 45 58 30 35z" fill="url(#auth-plane)"/>
+    <path d="M0 22 30 35 70 0z" fill="#A5F3FC" opacity=".8"/>
+    <path d="M33 41c-27 27-72 8-78 55" fill="none" stroke="#60A5FA" stroke-width="2" stroke-dasharray="5 8" opacity=".7"/>
+  </g>
+</svg>

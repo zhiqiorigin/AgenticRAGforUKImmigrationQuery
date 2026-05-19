@@ -4,9 +4,9 @@
   gap: clamp(24px, 4vw, 54px);
   align-items: center;
   width: min(1120px, calc(100% - 48px));
-  min-height: min(820px, calc(100vh - 68px));
+  min-height: min(720px, calc(100vh - 68px));
   margin: 0 auto;
-  padding: 96px 0 64px;
+  padding: 72px 0 48px;
 }
 
 .lp-hero-copy {
@@ -96,7 +96,7 @@
   margin-top: 24px;
 }
 
-.lp-trust-row span {
+.lp-trust-row > span {
   display: inline-flex;
   align-items: center;
   min-height: 30px;

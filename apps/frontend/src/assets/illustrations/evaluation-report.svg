@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewBox="0 0 420 260" role="img" aria-labelledby="title desc">
+  <title id="title">Visa evaluation report illustration</title>
+  <desc id="desc">Visa evaluation checklist with an 85 percent success ring.</desc>
+  <defs>
+    <linearGradient id="clip" x1="0" x2="1">
+      <stop offset="0" stop-color="#0EA5E9"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="210" cy="226" rx="155" ry="23" fill="#DBEAFE"/>
+  <rect x="122" y="46" width="143" height="170" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="3"/>
+  <rect x="158" y="31" width="72" height="28" rx="6" fill="url(#clip)"/>
+  <rect x="174" y="22" width="40" height="18" rx="9" fill="#DBEAFE" stroke="#93C5FD" stroke-width="3"/>
+  <g transform="translate(151 78)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="22" height="22" rx="4" stroke="#2563EB" stroke-width="3"/>
+    <path d="M6 11l4 4 8-10" stroke="#14B8A6" stroke-width="3"/>
+    <line x1="38" y1="6" x2="92" y2="6" stroke="#93C5FD" stroke-width="6"/>
+    <line x1="38" y1="18" x2="75" y2="18" stroke="#DBEAFE" stroke-width="6"/>
+  </g>
+  <g transform="translate(151 121)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="22" height="22" rx="4" stroke="#2563EB" stroke-width="3"/>
+    <path d="M6 11l4 4 8-10" stroke="#14B8A6" stroke-width="3"/>
+    <line x1="38" y1="6" x2="92" y2="6" stroke="#93C5FD" stroke-width="6"/>
+    <line x1="38" y1="18" x2="68" y2="18" stroke="#DBEAFE" stroke-width="6"/>
+  </g>
+  <g transform="translate(151 164)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="22" height="22" rx="4" stroke="#2563EB" stroke-width="3"/>
+    <path d="M6 11l4 4 8-10" stroke="#14B8A6" stroke-width="3"/>
+    <line x1="38" y1="6" x2="88" y2="6" stroke="#93C5FD" stroke-width="6"/>
+    <line x1="38" y1="18" x2="60" y2="18" stroke="#DBEAFE" stroke-width="6"/>
+  </g>
+  <g transform="translate(245 114)">
+    <circle cx="61" cy="61" r="52" fill="#FFFFFF" stroke="#DBEAFE" stroke-width="14"/>
+    <path d="M61 9a52 52 0 1 1-50 66" fill="none" stroke="#14B8A6" stroke-width="14" stroke-linecap="round"/>
+    <text x="61" y="58" text-anchor="middle" fill="#0F766E" font-family="Inter, Noto Sans SC, sans-serif" font-size="26" font-weight="800">85%</text>
+    <text x="61" y="81" text-anchor="middle" fill="#0F766E" font-family="Inter, Noto Sans SC, sans-serif" font-size="13" font-weight="700">success</text>
+  </g>
+</svg>
