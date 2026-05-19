@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 320" role="img" aria-labelledby="title desc">
+  <title id="title">London process skyline</title>
+  <desc id="desc">A translucent London skyline with Big Ben, the London Eye, Tower Bridge, and flowing wave lines.</desc>
+  <defs>
+    <linearGradient id="skylineStroke" x1="98" y1="40" x2="776" y2="242" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9fd0ff" stop-opacity="0.12" />
+      <stop offset="0.52" stop-color="#8ec7ff" stop-opacity="0.44" />
+      <stop offset="1" stop-color="#78bcff" stop-opacity="0.18" />
+    </linearGradient>
+    <linearGradient id="waveStroke" x1="0" y1="184" x2="860" y2="282" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#53a8ff" stop-opacity="0" />
+      <stop offset="0.38" stop-color="#6fbeff" stop-opacity="0.42" />
+      <stop offset="1" stop-color="#4c8dff" stop-opacity="0" />
+    </linearGradient>
+    <radialGradient id="eyeGlow" cx="0" cy="0" r="1" gradientTransform="matrix(120 0 0 120 348 136)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b7ddff" stop-opacity="0.28" />
+      <stop offset="1" stop-color="#b7ddff" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <g fill="none" stroke="url(#skylineStroke)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 230c85-34 136-37 230-14 112 27 192 22 296-18 111-43 198-49 334-18" stroke-opacity="0.28" />
+    <path d="M0 255c86-46 175-52 293-19 98 27 169 18 266-30 105-52 184-64 301-39" stroke-opacity="0.18" />
+
+    <g opacity="0.86">
+      <path d="M84 218V151l17-16 17 16v67" />
+      <path d="M101 135v-29M92 158h18M92 178h18M92 198h18" />
+      <path d="M132 218v-87l21-20 20 20v87M153 111V78M143 146h20M143 170h20M143 194h20" />
+      <path d="M190 218V90l14-18 14 18v128" />
+      <path d="M204 72V36M196 101h16M196 122h16M196 144h16M196 166h16M196 188h16" />
+      <path d="M182 90h44M188 72h32M199 36h10M204 24v12" />
+      <circle cx="204" cy="115" r="11" />
+      <path d="M195 115h18M204 106v18" />
+    </g>
+
+    <g opacity="0.96">
+      <circle cx="348" cy="136" r="82" />
+      <circle cx="348" cy="136" r="8" fill="#8bc8ff" fill-opacity="0.22" stroke="none" />
+      <circle cx="348" cy="136" r="103" fill="url(#eyeGlow)" stroke="none" />
+      <path d="M348 54v164M266 136h164M290 78l116 116M406 78 290 194" />
+      <path d="M348 54c32 29 50 56 50 82s-18 53-50 82M348 54c-32 29-50 56-50 82s18 53 50 82" stroke-opacity="0.34" />
+      <path d="M287 218h122M312 234h72" />
+      <path d="M348 218v28" />
+    </g>
+
+    <g opacity="0.84">
+      <path d="M546 218V112h34v106M552 112l11-34 11 34M563 78V46M557 132h12M557 153h12M557 174h12M557 195h12" />
+      <path d="M675 218V104h38v114M681 104l13-38 13 38M694 66V34M686 127h16M686 151h16M686 175h16M686 199h16" />
+      <path d="M522 218h216" />
+      <path d="M580 146c31 23 64 23 95 0M580 174c31 22 64 22 95 0" />
+      <path d="M590 146v72M665 146v72" />
+      <path d="M513 218v-50l34-26M747 218v-50l-34-26" stroke-opacity="0.44" />
+    </g>
+  </g>
+
+  <g fill="none" stroke="url(#waveStroke)" stroke-linecap="round">
+    <path d="M-18 236c126-51 224-50 328 4 93 49 178 48 293-5 104-48 185-55 275-19" />
+    <path d="M-18 259c134-58 235-56 344 0 89 46 169 45 282-6 101-45 181-52 270-19" opacity="0.64" />
+    <path d="M-18 282c137-58 242-57 356 0 82 41 160 40 268-5 102-42 183-50 272-19" opacity="0.38" />
+  </g>
+</svg>

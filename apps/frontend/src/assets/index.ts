@@ -10,6 +10,9 @@ import casesFolderIllustration from './illustrations/cases-folder.svg'
 import chatWorkspaceIllustration from './illustrations/chat-workspace.svg'
 import documentPreparationIllustration from './illustrations/document-preparation.svg'
 import evaluationReportIllustration from './illustrations/evaluation-report.svg'
+import loginSecurityJourneyIllustration from './illustrations/login-security-journey.svg'
+import londonProcessSkylineIllustration from './illustrations/london-process-skyline.svg'
+import registerAccountJourneyIllustration from './illustrations/register-account-journey.svg'
 import settingsDashboardIllustration from './illustrations/settings-dashboard.svg'
 import ukLandmarkShieldIllustration from './illustrations/uk-landmark-shield.svg'
 
@@ -24,6 +27,9 @@ export const illustrationAssets = {
   casesFolder: casesFolderIllustration,
   documentPreparation: documentPreparationIllustration,
   evaluationReport: evaluationReportIllustration,
+  loginSecurityJourney: loginSecurityJourneyIllustration,
+  londonProcessSkyline: londonProcessSkylineIllustration,
+  registerAccountJourney: registerAccountJourneyIllustration,
   chatWorkspace: chatWorkspaceIllustration,
   applicationOverview: applicationOverviewIllustration,
   appointmentCalendar: appointmentCalendarIllustration,
@@ -49,6 +55,9 @@ export {
   chatWorkspaceIllustration,
   documentPreparationIllustration,
   evaluationReportIllustration,
+  loginSecurityJourneyIllustration,
+  londonProcessSkylineIllustration,
+  registerAccountJourneyIllustration,
   settingsDashboardIllustration,
   ukLandmarkShieldIllustration,
 }

@@ -1,0 +1,478 @@
+.lp-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(340px, 1.1fr);
+  gap: clamp(24px, 4vw, 54px);
+  align-items: center;
+  width: var(--lp-content);
+  min-height: min(720px, calc(100vh - 68px));
+  margin: 0 auto;
+  padding: 72px 0 48px;
+}
+
+.lp-hero-copy {
+  max-width: 600px;
+  animation: lp-copy-enter 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lp-eyebrow {
+  margin: 0 0 10px;
+  color: var(--lp-green);
+  font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.lp-hero h1,
+.lp-section-heading h2 {
+  margin: 0;
+  color: var(--lp-ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500;
+  line-height: 1.04;
+}
+
+.lp-hero h1 {
+  max-width: 620px;
+  font-size: clamp(36px, 4.6vw, 58px);
+  line-height: 1.08;
+}
+
+.lp-lede {
+  max-width: 560px;
+  margin: 22px 0 0;
+  color: var(--lp-muted);
+  font-size: 17px;
+  line-height: 1.62;
+}
+
+.lp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 30px;
+}
+
+.lp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 22px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 900;
+  text-decoration: none;
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    background 180ms ease;
+}
+
+.lp-button:hover {
+  transform: translateY(-2px);
+}
+
+.lp-button.primary {
+  background: var(--lp-green);
+  color: #fbfdff;
+  box-shadow: 0 18px 38px rgba(13, 59, 102, 0.22);
+}
+
+.lp-button.secondary {
+  border: 1px solid var(--lp-line);
+  background: rgba(251, 253, 255, 0.86);
+  color: var(--lp-ink);
+}
+
+.lp-section-heading {
+  width: var(--lp-content);
+  margin: 0 auto 32px;
+}
+
+.lp-section-heading h2 {
+  max-width: 680px;
+  font-size: clamp(30px, 3.6vw, 48px);
+}
+
+.lp-hero-shell {
+  display: flex;
+  min-height: min(880px, 88svh);
+  align-items: center;
+  padding-top: 64px;
+  background:
+    linear-gradient(120deg, rgba(0, 24, 72, 0.98) 0%, rgba(2, 36, 91, 0.98) 54%, rgba(4, 58, 130, 0.98) 100%);
+}
+
+.lp-hero-shell .lp-hero {
+  position: relative;
+  align-items: center;
+  grid-template-columns: minmax(0, 0.92fr) minmax(340px, 1.08fr);
+  gap: clamp(24px, 4.8vw, 68px);
+  width: var(--lp-content);
+  min-height: calc(min(880px, 88svh) - 64px);
+  padding: clamp(18px, 3.8vw, 42px) 0 clamp(72px, 8vw, 104px);
+}
+
+.lp-hero-shell .lp-hero::before {
+  position: absolute;
+  inset: auto 16% 0 auto;
+  width: 54%;
+  height: 62%;
+  background: repeating-radial-gradient(ellipse at center, rgba(93, 157, 242, 0.28) 0 1px, transparent 1px 7px);
+  opacity: 0.42;
+  mask-image: linear-gradient(90deg, transparent, #000 38%, transparent);
+  pointer-events: none;
+  content: "";
+}
+
+.lp-hero-shell .lp-hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 660px;
+  transform: translateY(-14px);
+}
+
+.lp-kicker {
+  margin: 0 0 14px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 850;
+  line-height: 1.18;
+}
+
+.lp-hero-shell .lp-hero h1 {
+  max-width: 720px;
+  color: #ffffff;
+  font-family: "Microsoft YaHei UI", "Noto Sans SC", "PingFang SC", "Segoe UI", sans-serif;
+  font-size: clamp(42px, 5.4vw, 68px);
+  font-weight: 900;
+  line-height: 1.08;
+  text-shadow: 0 6px 24px rgba(0, 16, 44, 0.34);
+}
+
+.lp-hero-shell .lp-hero h1 span {
+  display: block;
+}
+
+.lp-hero-shell .lp-lede {
+  max-width: 560px;
+  margin: 18px 0 0;
+  color: rgba(220, 232, 249, 0.86);
+}
+
+.lp-hero-points {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  max-width: 690px;
+  margin-top: 30px;
+}
+
+.lp-hero-points span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(235, 245, 255, 0.92);
+  font-size: 14px;
+  font-weight: 820;
+  white-space: nowrap;
+}
+
+.lp-hero-points img {
+  width: 18px;
+  height: 18px;
+  filter: drop-shadow(0 0 10px rgba(0, 220, 190, 0.42));
+}
+
+.lp-hero-shell .lp-button.primary {
+  gap: 18px;
+  min-width: 212px;
+  background: linear-gradient(180deg, #1268ff 0%, #0757e6 100%);
+  box-shadow: 0 20px 42px rgba(0, 82, 255, 0.28);
+}
+
+.lp-hero-note {
+  margin: 10px 0 0;
+  color: rgba(209, 225, 244, 0.82);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lp-hero-shell .lp-hero-visual {
+  position: relative;
+  min-height: 460px;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  isolation: isolate;
+  perspective: 900px;
+  transform: translateY(-18px);
+}
+
+.lp-hero-shell .lp-hero-visual::before,
+.lp-hero-shell .lp-hero-visual::after {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  content: "";
+}
+
+.lp-hero-shell .lp-hero-visual::before {
+  inset: auto -12% 4% auto;
+  width: 86%;
+  height: 56%;
+  border: 0;
+  border-radius: 50%;
+  background: repeating-radial-gradient(ellipse at center, rgba(93, 157, 242, 0.34) 0 1px, transparent 1px 6px);
+  opacity: 0.42;
+  transform: rotate(-13deg);
+  transition:
+    opacity 320ms ease,
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: none;
+}
+
+.lp-hero-shell .lp-hero-visual::after {
+  right: -6%;
+  bottom: -2%;
+  width: 76%;
+  height: 42%;
+  border-radius: 60% 40% 0 0;
+  background: linear-gradient(135deg, rgba(15, 98, 254, 0.68), rgba(18, 161, 229, 0.14));
+  opacity: 0.72;
+  transition:
+    opacity 320ms ease,
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lp-hero-visual-ribbon {
+  position: absolute;
+  right: -8%;
+  bottom: 18%;
+  z-index: 1;
+  width: 112%;
+  height: 118px;
+  border-radius: 999px;
+  background:
+    repeating-linear-gradient(170deg, rgba(99, 159, 247, 0.42) 0 1px, transparent 1px 5px),
+    linear-gradient(90deg, transparent, rgba(99, 159, 247, 0.18), transparent);
+  opacity: 0.9;
+  transform: rotate(-12deg);
+  transform-origin: 72% 50%;
+  transition:
+    opacity 260ms ease,
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lp-hero-plane {
+  position: absolute;
+  left: 16%;
+  top: 8%;
+  z-index: 3;
+  width: 120px;
+  filter: drop-shadow(0 18px 24px rgba(0, 14, 42, 0.24));
+  transform: rotate(-8deg);
+  transform-origin: 68% 58%;
+  transition:
+    filter 260ms ease,
+    transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lp-hero-illustration {
+  position: absolute;
+  right: -4%;
+  bottom: -2%;
+  z-index: 2;
+  width: min(620px, 105%);
+  max-height: 470px;
+  object-fit: contain;
+  filter: drop-shadow(0 28px 42px rgba(0, 12, 38, 0.34));
+  transform-origin: 62% 68%;
+  transition:
+    filter 320ms ease,
+    transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lp-hero-shell .lp-hero-visual:hover::before {
+    opacity: 0.58;
+    transform: rotate(-10deg) translate3d(10px, -6px, 0) scale(1.03);
+  }
+
+  .lp-hero-shell .lp-hero-visual:hover::after {
+    opacity: 0.84;
+    transform: translate3d(-12px, -8px, 0) scale(1.02);
+  }
+
+  .lp-hero-visual:hover .lp-hero-visual-ribbon {
+    opacity: 1;
+    transform: rotate(-9deg) translate3d(-18px, -6px, 0);
+  }
+
+  .lp-hero-visual:hover .lp-hero-plane {
+    filter: drop-shadow(0 24px 30px rgba(0, 14, 42, 0.28));
+    transform: translate3d(18px, -18px, 0) rotate(-2deg) scale(1.04);
+    animation: lp-plane-hover 1200ms ease-in-out 120ms infinite;
+  }
+
+  .lp-hero-visual:hover .lp-hero-illustration {
+    filter: drop-shadow(0 34px 48px rgba(0, 12, 38, 0.38));
+    transform: translate3d(-8px, -10px, 38px) rotate(-1.2deg) scale(1.015);
+  }
+}
+
+@keyframes lp-plane-hover {
+  0%,
+  100% {
+    transform: translate3d(18px, -18px, 0) rotate(-2deg) scale(1.04);
+  }
+
+  50% {
+    transform: translate3d(24px, -24px, 0) rotate(1deg) scale(1.055);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-hero-shell .lp-hero-visual::before,
+  .lp-hero-shell .lp-hero-visual::after,
+  .lp-hero-visual-ribbon,
+  .lp-hero-plane,
+  .lp-hero-illustration {
+    transition: none;
+    animation: none;
+  }
+
+  .lp-hero-shell .lp-hero-visual:hover::before {
+    transform: rotate(-13deg);
+  }
+
+  .lp-hero-shell .lp-hero-visual:hover::after,
+  .lp-hero-visual:hover .lp-hero-illustration {
+    transform: none;
+  }
+
+  .lp-hero-visual:hover .lp-hero-visual-ribbon {
+    transform: rotate(-12deg);
+  }
+
+  .lp-hero-visual:hover .lp-hero-plane {
+    animation: none;
+    transform: rotate(-8deg);
+  }
+}
+
+@media (max-width: 1060px) {
+  .lp-hero-shell {
+    min-height: auto;
+  }
+
+  .lp-hero-shell .lp-hero {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    padding-top: 56px;
+  }
+
+  .lp-hero-shell .lp-hero-visual {
+    min-height: clamp(320px, 48vw, 430px);
+    width: min(720px, 100%);
+    justify-self: center;
+    transform: none;
+  }
+
+  .lp-hero-illustration {
+    right: 0;
+    width: min(620px, 100%);
+  }
+}
+
+@media (max-width: 760px) {
+  .lp-hero-shell {
+    padding-top: 58px;
+  }
+
+  .lp-hero-shell .lp-hero {
+    width: var(--lp-content);
+    gap: 22px;
+    padding-top: 32px;
+    padding-bottom: 46px;
+  }
+
+  .lp-kicker {
+    font-size: clamp(21px, 7vw, 30px);
+  }
+
+  .lp-hero-shell .lp-hero h1 {
+    font-size: clamp(36px, 10vw, 50px);
+  }
+
+  .lp-hero-points span {
+    white-space: normal;
+  }
+
+  .lp-hero-shell .lp-hero-visual {
+    min-height: clamp(260px, 70vw, 360px);
+  }
+
+  .lp-hero-plane {
+    left: 8%;
+    top: 5%;
+    width: clamp(72px, 22vw, 108px);
+  }
+
+  .lp-hero-illustration {
+    bottom: 0;
+    width: min(520px, 108%);
+    max-height: 350px;
+  }
+}
+
+@media (max-width: 560px) {
+  .lp-hero-shell {
+    padding-top: 72px;
+  }
+
+  .lp-hero-shell .lp-hero {
+    padding-bottom: 36px;
+  }
+
+  .lp-hero-shell .lp-lede {
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  .lp-hero-points {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-top: 24px;
+  }
+
+  .lp-actions {
+    margin-top: 24px;
+  }
+
+  .lp-hero-shell .lp-button.primary {
+    min-width: 0;
+  }
+
+  .lp-hero-note {
+    text-align: center;
+  }
+
+  .lp-hero-shell .lp-hero-visual {
+    min-height: clamp(220px, 72vw, 300px);
+  }
+
+  .lp-hero-visual-ribbon {
+    right: -16%;
+    bottom: 14%;
+    width: 126%;
+    height: 82px;
+  }
+
+}
+
+

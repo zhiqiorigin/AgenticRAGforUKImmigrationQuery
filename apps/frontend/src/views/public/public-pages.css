@@ -1,0 +1,53 @@
+.public-page-shell {
+  min-height: 100vh;
+  padding: 132px 28px 72px;
+  background:
+    radial-gradient(circle at 82% 18%, rgba(37, 99, 166, 0.13), transparent 26rem),
+    linear-gradient(180deg, #fbfdff 0%, #eef5fb 100%);
+}
+
+.public-page-container {
+  width: min(1040px, 100%);
+  margin: 0 auto;
+  padding: 44px 0;
+}
+
+.public-page-eyebrow {
+  margin: 0 0 12px;
+  color: #0f62fe;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.public-page-container h1 {
+  margin: 0;
+  color: #102033;
+  font-size: clamp(42px, 6vw, 72px);
+  font-weight: 900;
+  line-height: 1.05;
+}
+
+.public-page-description {
+  max-width: 640px;
+  margin: 20px 0 0;
+  color: #5f7084;
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+.public-page-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  margin-top: 28px;
+  padding: 0 18px;
+  border-radius: 8px;
+  background: #0f62fe;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 850;
+  text-decoration: none;
+}

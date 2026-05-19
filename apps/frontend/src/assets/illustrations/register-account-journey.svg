@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="380" viewBox="0 0 620 380" role="img" aria-labelledby="title desc">
+  <title id="title">Create UK visa account</title>
+  <desc id="desc">A soft blue illustration with Big Ben, the London Eye, an account card, a folder, paper plane, and a secure shield.</desc>
+  <defs>
+    <linearGradient id="register-blue" x1="166" x2="436" y1="128" y2="334" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7CAEFF"/>
+      <stop offset="1" stop-color="#0B5CFF"/>
+    </linearGradient>
+    <linearGradient id="register-shield" x1="71" x2="199" y1="154" y2="289" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0B5CFF"/>
+      <stop offset="1" stop-color="#1677FF"/>
+    </linearGradient>
+    <linearGradient id="register-plane" x1="0" x2="1">
+      <stop stop-color="#5EEAD4"/>
+      <stop offset="1" stop-color="#06B6D4"/>
+    </linearGradient>
+    <filter id="register-shadow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#1B5ED7" flood-opacity=".16"/>
+    </filter>
+  </defs>
+
+  <path d="M30 332c78-28 125-16 194-50 72-35 115-77 214-57 55 11 93 39 150 16" fill="none" stroke="#E8F2FF" stroke-width="34" stroke-linecap="round" opacity=".78"/>
+  <path d="M22 348c82-38 152 0 247-48 72-37 120-68 213-38 45 14 80 14 119-2" fill="none" stroke="#BBD4FF" stroke-width="2" opacity=".62"/>
+  <path d="M12 365c108-44 185-5 292-55 79-37 135-55 232-20" fill="none" stroke="#D2E3FF" stroke-width="1.6" opacity=".75"/>
+
+  <g transform="translate(26 124)" opacity=".52">
+    <path d="M38 0 62 52H14z" fill="#A8C8FF"/>
+    <rect x="20" y="52" width="36" height="144" rx="6" fill="#9FC2FF"/>
+    <rect x="14" y="77" width="48" height="13" rx="4" fill="#DDEBFF"/>
+    <circle cx="38" cy="112" r="17" fill="#DDEBFF" stroke="#7CAEFF" stroke-width="3"/>
+    <path d="M38 101v11l8 5" fill="none" stroke="#2D6FFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M27 146h22M27 164h22" stroke="#DDEBFF" stroke-width="5" stroke-linecap="round"/>
+  </g>
+
+  <g transform="translate(316 78)" fill="none" stroke="#B3CEFF" opacity=".65">
+    <circle cx="72" cy="72" r="62" stroke-width="4"/>
+    <circle cx="72" cy="72" r="7" fill="#82AEFF" stroke="none"/>
+    <path d="M72 10v124M10 72h124M28 28l88 88M116 28 28 116M50 15l44 114M15 50l114 44M94 15 50 129M129 50 15 94" stroke-width="1.5"/>
+    <g fill="#9FC2FF" stroke="none">
+      <rect x="65" y="3" width="14" height="10" rx="5"/>
+      <rect x="65" y="131" width="14" height="10" rx="5"/>
+      <rect x="131" y="65" width="10" height="14" rx="5"/>
+      <rect x="3" y="65" width="10" height="14" rx="5"/>
+    </g>
+  </g>
+
+  <g transform="translate(150 128)" filter="url(#register-shadow)">
+    <rect x="22" y="0" width="254" height="178" rx="18" fill="#F8FBFF" stroke="#C4D9FF" stroke-width="2"/>
+    <rect x="46" y="34" width="128" height="16" rx="8" fill="#DDEBFF"/>
+    <rect x="46" y="68" width="174" height="12" rx="6" fill="#CFE0FF"/>
+    <rect x="46" y="96" width="126" height="12" rx="6" fill="#E2ECFF"/>
+    <circle cx="215" cy="75" r="24" fill="#DDEBFF"/>
+    <path d="M215 61c8 0 14 6 14 14v3h-28v-3c0-8 6-14 14-14z" fill="#9FC2FF"/>
+    <circle cx="215" cy="50" r="12" fill="#9FC2FF"/>
+    <path d="M0 102h300c16 0 29 13 29 29v80H0z" fill="url(#register-blue)"/>
+    <path d="M0 131h329v80H0z" fill="#0B5CFF" opacity=".18"/>
+  </g>
+
+  <g transform="translate(96 158)" filter="url(#register-shadow)">
+    <path d="M68 0 129 21v57c0 48-40 72-61 80C47 150 7 126 7 78V21z" fill="#E4F1FF"/>
+    <path d="M68 16 115 32v42c0 33-28 53-47 60-19-7-47-27-47-60V32z" fill="url(#register-shield)"/>
+    <path d="M43 72 61 90l34-40" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <g transform="translate(462 98)">
+    <path d="M0 22 73 0 46 63 31 37z" fill="url(#register-plane)"/>
+    <path d="M0 22 31 37 73 0z" fill="#A7F3D0" opacity=".75"/>
+    <path d="M34 44c-30 26-69 7-76 55" fill="none" stroke="#6EA0FF" stroke-width="2.2" stroke-dasharray="6 9" opacity=".7"/>
+  </g>
+
+  <g transform="translate(456 210)" opacity=".42" fill="none" stroke="#9FC2FF" stroke-linecap="round">
+    <path d="M0 54c28-42 48-71 72-54"/>
+    <path d="M32 86c14-46 43-78 84-72"/>
+    <path d="M65 105c4-43 33-74 78-84"/>
+  </g>
+</svg>
