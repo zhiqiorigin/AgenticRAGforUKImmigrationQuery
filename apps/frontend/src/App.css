@@ -1,6 +1,7 @@
 @import './styles/tokens.css';
 @import './styles/shell.css';
-@import './styles/chat.css';
+@import './components/chat/chat.css';
+@import './views/assistant/assistant.css';
 @import './styles/panels.css';
 @import './styles/workspace-pages.css';
 @import './styles/responsive.css';

@@ -1,15 +1,15 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChatWindow } from '../../components/chat'
-import { useTranslation } from '../../i18n/useTranslation'
 import { useChatStore } from '../../store/useChatStore'
 import { selectCurrentConversation, useConversationStore } from '../../store/useConversationStore'
-import { QuestionSuggestions } from './components/QuestionSuggestions'
+import { AssistantChatPane } from './components/AssistantChatPane'
+import { RecentConversationsCard } from './components/RecentConversationsCard'
+import { VisaStatusCard } from './components/VisaStatusCard'
 
 export function AssistantView() {
+  const [isSummaryOpen, setIsSummaryOpen] = useState(false)
   const { conversationId } = useParams()
   const navigate = useNavigate()
-  const { locale, t, toggleLocale } = useTranslation()
   const conversation = useConversationStore(selectCurrentConversation)
   const currentConversationId = useConversationStore((state) => state.currentConversationId)
   const setCurrentConversationId = useConversationStore((state) => state.setCurrentConversationId)
@@ -17,7 +17,6 @@ export function AssistantView() {
   const conversations = useConversationStore((state) => state.conversations)
   const input = useChatStore((state) => state.input)
   const mode = useChatStore((state) => state.mode)
-  const setMode = useChatStore((state) => state.setMode)
   const setInput = useChatStore((state) => state.setInput)
   const isStreaming = useChatStore((state) => state.isStreaming)
   const error = useChatStore((state) => state.error)
@@ -35,55 +34,62 @@ export function AssistantView() {
 
     if (!currentConversationId) {
       const next = createConversation()
-      void navigate(`/conversations/${next.id}`, { replace: true })
+      void navigate(`/workspace/conversations/${next.id}`, { replace: true })
     }
   }, [conversationId, conversations, createConversation, currentConversationId, navigate, setCurrentConversationId])
 
   return (
-    <div className="assistant-view">
-      <header className="assistant-page-header">
-        <div>
-          <h1>Assistant</h1>
-          <p>{t('assistant.copy')}</p>
-        </div>
-        <div className="assistant-header-actions">
-          <button className="select-button" type="button" onClick={toggleLocale}>
-            {locale === 'en' ? 'English' : 'Chinese'}
-          </button>
-          <select
-            className="select-button"
-            aria-label={t('mode.title')}
-            value={mode}
-            onChange={(event) => setMode(event.target.value as typeof mode)}
-          >
-            <option value="agentic">Standard Mode</option>
-            <option value="rag">Policy Search</option>
-          </select>
-        </div>
-      </header>
-      <ChatWindow
-        messages={conversation?.messages ?? []}
+    <div className={`assistant-view grid h-full min-h-0 overflow-hidden pb-6${isSummaryOpen ? ' summary-open' : ''}`}>
+      <button
+        className="assistant-summary-toggle"
+        type="button"
+        aria-label="Open visa workspace summary"
+        aria-expanded={isSummaryOpen}
+        onClick={() => setIsSummaryOpen(true)}
+      >
+        <span aria-hidden="true">☰</span>
+        状态
+      </button>
+      <button
+        className="assistant-summary-overlay"
+        type="button"
+        aria-label="Close visa workspace summary"
+        onClick={() => setIsSummaryOpen(false)}
+      />
+      <AssistantChatPane
+        conversation={conversation}
         input={input}
         isStreaming={isStreaming}
         error={error}
         onInputChange={setInput}
         onStop={stopStreaming}
-        emptyContent={
-          <div className="assistant-welcome">
-            <h2>How can I help with your UK visa case?</h2>
-            <p>Ask anything about requirements, evidence, or policy.</p>
-            <QuestionSuggestions onPick={setInput} />
-          </div>
-        }
-        onSubmit={() => {
-          if (!conversation) return
+        onSubmit={(activeConversation) => {
           void submitQuestion({
-            conversationId: conversation.id,
+            conversationId: activeConversation.id,
             question: input,
-            context: conversation.context,
+            context: activeConversation.context,
           })
         }}
       />
+      <aside
+        className="assistant-summary-rail grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-[18px] overflow-hidden max-[980px]:grid-cols-2 max-[980px]:grid-rows-none max-[980px]:overflow-visible max-[820px]:grid-cols-1"
+        aria-label="Visa workspace summary"
+      >
+        <VisaStatusCard />
+        <RecentConversationsCard
+          conversations={conversations}
+          onCreateConversation={() => {
+            const next = createConversation({ title: 'New visa conversation', mode })
+            setIsSummaryOpen(false)
+            void navigate(`/workspace/conversations/${next.id}`)
+          }}
+          onOpenConversation={(id) => {
+            setCurrentConversationId(id)
+            setIsSummaryOpen(false)
+            void navigate(`/workspace/conversations/${id}`)
+          }}
+        />
+      </aside>
     </div>
   )
 }
