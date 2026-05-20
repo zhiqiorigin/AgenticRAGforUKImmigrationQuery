@@ -1,0 +1,4 @@
+interface:
+  display_name: "UKVisaCompass Stage Checkpoint"
+  short_description: "Document, review, commit, and push stages"
+  default_prompt: "Use $ukvisacompass-stage-checkpoint after finishing this task to document progress, review risks, and prepare a git checkpoint."
