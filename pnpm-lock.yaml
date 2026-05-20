@@ -29,7 +29,7 @@ importers:
       '@langchain/textsplitters':
         specifier: ^1.0.1
         version: 1.0.1(@langchain/core@1.1.0(openai@6.9.1(ws@8.18.3)(zod@4.1.12)))
-      '@memora/utils':
+      '@ukvisacompass/utils':
         specifier: workspace:*
         version: link:../../packages/utils
       '@nestjs/common':
@@ -165,7 +165,7 @@ importers:
 
   apps/frontend:
     dependencies:
-      '@memora/utils':
+      '@ukvisacompass/utils':
         specifier: workspace:*
         version: link:../../packages/utils
       '@microsoft/fetch-event-source':

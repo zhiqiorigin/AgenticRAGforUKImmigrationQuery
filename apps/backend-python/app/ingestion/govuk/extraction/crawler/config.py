@@ -23,7 +23,7 @@ DEFAULT_START_URL = "https://www.gov.uk/browse/visas-immigration"
 
 SCRAPY_SETTINGS = {
     "DOWNLOAD_DELAY": 1,
-    "USER_AGENT": "Mozilla/5.0 (MemoraGovUkResearchBot/1.0)",
+    "USER_AGENT": "Mozilla/5.0 (UKVisaCompassGovUkResearchBot/1.0)",
     "DEFAULT_REQUEST_HEADERS": {
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Encoding": "gzip, deflate",

@@ -19,7 +19,7 @@ export function Sidebar() {
       <div className="brand-block">
         <img className="brand-mark" src={memoraLogoMark} alt="" aria-hidden="true" />
         <div>
-          <strong>Memora</strong>
+          <strong>UKVisaCompass</strong>
           <span>{t('app.subtitle')}</span>
         </div>
       </div>

@@ -23,7 +23,7 @@ export function OverviewView({
     <div className="workspace-grid">
       <section className="hero-workspace">
         <div>
-          <p className="eyebrow">UK Visa Helper</p>
+          <p className="eyebrow">UKVisaCompass</p>
           <h1>英国签证理解小助手</h1>
           <p className="header-copy">
             One workspace for policy Q&A, material planning, evidence review, and BFF traffic monitoring.

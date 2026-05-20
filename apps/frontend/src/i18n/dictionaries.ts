@@ -4,7 +4,7 @@ type Dictionary = Record<string, string>
 
 export const dictionaries: Record<Locale, Dictionary> = {
   en: {
-    'app.name': 'Memora Visa Helper',
+    'app.name': 'UKVisaCompass',
     'app.subtitle': 'UK immigration policy assistant',
     'nav.overview': 'Overview',
     'nav.assistant': 'Assistant',
@@ -44,7 +44,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     'insight.noCitations': 'No citations yet.',
   },
   'zh-CN': {
-    'app.name': 'Memora 签证助手',
+    'app.name': 'UKVisaCompass',
     'app.subtitle': '英国移民政策辅助系统',
     'nav.overview': '概览',
     'nav.assistant': 'AI 问答',

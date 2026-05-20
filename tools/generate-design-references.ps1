@@ -77,7 +77,7 @@ function Header($g, $title, $subtitle, $kind) {
     $navy = Brush "#031b3f"
     Round-Fill $g $navy 32 28 1376 96 16
     $navy.Dispose()
-    Text $g "Memora" 64 58 28 "#ffffff" ([System.Drawing.FontStyle]::Bold) 180 40
+    Text $g "UKVisaCompass" 64 58 28 "#ffffff" ([System.Drawing.FontStyle]::Bold) 260 40
     Text $g $kind 1160 58 22 "#bfdbfe" ([System.Drawing.FontStyle]::Regular) 200 40
     Text $g $title 64 160 42 "#031b3f" ([System.Drawing.FontStyle]::Bold) 860 60
     Text $g $subtitle 66 222 22 "#475569" ([System.Drawing.FontStyle]::Regular) 980 42
@@ -171,7 +171,7 @@ function Workspace-Page($file, $title, $subtitle, $active, $mainCards, $railCard
     $side = Brush "#031b3f"
     $g.FillRectangle($side, 0, 0, 276, $H)
     $side.Dispose()
-    Text $g "Memora" 38 34 30 "#ffffff" ([System.Drawing.FontStyle]::Bold) 160 44
+    Text $g "UKVisaCompass" 38 34 30 "#ffffff" ([System.Drawing.FontStyle]::Bold) 260 44
     $items = @("Workspace", "Chat", "Application", "Evaluation", "Materials", "Appointments", "Files", "Messages", "Settings")
     $y = 112
     foreach ($item in $items) {

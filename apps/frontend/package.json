@@ -10,7 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@memora/utils": "workspace:*",
+    "@ukvisacompass/utils": "workspace:*",
     "@microsoft/fetch-event-source": "^2.0.1",
     "axios": "^1.16.0",
     "clsx": "^2.1.1",

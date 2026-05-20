@@ -24,7 +24,7 @@ export function Sidebar({
       <div className="brand-block">
         <div className="brand-mark">UK</div>
         <div>
-          <strong>Visa Helper</strong>
+          <strong>UKVisaCompass</strong>
           <span>Policy assistant</span>
         </div>
       </div>

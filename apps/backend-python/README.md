@@ -1,4 +1,4 @@
-# Memora RAG Backend - Simple Version
+# UKVisaCompass RAG Backend - Simple Version
 
 基于 FastAPI 的简化 RAG 系统，专注于核心功能：文档管理、向量化、智能问答。
 

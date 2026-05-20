@@ -1,4 +1,4 @@
-# Memora Project Status & Roadmap
+# UKVisaCompass Project Status & Roadmap
 ## 0. 项目目录结构 (Project Structure)
 
 > *融合现有目录结构与演进方向的完整视图。此结构旨在实现“厚平台(Core)、薄应用(Features)”的设计目标。*

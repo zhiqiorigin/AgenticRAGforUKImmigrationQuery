@@ -1,6 +1,6 @@
-# UK Visa Helper Frontend
+# UKVisaCompass Frontend
 
-React + Vite frontend for the UK Visa Helper assistant.
+React + Vite frontend for UKVisaCompass.
 
 ## Structure
 

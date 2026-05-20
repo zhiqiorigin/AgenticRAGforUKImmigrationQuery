@@ -1,8 +1,8 @@
-# Memora — 企业级知识管理与智能对话的模块化 AI 系统（RAG → Agents → Multi‑Agent）
+# UKVisaCompass — 英国签证政策理解与智能问答系统
 
 [English](../Readme.md) | 简体中文
 
-Memora 致力于构建一个模块化、可扩展、面向企业级知识管理与智能对话的 AI 系统。从基础的 RAG 语义检索问答起步，逐步演进到具备工具使用能力的 Agent（含 MCP），最终实现多 Agent 协作的知识运营与内容生产。
+UKVisaCompass 致力于构建一个面向英国签证政策理解、材料准备和证据化问答的 AI 系统。从基础的 RAG 语义检索问答起步，逐步演进到具备工具使用能力的 Agentic RAG。
 
 ## 可行性评估与方案优化
 - 整体路线可行：按阶段推进（RAG → Agent → Multi‑Agent）能有效降低风险与复用成果，建议先稳固 Monorepo 基础（里程碑 0）。
@@ -12,7 +12,7 @@ Memora 致力于构建一个模块化、可扩展、面向企业级知识管理�
 
 ## Monorepo 结构
 ```
-Memora/
+UKVisaCompass/
 ├── apps/
 │   ├── backend/          # NestJS API 与服务
 │   └── frontend/         # React + Vite 前端应用

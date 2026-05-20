@@ -1,4 +1,4 @@
-# @memora/doc-parser
+# @ukvisacompass/doc-parser
 
 Advanced document parser tailored for RAG (Retrieval-Augmented Generation) pipelines, featuring intelligent layout analysis for academic papers and complex PDF documents.
 
@@ -34,7 +34,7 @@ See [REFACTOR_NOTES.md](./REFACTOR_NOTES.md) for detailed changes.
 ## 📦 Installation
 
 ```bash
-pnpm add @memora/doc-parser
+pnpm add @ukvisacompass/doc-parser
 ```
 
 ## 🚀 Quick Start
@@ -42,7 +42,7 @@ pnpm add @memora/doc-parser
 ### Basic Usage
 
 ```typescript
-import { DocumentProcessor } from '@memora/doc-parser';
+import { DocumentProcessor } from '@ukvisacompass/doc-parser';
 import { readFileSync } from 'fs';
 
 const processor = new DocumentProcessor();
@@ -56,7 +56,7 @@ console.log(markdown);
 ### Advanced Usage
 
 ```typescript
-import { PdfParser } from '@memora/doc-parser';
+import { PdfParser } from '@ukvisacompass/doc-parser';
 
 const parser = new PdfParser();
 const buffer = readFileSync('paper.pdf');
@@ -91,7 +91,7 @@ See [examples/usage-examples.ts](./examples/usage-examples.ts) for more examples
 
 ## 🏗️ Architecture
 
-This package is designed to be the "Eyes" of the Memora system. It converts raw PDF binary streams into structured, semantically meaningful text blocks (`TextBlock`), which are then consumed by the vectorization pipeline.
+This package is designed to be the document parsing layer of UKVisaCompass. It converts raw PDF binary streams into structured, semantically meaningful text blocks (`TextBlock`), which are then consumed by the vectorization pipeline.
 
 ### Core Components
 

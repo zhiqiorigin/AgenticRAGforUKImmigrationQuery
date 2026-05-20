@@ -81,10 +81,10 @@ export function AboutView() {
     <section className="about-page" aria-labelledby="about-title">
       <div className="about-hero">
         <div className="about-hero-copy">
-          <p className="about-eyebrow">About UK Visa Compass</p>
+          <p className="about-eyebrow">About UKVisaCompass</p>
           <h1 id="about-title">让英国签证规划更清晰、更可执行</h1>
           <p className="about-lede">
-            UK Visa Compass 面向计划赴英学习、工作、团聚和发展的用户，提供评估、材料梳理与申请路径规划支持。
+            UKVisaCompass 面向计划赴英学习、工作、团聚和发展的用户，提供评估、材料梳理与申请路径规划支持。
             我们关注的是把复杂信息转化为明确下一步。
           </p>
 

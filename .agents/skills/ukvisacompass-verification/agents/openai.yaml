@@ -1,0 +1,4 @@
+display_name: UKVisaCompass Verification
+short_description: Chooses and runs build, test, and evaluation checks.
+default_prompt: Use this skill when verifying UKVisaCompass changes, selecting build/test/evaluation commands, writing verification checklists, or preparing final risk reports.
+

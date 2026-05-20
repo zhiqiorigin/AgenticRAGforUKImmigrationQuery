@@ -43,7 +43,7 @@ function PublicNav({ isScrolled }: { isScrolled: boolean }) {
       <nav className="public-nav" aria-label="Public navigation">
         <Link className="public-brand" to="/">
           <img className="public-brand-mark" src={memoraLogoMark} alt="" aria-hidden="true" />
-          <span>UK Visa Compass</span>
+          <span>UKVisaCompass</span>
         </Link>
 
         <div className="public-nav-links" aria-label="Primary navigation">

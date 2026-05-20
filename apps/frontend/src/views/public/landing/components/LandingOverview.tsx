@@ -146,7 +146,7 @@ export function LandingOverview() {
 
         <section className="lp-rag-benefits-panel" aria-labelledby="reasons-title">
           <div className="lp-overview-heading text-center">
-            <h2 className="lp-section-title" id="reasons-title">为什么选择UK Visa Compass</h2>
+            <h2 className="lp-section-title" id="reasons-title">为什么选择 UKVisaCompass</h2>
           </div>
           <div className="lp-rag-benefits-grid mt-8 grid grid-cols-4 gap-5 max-[1100px]:grid-cols-2 max-[640px]:grid-cols-1">
             {REASONS.map((reason, index) => (

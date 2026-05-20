@@ -109,7 +109,7 @@ export function RegisterView() {
               <div>
                 <h2 className="m-0 text-[clamp(19px,1.25vw,24px)] font-black leading-tight text-[#071653]">创建账户 / Create account</h2>
                 <p className="mb-[clamp(10px,1.1vh,14px)] mt-2 text-[clamp(12px,0.76vw,14px)] font-bold text-[#667693]">
-                  请填写以下信息以创建您的 UK Visa Compass 账户。
+                  请填写以下信息以创建您的 UKVisaCompass 账户。
                 </p>
               </div>
 

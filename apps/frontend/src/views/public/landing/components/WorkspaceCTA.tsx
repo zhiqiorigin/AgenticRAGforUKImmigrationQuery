@@ -54,7 +54,7 @@ export function WorkspaceCTA() {
             <Link className="inline-flex items-center gap-3 text-white no-underline" to="/">
               <img className="h-8 w-8" src={memoraLogoMark} alt="" aria-hidden="true" />
               <span>
-                <strong className="block text-[17px] font-black">UK Visa Compass</strong>
+                <strong className="block text-[17px] font-black">UKVisaCompass</strong>
                 <em className="not-italic text-[12px] font-semibold text-white/64">Agentic RAG 签证助手</em>
               </span>
             </Link>
@@ -92,7 +92,7 @@ export function WorkspaceCTA() {
 
         <div className="border-t border-white/10">
           <div className="mx-auto flex w-[var(--lp-content-narrow)] items-center justify-between gap-5 py-4 text-[12px] font-semibold text-white/56 max-[640px]:flex-col max-[640px]:items-start">
-            <span>© 2026 UK Visa Compass. 保留所有权利。</span>
+            <span>© 2026 UKVisaCompass. 保留所有权利。</span>
             <div className="flex gap-6">
               <Link className="text-white/62 no-underline hover:text-white" to="/privacy">隐私政策</Link>
               <Link className="text-white/62 no-underline hover:text-white" to="/terms">服务条款</Link>

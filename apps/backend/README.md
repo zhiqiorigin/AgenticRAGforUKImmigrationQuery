@@ -1,6 +1,6 @@
-# UK Visa Helper BFF
+# UKVisaCompass BFF
 
-This NestJS app is the Backend-for-Frontend layer for UK Visa Helper.
+This NestJS app is the Backend-for-Frontend layer for UKVisaCompass.
 
 It does not own RAG, Agentic RAG, embeddings, document retrieval, or citation logic. Those responsibilities live in the Python FastAPI backend under `apps/backend-python`.
 

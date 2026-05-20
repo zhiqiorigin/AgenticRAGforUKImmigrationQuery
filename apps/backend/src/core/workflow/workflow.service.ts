@@ -27,7 +27,7 @@ export class WorkflowService {
             const messages: ChatMessage[] = [
                 {
                     role: 'system',
-                    content: '你是一个智能助手 Memora。请用简洁、专业的语言回答用户问题。'
+                    content: '你是 UKVisaCompass，一个英国签证政策智能助手。请用简洁、专业的语言回答用户问题。'
                 },
                 {
                     role: 'user',

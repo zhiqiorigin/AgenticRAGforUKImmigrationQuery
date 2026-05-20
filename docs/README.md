@@ -1,4 +1,4 @@
-# Memora Documentation
+# UKVisaCompass Documentation
 
 This directory is the canonical home for project documentation.
 

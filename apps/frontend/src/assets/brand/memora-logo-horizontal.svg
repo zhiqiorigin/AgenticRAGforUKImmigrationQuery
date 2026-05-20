@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="360" height="64" viewBox="0 0 360 64" role="img" aria-labelledby="title desc">
-  <title id="title">UK Visa Compass logo</title>
-  <desc id="desc">A blue compass star mark followed by the UK Visa Compass wordmark.</desc>
+  <title id="title">UKVisaCompass logo</title>
+  <desc id="desc">A blue compass star mark followed by the UKVisaCompass wordmark.</desc>
   <defs>
     <linearGradient id="ukvc-horizontal-mark" x1="6" x2="58" y1="6" y2="58" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#2F7CFF"/>
@@ -13,5 +13,5 @@
     <path fill="#FFFFFF" d="M32 14.2 35.3 27.6 49.2 23.1 37.5 31.8 49 40.8 35.2 36.2 32 49.6 28.8 36.2 15 40.8 26.5 31.8 14.8 23.1 28.7 27.6 32 14.2Z" opacity=".94"/>
     <circle cx="32" cy="32" r="5.8" fill="#0B5CFF"/>
   </g>
-  <text x="78" y="41" fill="#061A61" font-family="Inter, Avenir Next, Segoe UI, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing=".1">UK Visa Compass</text>
+  <text x="78" y="41" fill="#061A61" font-family="Inter, Avenir Next, Segoe UI, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing=".1">UKVisaCompass</text>
 </svg>

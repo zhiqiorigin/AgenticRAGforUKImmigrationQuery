@@ -15,7 +15,7 @@
 
 ### 项目需求
 
-在Memora知识库系统中，我们需要将PDF文档（特别是学术论文）解析为高质量的Markdown格式，以便：
+在 UKVisaCompass 知识库系统中，我们需要将 PDF 文档解析为高质量的 Markdown 格式，以便：
 
 1. **向量化检索**：将文档内容转换为embeddings用于RAG（Retrieval-Augmented Generation）
 2. **语义理解**：保持文档的逻辑结构，确保AI能正确理解上下文
@@ -588,11 +588,11 @@ if (confidence < 0.8) {
 
 如有问题或建议，欢迎通过以下方式联系：
 
-- GitHub Issues: [Memora Repository](https://github.com/your-repo/Memora)
+- GitHub Issues: [UKVisaCompass Repository](https://github.com/your-repo/UKVisaCompass)
 - Email: your-email@example.com
 
 ---
 
 **最后更新**：2026年1月26日  
 **文档版本**：v1.0  
-**作者**：Memora开发团队
+**作者**：UKVisaCompass 开发团队

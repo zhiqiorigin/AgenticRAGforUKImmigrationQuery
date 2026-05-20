@@ -21,7 +21,7 @@ export function OverviewView() {
     <div className="workspace-grid">
       <section className="hero-workspace">
         <div>
-          <p className="eyebrow">UK Visa Helper</p>
+          <p className="eyebrow">UKVisaCompass</p>
           <h1>{t('overview.title')}</h1>
           <p className="header-copy">{t('overview.copy')}</p>
         </div>

@@ -30,7 +30,7 @@ export function LoginView() {
           <div className="mx-auto grid w-full max-w-[640px] gap-6 lg:h-full lg:grid-rows-[auto_minmax(220px,1fr)] lg:gap-3">
             <div>
               <p className="mb-[clamp(10px,1.3vh,16px)] text-[clamp(12px,0.86vw,16px)] font-black uppercase text-[#0b5cff]">
-                UK Visa Compass
+                UKVisaCompass
               </p>
               <h1
                 id="login-title"
@@ -82,7 +82,7 @@ export function LoginView() {
                 欢迎回来 / Sign in
               </h2>
               <p className="mb-[clamp(11px,1.25vh,16px)] mt-2 text-[clamp(14px,0.9vw,18px)] font-extrabold text-[#667693]">
-                登录您的 UK Visa Compass 账户
+                登录您的 UKVisaCompass 账户
               </p>
             </div>
 

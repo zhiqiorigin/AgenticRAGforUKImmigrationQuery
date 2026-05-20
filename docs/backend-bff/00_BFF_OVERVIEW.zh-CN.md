@@ -1,8 +1,8 @@
-# UK Visa Helper NestJS BFF 设计记录
+# UKVisaCompass NestJS BFF 设计记录
 
 ## BFF 定位
 
-`apps/backend` 现在是 UK Visa Helper 的 Backend-for-Frontend 层。
+`apps/backend` 现在是 UKVisaCompass 的 Backend-for-Frontend 层。
 
 它不再负责：
 

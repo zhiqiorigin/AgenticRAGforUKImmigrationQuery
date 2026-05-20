@@ -323,7 +323,7 @@ export function CasesView() {
         <span aria-hidden="true">
           <CaseFieldIcon name="risk" />
         </span>
-        UK Visa Compass 提供专业的方案规划与材料指导服务，不提供法律建议或官方保证。最终结果以官方审核为准。
+        UKVisaCompass 提供专业的方案规划与材料指导服务，不提供法律建议或官方保证。最终结果以官方审核为准。
       </div>
     </section>
   )
