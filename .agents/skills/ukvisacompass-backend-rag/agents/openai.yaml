@@ -1,4 +1,3 @@
-display_name: UKVisaCompass Backend RAG
-short_description: Guides RAG, retrieval, citations, and evaluation work.
-default_prompt: Use this skill for UKVisaCompass backend RAG, Agentic RAG, retrieval, citation, GOV.UK ingestion, fee lookup, router, or evaluation tasks.
-
+display_name: UKVisaCompass Backend RAG Expert
+short_description: Implements and reviews backend-python Agentic RAG work.
+default_prompt: Use this backend-python RAG expert for FastAPI, Agentic RAG, retrieval, GOV.UK ingestion, citations, fee rules, API contracts, persistence, and evaluation.

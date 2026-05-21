@@ -5,24 +5,31 @@ description: Use when finishing a UKVisaCompass task, milestone, or implementati
 
 # UKVisaCompass Stage Checkpoint
 
-Use this skill at the end of a task or stage to turn completed work into a
-clean checkpoint: documentation, review notes, task progress, verification
-record, and git management.
+Use this skill at the end of a task or stage to close the work cleanly: update
+task progress, summarize completed work, record review and verification, and
+prepare the git/PR checkpoint when requested.
 
 ## Workflow
 
-1. Identify stage scope.
-   - Determine whether this is a new stage or an update to an existing one.
-   - Prefer stage directories named `docs/tasks/stage-XX-short-slug/`.
-   - Use two-digit stage numbers: `stage-01-frontend-foundation`,
-     `stage-02-backend-rebuild`, etc.
-
-2. Inspect repository state.
+1. Identify scope and repository state.
+   - Determine whether this closes an existing stage or updates one in
+     progress.
+   - Prefer `docs/tasks/stage-XX-short-slug/` with two-digit stage numbers.
    - Run `git status -sb`.
    - Run `git diff --stat`.
    - Inspect relevant files before summarizing.
    - Do not assume all dirty files belong to the checkpoint if the worktree is
      mixed. Ask the user when scope is unclear.
+
+2. Update task progress and stage status before summarizing.
+   - Open the stage `tasks.md`.
+   - Mark completed subtasks as `[x]` only when the work is actually done.
+   - Leave incomplete, deferred, or blocked items unchecked.
+   - Add newly discovered follow-up tasks if they are still relevant.
+   - Update the stage `README.md` status: completed baseline, active, blocked,
+     or ready for upload.
+   - If the stage scope changed, update `requirements.md`, `analysis.md`, or
+     `plan.md` instead of letting them become stale.
 
 3. Verify before documenting completion.
    - Use the repository verification skill when relevant.
@@ -32,44 +39,31 @@ record, and git management.
    - RAG/policy behavior: run relevant evals when practical.
    - If verification cannot run, document why.
 
-4. Write or update stage docs.
-   - Create or update:
-     - `docs/tasks/README.md`
-     - `docs/tasks/stage-XX-short-slug/README.md`
-     - `docs/tasks/stage-XX-short-slug/tasks.md`
-     - `docs/tasks/stage-XX-short-slug/review.md`
-     - `docs/tasks/stage-XX-short-slug/upload-notes.md`
+4. Update summary, review, and upload docs.
+   - Record what changed by area or module.
+   - Separate completed work from follow-up work.
+   - Include verification commands and results.
+   - Include residual risks that matter for the next stage.
+   - Write findings by severity in `review.md`.
+   - Update `upload-notes.md` with branch, commit, PR summary, verification,
+     and known follow-up text when upload planning is useful.
    - Use `references/stage-doc-template.md` for content structure.
-   - Keep docs concrete: changed areas, verification, known risks, next stage.
 
-5. Review code before git checkpoint.
-   - Lead with findings by severity.
-   - Include file references and line numbers when possible.
-   - Separate production blockers from acceptable stage follow-ups.
-   - Record findings in `review.md`.
-
-6. Prepare git checkpoint.
-   - Branch naming:
-     - Preferred: `stage-XX-short-slug`.
-     - Avoid slash branch names if local refs conflict.
-   - Commit message:
-     - `feat(frontend): complete workspace assistant foundation`
-     - `feat(backend): complete rag service rebuild`
-     - `docs(stage): record stage XX checkpoint`
+5. Prepare git checkpoint only when requested or clearly in scope.
+   - Prefer branch names like `stage-XX-short-slug`.
    - Stage only intended files.
    - Commit after verification and docs are ready.
    - Push with `git push -u origin <branch>`.
    - If `gh` is unavailable, provide the GitHub PR URL manually.
 
-## Documentation Rules
+## Essential Document Meanings
 
 - The stage README is the executive summary for upload/review.
-- `tasks.md` is the checklist.
+- `tasks.md` is the source of truth for what is done, deferred, blocked, or
+  still open.
 - `review.md` is the code-review and residual-risk record.
 - `upload-notes.md` is the branch, commit, PR title, PR summary, and known
   follow-up text.
-- Keep old one-off task directories only if they still add useful detail; new
-  uploads should use stage directories.
 
 ## Git Safety
 
@@ -85,10 +79,10 @@ record, and git management.
 After completion, report:
 
 - stage name and directory;
+- task list updates;
 - verification command and result;
 - review findings summary;
 - branch name;
 - commit hash and message;
 - push result and PR URL when available;
 - what should happen in the next stage.
-

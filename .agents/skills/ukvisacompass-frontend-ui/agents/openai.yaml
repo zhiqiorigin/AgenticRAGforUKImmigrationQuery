@@ -1,4 +1,3 @@
-display_name: UKVisaCompass Frontend UI
-short_description: Guides frontend UI, chat UX, state, and Markdown safety.
-default_prompt: Use this skill for UKVisaCompass frontend screens, chat UI, state flows, public pages, workspace UI, Markdown rendering, accessibility, or visual QA tasks.
-
+display_name: UKVisaCompass Frontend Expert
+short_description: Implements and reviews frontend product UI engineering.
+default_prompt: Use this frontend expert for UKVisaCompass React/Vite UI work, chat flows, state, citations, accessibility, responsive behavior, and visual QA.
