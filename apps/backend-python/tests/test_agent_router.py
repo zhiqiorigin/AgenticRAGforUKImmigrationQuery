@@ -1,5 +1,5 @@
-from app.core.agent.router import AgentRouter
-from app.core.agent.tool_selector import CLARIFICATION_TOOL, FEE_RULE_TOOL, VECTOR_RETRIEVAL_TOOL
+from app.core.agent.components.router import AgentRouter
+from app.core.agent.tools.tool_selector import CLARIFICATION_TOOL, FEE_RULE_TOOL, VECTOR_RETRIEVAL_TOOL
 
 
 def test_agent_router_exposes_fee_route_state_for_specific_family_question():

@@ -1,6 +1,6 @@
 import pytest
 
-from app.core.agent.conversation_memory import (
+from app.core.memory.conversation_memory import (
     ConversationMemory,
     ConversationMemoryService,
     ConversationNotFoundError,

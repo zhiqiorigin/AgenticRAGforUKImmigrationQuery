@@ -42,6 +42,12 @@ class AgentState(BaseModel):
     verification_status: str | None = None
     verification_checks: list[str] = Field(default_factory=list)
     unsupported_claims: list[str] = Field(default_factory=list)
+    reflection_verdict: str | None = None
+    reflection_checks: dict[str, bool] = Field(default_factory=dict)
+    revision_instructions: str | None = None
+    reflection_attempt_count: int = 0
+    evidence_sufficiency: str | None = None
+    next_action: str | None = None
 
 
 class RAGQueryResponse(BaseModel):

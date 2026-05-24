@@ -65,7 +65,7 @@ Status: planned / active / blocked.
 After this stage, proceed to Stage YY: next title.
 ```
 
-## `requirements.md`
+## Optional `requirements.md`
 
 ```md
 # Stage XX Requirements
@@ -95,7 +95,7 @@ Define the target outcome.
 - Commands, tests, evaluations, and acceptance gates.
 ```
 
-## `analysis.md`
+## Optional `analysis.md`
 
 ```md
 # Stage XX Analysis
@@ -123,7 +123,7 @@ Plain assessment of where development stands.
 - Command run and result, or command selected for later.
 ```
 
-## `plan.md`
+## Optional `plan.md`
 
 ```md
 # Stage XX Plan
@@ -173,7 +173,7 @@ Overall task: one-sentence stage outcome.
 - [ ] Residual risks are recorded.
 ```
 
-## `upload-notes.md`
+## Optional `upload-notes.md`
 
 ```md
 # Stage XX Upload Notes

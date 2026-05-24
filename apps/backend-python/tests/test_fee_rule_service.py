@@ -1,8 +1,8 @@
 import pytest
 
-from app.core.agent.fee_rule_service import FeeRuleService
+from app.core.rules.fee_rule_service import FeeRuleService
 from app.core.agent.service import AgentService
-from app.core.agent.conversation_memory import ConversationMemory
+from app.core.memory.conversation_memory import ConversationMemory
 from app.models.conversation import Conversation
 from app.models.message import Message
 
@@ -108,6 +108,10 @@ async def test_agent_service_returns_deterministic_fee_rule_answer_for_supported
     assert "home-office-immigration-and-nationality-fees-8-april-2026" in response.citations[0].url
     assert response.agent_state.selected_tool == "fee_rule"
     assert response.agent_state.matched_rule_id == "family_partner_parent_child_outside_uk"
+    assert response.agent_state.reflection_verdict == "approve"
+    assert response.agent_state.reflection_checks["rule_exact"] is True
+    assert response.agent_state.evidence_sufficiency == "sufficient"
+    assert response.agent_state.next_action == "return"
     assert response.agent_state.extracted_facts == {
         "application_location": "outside_uk",
         "relationship": "spouse",
@@ -127,6 +131,7 @@ async def test_agent_service_returns_deterministic_fee_rule_answer_for_visitor_f
     assert response.agent_state.selected_tool == "fee_rule"
     assert response.agent_state.matched_rule_id == "standard_visitor_6_month_fee"
     assert response.agent_state.verification_status == "approved"
+    assert response.agent_state.reflection_verdict == "approve"
     assert "GBP 135" in response.answer
 
 

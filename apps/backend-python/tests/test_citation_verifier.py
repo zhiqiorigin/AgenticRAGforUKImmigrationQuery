@@ -1,4 +1,10 @@
-from app.core.agent.citation_verifier import APPROVED, NEEDS_CITATION, NOT_APPLICABLE, UNSUPPORTED, CitationVerifier
+from app.core.verification.citation_verifier import (
+    APPROVED,
+    NEEDS_CITATION,
+    NOT_APPLICABLE,
+    UNSUPPORTED,
+    CitationVerifier,
+)
 from app.schemas.citation import Citation
 
 

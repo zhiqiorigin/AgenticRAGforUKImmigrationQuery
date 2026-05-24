@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import chat as chat_api
-from app.core.agent.conversation_memory import ConversationNotFoundError, InvalidConversationIdError
+from app.core.memory.conversation_memory import ConversationNotFoundError, InvalidConversationIdError
 from app.database import get_db
 from app.main import app
 from app.schemas.chat import AgentState, RAGQueryResponse

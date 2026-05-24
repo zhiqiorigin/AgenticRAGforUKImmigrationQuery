@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.agent.conversation_memory import InvalidConversationIdError, ConversationNotFoundError
+from app.core.memory.conversation_memory import InvalidConversationIdError, ConversationNotFoundError
 from app.core.agent.service import get_agent_service
 from app.core.llm.service import get_llm_service
 from app.core.rag.service import get_rag_service

@@ -5,6 +5,7 @@ from app.config import settings
 from app.core.llm.service import get_llm_service
 from app.core.rag.citation_builder import CitationBuilder
 from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
+from app.core.retrieval.grounding import RetrievalGroundingAdvisor
 from app.core.retrieval.service import RetrievalService
 from app.schemas.chat import AgentState, RAGQueryResponse
 
@@ -14,6 +15,7 @@ class RAGService:
         self.retrieval_service = RetrievalService()
         self.llm_service = get_llm_service()
         self.citation_builder = CitationBuilder()
+        self.grounding_advisor = RetrievalGroundingAdvisor()
 
     async def query(
         self,
@@ -51,7 +53,7 @@ class RAGService:
             f"URL: {result.url}\n{result.content}"
             for idx, result in enumerate(results, start=1)
         )
-        grounding_hint = self._build_grounding_hint(question=question, context=context)
+        grounding_hint = self.grounding_advisor.build_hint(question=question, results=results)
         if grounding_hint:
             context = f"{grounding_hint}\n\n{context}"
         prompt = build_rag_prompt(question=question, context=context)
@@ -72,26 +74,6 @@ class RAGService:
                 selected_namespace=namespace,
             ),
         )
-
-    def _build_grounding_hint(self, question: str, context: str) -> str:
-        normalized_question = question.lower()
-        normalized_context = context.lower()
-
-        is_family_partner_fee = (
-            "family visa" in normalized_question
-            and any(term in normalized_question for term in ["spouse", "partner"])
-            and any(term in normalized_question for term in ["outside the uk", "outside uk", "from outside"])
-            and "cost if joining your partner, parent or child" in normalized_context
-        )
-        if is_family_partner_fee:
-            return (
-                "Grounding hint: The user is asking about joining a spouse/partner from outside the UK. "
-                "Use the fee row 'Cost if joining your partner, parent or child' and the 'Apply outside the UK' "
-                "column. Do not use the adult-dependent-relative fee row."
-            )
-
-        return ""
-
 
 @lru_cache()
 def get_rag_service() -> RAGService:

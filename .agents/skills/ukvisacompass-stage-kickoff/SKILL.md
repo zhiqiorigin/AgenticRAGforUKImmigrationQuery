@@ -46,15 +46,16 @@ current-state analysis, plan, task checklist, and verification gates.
      than completed.
 
 5. Write or update kickoff docs.
-   - For non-trivial work, create or update:
+   - Always create or update:
      - `docs/tasks/README.md`
      - `docs/tasks/stage-XX-short-slug/README.md`
-     - `docs/tasks/stage-XX-short-slug/requirements.md`
-     - `docs/tasks/stage-XX-short-slug/analysis.md`
-     - `docs/tasks/stage-XX-short-slug/plan.md`
      - `docs/tasks/stage-XX-short-slug/tasks.md`
-     - `docs/tasks/stage-XX-short-slug/upload-notes.md` when branch/PR planning
-       is useful.
+   - Add optional docs only when they are useful:
+     - `requirements.md` for complex or changing requirements;
+     - `analysis.md` when current-state findings need to be preserved;
+     - `plan.md` when there are multiple workstreams or implementation choices;
+     - `review.md` when closing or reviewing a stage;
+     - `upload-notes.md` when branch/commit/PR planning is needed.
    - Use `references/kickoff-doc-template.md` for structure.
    - Keep the docs operational: what exists, what is missing, what to change,
      how to verify, and what is intentionally out of scope.
@@ -82,9 +83,10 @@ current-state analysis, plan, task checklist, and verification gates.
 - `tasks.md` is the active checklist.
 - `upload-notes.md` prepares branch/commit/PR text when useful.
 
-Small obvious fixes may skip the full doc set, but still state scope, affected
-files, and verification in the response. If verification is not run during
-kickoff, record it as a future gate rather than implying the stage is validated.
+Default to the minimum useful set. For small or narrow stages, `README.md` and
+`tasks.md` are enough. Add more files only when the complexity, risk, or upload
+workflow justifies them. If verification is not run during kickoff, record it as
+a future gate rather than implying the stage is validated.
 
 ## Output To User
 
