@@ -6,40 +6,52 @@
 
 ## Recommended Commit Message
 
-`docs(stage): plan backend-python stage 02`
+`docs(stage): checkpoint backend-python stage 02`
 
 ## Suggested PR Title
 
-`Stage 02: Backend Python planning checkpoint`
+`Stage 02: Backend Python architecture checkpoint`
 
 ## Suggested PR Summary
 
-- Add Stage 02 backend-python planning documents.
-- Define kickoff and checkpoint workflow skills.
-- Reframe execution skills as frontend, BFF, backend-python RAG, and
-  verification experts.
-- Record later-stage direction for BFF/frontend integration, user workspace,
-  and production hardening.
+- Record the Stage 02 Agentic RAG architecture checkpoint.
+- Summarize the implemented Policy Evidence Agent and bounded Reflection Agent
+  flow.
+- Document the Python API contract, persistence decision, retrieval coverage,
+  residual risks, and latest backend verification result.
+- Keep remaining Stage 02 scope focused on evaluation hardening and imported
+  data validation before Stage 03 Python-BFF integration.
 
 ## Verification
 
-Minimum:
-
-```powershell
-python C:\Users\Ziky\.codex\skills\.system\skill-creator\scripts\quick_validate.py .agents\skills\ukvisacompass-stage-kickoff
-python C:\Users\Ziky\.codex\skills\.system\skill-creator\scripts\quick_validate.py .agents\skills\ukvisacompass-stage-checkpoint
-```
-
-Baseline already recorded for backend-python planning:
+Latest recorded backend verification:
 
 ```powershell
 cd apps/backend-python
 python -m pytest
 ```
 
+Result: `54 passed`, `17 warnings`.
+
+Agentic RAG smoke evaluation was attempted but blocked by local PostgreSQL:
+
+```powershell
+cd apps/backend-python
+python -m app.evaluation.run_agent_system_eval
+```
+
+Result: PostgreSQL connection refused on `localhost:5432`; recorded as an
+environment blocker rather than a policy-behavior failure.
+
 ## Known Follow-Up
 
-- Stage 03 should connect frontend and BFF to the stable backend contract.
+- Fix or replace mojibake evaluation documentation and generated-output text.
+- Add reflection-specific metrics and complete the smoke/dev/final evaluation
+  case split.
+- Validate imported `document_chunks.category` values against router
+  namespaces.
+- Stage 03 should build the NestJS BFF interface to the stable Python backend.
+- Stage 04 should connect frontend workflows to the BFF interface.
 - Streaming can move to Stage 03 if Stage 02 only locks the non-streaming
   contract.
 - Browser QA should wait until real backend responses are wired through the UI.
