@@ -23,11 +23,15 @@ class ReflectionAgent:
         citation_supported = bool(candidate.citations)
         rule_exact = self._rule_exact(candidate)
         evidence_sufficient = self._evidence_sufficient(candidate)
+        answer_admits_insufficient_evidence = self._answer_admits_insufficient_evidence(candidate.answer)
+        if answer_admits_insufficient_evidence:
+            evidence_sufficient = False
         unsupported_claims = self._unsupported_claims(
             candidate=candidate,
             citation_supported=citation_supported,
             rule_exact=rule_exact,
             evidence_sufficient=evidence_sufficient,
+            answer_admits_insufficient_evidence=answer_admits_insufficient_evidence,
         )
         checks = {
             "citation_supported": citation_supported,
@@ -71,8 +75,11 @@ class ReflectionAgent:
         citation_supported: bool,
         rule_exact: bool,
         evidence_sufficient: bool,
+        answer_admits_insufficient_evidence: bool,
     ) -> list[str]:
         claims: list[str] = []
+        if answer_admits_insufficient_evidence:
+            claims.append("answer admits available GOV.UK evidence is insufficient")
         if not evidence_sufficient:
             claims.append("answer has no sufficient GOV.UK evidence")
         if not citation_supported:
@@ -80,6 +87,21 @@ class ReflectionAgent:
         if candidate.selected_tool == "fee_rule" and not rule_exact:
             claims.append("fee answer is not backed by the matched rule citation")
         return claims
+
+    def _answer_admits_insufficient_evidence(self, answer: str) -> bool:
+        normalized = answer.lower()
+        return any(
+            phrase in normalized
+            for phrase in [
+                "could not find enough relevant gov.uk evidence",
+                "available gov.uk evidence is not enough",
+                "not enough relevant gov.uk evidence",
+                "not enough to answer reliably",
+                "no gov.uk context or evidence",
+                "available gov.uk evidence does not cover",
+                "no information on uk visas",
+            ]
+        )
 
 
 def _first_missing_evidence(candidate: CandidateAnswer) -> str | None:

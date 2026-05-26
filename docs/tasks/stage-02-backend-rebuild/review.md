@@ -497,3 +497,220 @@ already recorded in this review:
   evaluation follow-up work instead of the original planning PR.
 
 No code behavior changed in this documentation cleanup.
+
+## Checkpoint 2026-05-24: Evaluation Pipeline Hardening
+
+Upgraded the Stage 02 evaluation pipeline so it can support thesis-stage
+Agentic RAG comparison and Reflection Agent diagnostics.
+
+Completed:
+
+- rewrote evaluation docs to remove mojibake and document the three-step
+  `step1_generate_system_outputs` -> `step2_score_outputs` ->
+  `step3_judge_outputs` workflow;
+- split cases into `agentic_rag_smoke.jsonl`, `agentic_rag_dev.jsonl`, and
+  `agentic_rag_final.jsonl`;
+- added case labels for `gold_answer_points`, `gold_sources`, `expected_tool`,
+  `expected_reflection_verdict`, `expected_next_action`, and multi-turn
+  `expected_carried_facts`;
+- made Agentic RAG evaluation execute `turns` sequentially with
+  `conversation_id` reuse;
+- kept RAG baseline single-turn and gave LLM baseline a user-turn transcript
+  for multi-turn cases;
+- added export sanitization for common fee and apostrophe mojibake such as
+  `拢`, `Â£`, `鈥檙`, and `â€™`;
+- added Reflection Agent automatic metrics for decision accuracy, next-action
+  accuracy, revise success, false approve, false refusal, no-evidence fallback,
+  and carried-fact recall;
+- updated chart generation to avoid mojibake and include reflection diagnostics.
+
+Verification:
+
+```powershell
+cd apps/backend-python
+python -m py_compile app/evaluation/pipelines/system_outputs.py app/evaluation/pipelines/score_outputs.py
+python -m pytest tests/test_research_evaluation.py
+python -m app.evaluation.step2_score_outputs --input-dir app/evaluation/results/system_outputs/current --output-dir app/evaluation/results/_tmp_score_check
+```
+
+Results:
+
+- `py_compile` passed;
+- `7 passed`, `1 warning` for `tests/test_research_evaluation.py`;
+- scoring existing outputs completed successfully and generated a temporary
+  scored-output directory, which was removed after verification.
+
+Remaining:
+
+- run fresh `step1_generate_system_outputs` on the new smoke/dev/final sets
+  when local PostgreSQL/pgvector, embeddings, and LLM configuration are
+  available;
+- use `step3_judge_outputs` after Step 2 has produced scored outputs.
+
+## Checkpoint 2026-05-24: Judge Pipeline And Package Layout
+
+Added a separate Judge / Evaluation Agent stage without changing the production
+answer path or the three evaluated systems.
+
+Package layout now keeps top-level `app/evaluation/` focused on CLI entry
+points, docs, cases, and results:
+
+```text
+app/evaluation/
+  step1_generate_system_outputs.py
+  step2_score_outputs.py
+  step3_judge_outputs.py
+
+  cases/
+  results/
+  pipelines/
+```
+
+Implementation modules now live under `app/evaluation/pipelines/`:
+
+```text
+system_outputs.py
+score_outputs.py
+judge_outputs.py
+```
+
+Judge stage behavior:
+
+- reads a `scored_outputs/<run_id>` directory;
+- builds blind payloads without exposing system names to the judge prompt;
+- calls the configured `LLMService` only during judge scoring;
+- supports `--dry-run` to inspect blind payloads without model calls;
+- writes `judge_scores.json`, `judge_scores.jsonl`, `judge_summary.json`,
+  `judge_review.csv`, `judge_blind_payloads.json`,
+  `judge_blind_payloads.jsonl`, `judge_blind_key.json`, `judge_prompt.md`,
+  `config.json`, and `summary.md`.
+
+Verification:
+
+```powershell
+cd apps/backend-python
+python -m py_compile app/evaluation/step1_generate_system_outputs.py app/evaluation/step2_score_outputs.py app/evaluation/step3_judge_outputs.py app/evaluation/pipelines/system_outputs.py app/evaluation/pipelines/score_outputs.py app/evaluation/pipelines/judge_outputs.py
+python -m pytest tests/test_research_evaluation.py tests/test_judge_outputs.py
+python -m app.evaluation.step3_judge_outputs --input-dir app/evaluation/results/scored_outputs/20260523_164655 --output-dir app/evaluation/results/_tmp_judge_check --dry-run --limit 2
+```
+
+Results:
+
+- `py_compile` passed;
+- `12 passed`, `1 warning`;
+- judge dry-run wrote the expected temporary output and it was removed after
+  verification.
+
+## Checkpoint 2026-05-25: Dev Evaluation Improvement Schedule
+
+Reviewed the latest 17-case development evaluation run generated from
+`app/evaluation/cases/agentic_rag_dev.jsonl`.
+
+Recorded follow-up work in:
+
+```text
+docs/tasks/stage-02-backend-rebuild/evaluation-improvement-schedule-2026-05-25.md
+```
+
+Key findings:
+
+- Agentic RAG is directionally stronger than the baselines on clarification,
+  citation precision/recall, high-risk proxy rate, tool selection, and
+  reflection diagnostics.
+- Judge scores still show only a modest correctness margin over Standard RAG,
+  so answer-quality work remains important.
+- The highest-priority failure is the no-evidence case
+  `insufficient_evidence_wrong_route`, where Agentic RAG approved a response
+  with irrelevant settlement citations instead of returning the expected
+  `refuse_no_evidence` path.
+- Clarification answers need to surface the specific missing facts already
+  present in `agent_state`.
+- `mean_missing_fact_recall` is likely undercounted because scoring compares
+  required fact keys against natural-language missing-fact text instead of
+  structured keys.
+- Vector-retrieval citations need deduplication and stronger intent-aware
+  filtering.
+- Multi-turn eligibility generation needs to stay focused on the original user
+  task while using carried facts.
+- Judge output validation needs hardening because two Agentic RAG records were
+  dropped from the judge summary due to invalid numeric fields.
+
+No code behavior changed in this documentation update.
+## Checkpoint 2026-05-25: Dev Evaluation Improvement Tasks Implemented
+
+Implemented the first-pass fixes from the Stage 02 evaluation improvement
+schedule.
+
+Changed behavior:
+
+- clarification responses now include the concrete next missing-fact question;
+- Agentic vector retrieval deduplicates citations and caps exposed citations to
+  the strongest distinct GOV.UK sources;
+- reflection treats answers that admit insufficient GOV.UK evidence as
+  `refuse_no_evidence` and clears irrelevant citations;
+- multi-turn Student and Skilled Worker eligibility follow-ups use focused
+  retrieval queries built from carried facts;
+- missing-fact recall scoring maps configured missing questions back to
+  structured fact keys before falling back to text matching;
+- judge score validation repairs numeric strings and decimal values when they
+  can be safely coerced into the expected integer range.
+
+Verification:
+
+```powershell
+cd apps/backend-python
+python -m pytest tests/test_agent_service_reflection_loop.py tests/test_research_evaluation.py tests/test_judge_outputs.py
+python -m app.evaluation.step1_generate_system_outputs --cases app/evaluation/cases/agentic_rag_dev.jsonl --top-k 5
+python -m app.evaluation.step2_score_outputs --input-dir app/evaluation/results/system_outputs/current
+python -m app.evaluation.step3_judge_outputs --input-dir app/evaluation/results/scored_outputs/current
+```
+
+Results:
+
+- targeted tests: `23 passed`, `1 warning`;
+- full 17-case dev run completed for `llm_baseline`, `rag_baseline`, and
+  `agentic_rag`;
+- Agentic RAG automatic high-risk proxy rate improved to `0.0`;
+- Agentic RAG no-evidence fallback accuracy improved to `1.0`;
+- Agentic RAG false approve rate improved to `0.0`;
+- Agentic RAG missing-fact recall improved to `1.0`;
+- Agentic RAG citation precision improved to `0.9167` with citation recall
+  remaining `1.0`;
+- judge scoring completed with `judged_count: 51` and `error_count: 0`.
+
+Residual risk:
+
+- LLM-as-judge still gives Standard RAG slightly higher mean correctness and
+  groundedness on this run, while Agentic RAG leads on completeness,
+  clarification quality, safety, and fee/rule exactness. The next work should
+  focus on answer wording and citation usefulness, not just automatic safety
+  controls.
+
+## Checkpoint 2026-05-25: Structure-Aware Chunking Idea Added
+
+Recorded a Stage 02 follow-up architecture idea for improving GOV.UK retrieval
+quality by using the original HTML hierarchy during chunking.
+
+Current issue:
+
+- crawler storage keeps GOV.UK page HTML, but the conversion step flattens
+  `.govuk-govspeak` / `main` into plain text;
+- vectorization then applies recursive character splitting to the cleaned text;
+- this can separate headings from list items, fee rows, document requirements,
+  exceptions, and eligibility conditions, which weakens retrieval and citation
+  usefulness.
+
+Proposed direction:
+
+- parse GOV.UK HTML into ordered structural nodes for headings, paragraphs,
+  lists, tables, and process blocks;
+- chunk by semantic section first, then only split oversized sections;
+- carry heading breadcrumbs and content type into both `DocumentChunk`
+  metadata and embedding text;
+- keep the current text chunker as a fallback for records without HTML
+  structure;
+- compare against the current pipeline using citation precision, citation
+  usefulness, groundedness, and difficult document/eligibility/no-evidence
+  cases.
+
+No code behavior changed in this documentation update.

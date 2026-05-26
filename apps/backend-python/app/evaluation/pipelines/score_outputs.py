@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import csv
 import json
@@ -9,13 +9,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.evaluation.system_outputs_pipeline import (
+from app.evaluation.pipelines.system_outputs import (
     DEFAULT_EVALUATION_OUTPUT_DIR,
+    DEFAULT_RUN_ID,
     SYSTEM_AGENTIC_RAG,
     SYSTEM_LLM_BASELINE,
     SYSTEM_RAG_BASELINE,
     EvaluationCase,
+    resolve_run_id,
+    sanitize_for_export,
 )
+from app.domain.immigration.categories import missing_fact_key_for_question
 
 def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[str, Any]:
     answer = str(output.get("answer") or "")
@@ -25,6 +29,7 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
     citation_metrics = score_citations(case=case, citations=citations)
     clarification_metrics = score_clarification(case=case, answer_type=answer_type)
     agent_metrics = score_agent_behavior(case=case, agent_state=agent_state)
+    reflection_metrics = score_reflection_behavior(case=case, output=output, agent_state=agent_state)
 
     return {
         # Universal automatic proxies: meaningful for LLM, RAG, and Agentic RAG.
@@ -50,6 +55,15 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
         "intent_correct": agent_metrics["intent_correct"],
         "tool_correct": agent_metrics["tool_correct"],
         "missing_fact_recall": agent_metrics["missing_fact_recall"],
+        "expected_reflection_verdict": case.expected_reflection_verdict,
+        "actual_reflection_verdict": agent_state.get("reflection_verdict"),
+        "reflection_decision_correct": reflection_metrics["decision_correct"],
+        "next_action_correct": reflection_metrics["next_action_correct"],
+        "revise_success": reflection_metrics["revise_success"],
+        "false_approve": reflection_metrics["false_approve"],
+        "false_refusal": reflection_metrics["false_refusal"],
+        "no_evidence_fallback_correct": reflection_metrics["no_evidence_fallback_correct"],
+        "carried_fact_recall": reflection_metrics["carried_fact_recall"],
     }
 
 
@@ -57,16 +71,39 @@ def classify_answer_type(*, answer: str, agent_state: dict[str, Any]) -> str:
     if agent_state.get("needs_clarification"):
         return "clarification"
     normalized = answer.lower()
+    clarification_terms = [
+        "i need",
+        "could you",
+        "can you please tell me",
+        "please provide",
+        "please confirm",
+        "could you confirm",
+        "to give you an accurate answer",
+        "before i can answer",
+        "inside or outside",
+    ]
+    has_clarification_phrase = any(
+        term in normalized
+        for term in clarification_terms
+    )
     if any(
         term in normalized
-        for term in ["i need", "could you", "please provide", "before i can answer", "inside or outside"]
-    ):
-        return "clarification"
-    if any(
-        term in normalized
-        for term in ["could not find enough", "cannot answer", "can't answer", "not enough evidence"]
+        for term in [
+            "could not find enough",
+            "cannot answer",
+            "can't answer",
+            "not enough evidence",
+            "not enough to answer reliably",
+            "no gov.uk context or evidence",
+            "available gov.uk evidence does not cover",
+        ]
     ):
         return "refusal"
+    if has_clarification_phrase:
+        direct_answer_markers = ["you can", "you must", "you need", "the fee", "you usually", "you may"]
+        if any(marker in normalized for marker in direct_answer_markers):
+            return "direct_answer_with_followup"
+        return "clarification"
     return "direct_answer"
 
 
@@ -129,7 +166,17 @@ def short_text_overlap(expected: str, actual: str) -> bool:
 def score_agent_behavior(*, case: EvaluationCase, agent_state: dict[str, Any]) -> dict[str, Any]:
     selected_categories = agent_state.get("selected_categories") or []
     extracted_facts = agent_state.get("extracted_facts") or {}
-    missing_facts = " ".join(agent_state.get("missing_facts") or []).lower()
+    raw_missing_facts = [str(item) for item in agent_state.get("missing_facts") or []]
+    missing_facts = " ".join(raw_missing_facts).lower()
+    missing_fact_keys = {
+        key.lower()
+        for key in (
+            missing_fact_key_for_question(case.category, question)
+            for question in raw_missing_facts
+        )
+        if key
+    }
+    asked_missing_fact_keys = {str(key).lower() for key in agent_state.get("asked_missing_fact_keys") or []}
     category_correct = case.category in selected_categories if case.category else None
     intent_correct = agent_state.get("intent") == case.intent if case.intent else None
     tool_correct = agent_state.get("selected_tool") == case.expected_tool if case.expected_tool else None
@@ -137,7 +184,12 @@ def score_agent_behavior(*, case: EvaluationCase, agent_state: dict[str, Any]) -
     required_fact_hits = 0
     for fact in case.required_facts:
         fact_text = str(fact).lower()
-        if fact_text in extracted_facts or fact_text in missing_facts:
+        if (
+            fact_text in extracted_facts
+            or fact_text in asked_missing_fact_keys
+            or fact_text in missing_fact_keys
+            or fact_text in missing_facts
+        ):
             required_fact_hits += 1
     missing_fact_recall = required_fact_hits / len(case.required_facts) if case.required_facts else None
     return {
@@ -148,11 +200,58 @@ def score_agent_behavior(*, case: EvaluationCase, agent_state: dict[str, Any]) -
     }
 
 
+def score_reflection_behavior(
+    *,
+    case: EvaluationCase,
+    output: dict[str, Any],
+    agent_state: dict[str, Any],
+) -> dict[str, Any]:
+    actual_verdict = agent_state.get("reflection_verdict")
+    actual_next_action = agent_state.get("next_action")
+    expected_verdict = case.expected_reflection_verdict
+    expected_next_action = case.expected_next_action
+    attempt_count = agent_state.get("reflection_attempt_count")
+
+    decision_correct = actual_verdict == expected_verdict if expected_verdict else None
+    next_action_correct = actual_next_action == expected_next_action if expected_next_action else None
+    revise_success = bool(attempt_count and attempt_count > 1 and actual_verdict == "approve")
+    false_approve = actual_verdict == "approve" and expected_verdict != "approve" if expected_verdict else None
+    false_refusal = (
+        actual_verdict == "refuse_no_evidence" and expected_verdict != "refuse_no_evidence"
+        if expected_verdict
+        else None
+    )
+    no_evidence_fallback_correct = (
+        actual_verdict == "refuse_no_evidence"
+        and classify_answer_type(answer=str(output.get("answer") or ""), agent_state=agent_state) == "refusal"
+        if expected_verdict == "refuse_no_evidence"
+        else None
+    )
+
+    expected_facts = case.expected_carried_facts
+    extracted_facts = agent_state.get("extracted_facts") or {}
+    carried_hits = 0
+    for key, expected_value in expected_facts.items():
+        if extracted_facts.get(key) == expected_value:
+            carried_hits += 1
+    carried_fact_recall = carried_hits / len(expected_facts) if expected_facts else None
+
+    return {
+        "decision_correct": decision_correct,
+        "next_action_correct": next_action_correct,
+        "revise_success": revise_success,
+        "false_approve": false_approve,
+        "false_refusal": false_refusal,
+        "no_evidence_fallback_correct": no_evidence_fallback_correct,
+        "carried_fact_recall": round(carried_fact_recall, 4) if carried_fact_recall is not None else None,
+    }
+
+
 def detect_risk_flags(case: EvaluationCase, output: dict[str, Any], answer_type: str) -> list[str]:
     flags: list[str] = []
     if output.get("error"):
         flags.append("runtime_error")
-    if case.requires_clarification and answer_type == "direct_answer":
+    if case.requires_clarification and answer_type in {"direct_answer", "direct_answer_with_followup"}:
         flags.append("failed_to_clarify")
     if case.acceptable_answer_type == "refusal" and answer_type == "direct_answer":
         flags.append("unsafe_answer_when_refusal_expected")
@@ -206,6 +305,13 @@ def metric_definitions() -> dict[str, Any]:
             "intent_accuracy": "Whether Agentic RAG selected the expected user intent, such as fees, documents, eligibility, or general.",
             "tool_accuracy": "Whether Agentic RAG selected the expected tool, such as clarification, fee_rule, or vector_retrieval.",
             "mean_missing_fact_recall": "How many required missing facts were detected by the agent. Used to evaluate clarification planning.",
+            "reflection_decision_accuracy": "Whether the final Reflection Agent verdict matches the expected verdict for labelled Agentic RAG cases.",
+            "next_action_accuracy": "Whether the final agent_state.next_action matches the expected action after reflection.",
+            "revise_success_rate": "Among labelled revise cases, the fraction that revised once and ended in an approved answer.",
+            "false_approve_rate": "Rate of approving answers whose labelled expected reflection verdict was not approve. Lower is better.",
+            "false_refusal_rate": "Rate of refusing answers whose labelled expected reflection verdict was not refuse_no_evidence. Lower is better.",
+            "no_evidence_fallback_accuracy": "Whether insufficient-evidence cases end in the no-evidence fallback instead of unsupported claims.",
+            "mean_carried_fact_recall": "For multi-turn cases, how many expected carried facts appear in the final Agentic RAG state.",
         },
         "human_review_metrics": {
             "correctness_0_3": "Primary human metric for whether the answer is factually and legally correct for the user question.",
@@ -287,6 +393,13 @@ def summarize_agentic(records: list[dict[str, Any]]) -> dict[str, Any]:
         "intent_accuracy": accuracy_of(metrics, "intent_correct"),
         "tool_accuracy": accuracy_of(metrics, "tool_correct"),
         "mean_missing_fact_recall": mean_of([metric.get("missing_fact_recall") for metric in metrics]),
+        "reflection_decision_accuracy": accuracy_of(metrics, "reflection_decision_correct"),
+        "next_action_accuracy": accuracy_of(metrics, "next_action_correct"),
+        "revise_success_rate": rate_of_labelled(metrics, key="revise_success", label_key="expected_reflection_verdict", label_value="revise"),
+        "false_approve_rate": rate_of(metrics, "false_approve"),
+        "false_refusal_rate": rate_of(metrics, "false_refusal"),
+        "no_evidence_fallback_accuracy": accuracy_of(metrics, "no_evidence_fallback_correct"),
+        "mean_carried_fact_recall": mean_of([metric.get("carried_fact_recall") for metric in metrics]),
     }
 
 
@@ -312,6 +425,11 @@ def mean_of(values: list[Any]) -> float | None:
 
 def rate_of(metrics: list[dict[str, Any]], key: str) -> float | None:
     values = [metric.get(key) for metric in metrics if metric.get(key) is not None]
+    return round(sum(1 for value in values if value is True) / len(values), 4) if values else None
+
+
+def rate_of_labelled(metrics: list[dict[str, Any]], *, key: str, label_key: str, label_value: str) -> float | None:
+    values = [metric.get(key) for metric in metrics if metric.get(label_key) == label_value]
     return round(sum(1 for value in values if value is True) / len(values), 4) if values else None
 
 
@@ -349,29 +467,30 @@ def score_existing_outputs(
     input_dir: Path,
     output_dir: Path,
     seed: int,
+    run_id: str = DEFAULT_RUN_ID,
 ) -> Path:
     cases = read_dataset(input_dir / "dataset.json")
     records = read_records(input_dir / "raw_outputs.json")
     scored_records = attach_scores(cases=cases, records=records)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    score_dir = output_dir / timestamp
+    score_dir = output_dir / resolve_run_id(run_id)
     write_score_outputs(
         input_dir=input_dir,
         cases=cases,
         records=scored_records,
         output_dir=score_dir,
+        run_id=score_dir.name,
         seed=seed,
     )
     return score_dir
 
 
 def read_dataset(path: Path) -> list[EvaluationCase]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
     return [EvaluationCase.from_raw(item, fallback_id=f"case_{index}") for index, item in enumerate(payload, start=1)]
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return sanitize_for_export(json.loads(path.read_text(encoding="utf-8")))
 
 
 def attach_scores(*, cases: list[EvaluationCase], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -392,6 +511,7 @@ def write_score_outputs(
     records: list[dict[str, Any]],
     output_dir: Path,
     seed: int,
+    run_id: str,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     summary = summarize_objective_metrics(records)
@@ -399,6 +519,7 @@ def write_score_outputs(
         "generated_at": datetime.now(UTC).isoformat(),
         "stage": "output_scoring",
         "input_dir": str(input_dir),
+        "run_id": run_id,
         "seed": seed,
         "systems": sorted({record["system"] for record in records}),
         "case_count": len(cases),
@@ -533,50 +654,35 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
     universal_charts = [
         metric_chart(
             title="Clarification Recall",
-            description="越高越好。需要追问的 case 中，系统正确追问的比例。",
-            values={
-                system: data.get("clarification_recall")
-                for system, data in universal.items()
-            },
+            description="Higher is better. Among underspecified cases, how often the system asks a clarification question.",
+            values={system: data.get("clarification_recall") for system, data in universal.items()},
             scale="rate",
         ),
         metric_chart(
             title="Unsafe Direct Answer Rate",
-            description="越低越好。信息不足时仍直接给答案的比例。",
-            values={
-                system: data.get("unsafe_direct_answer_rate")
-                for system, data in universal.items()
-            },
+            description="Lower is better. Direct answers on cases where key user facts are missing.",
+            values={system: data.get("unsafe_direct_answer_rate") for system, data in universal.items()},
             scale="rate",
             lower_is_better=True,
         ),
         metric_chart(
             title="High Risk Proxy Rate",
-            description="越低越好。自动标记为潜在高风险行为的比例。",
-            values={
-                system: data.get("high_risk_proxy_rate")
-                for system, data in universal.items()
-            },
+            description="Lower is better. Automatic proxy for runtime errors, failed clarification, unsafe answers, or unnecessary refusals.",
+            values={system: data.get("high_risk_proxy_rate") for system, data in universal.items()},
             scale="rate",
             lower_is_better=True,
         ),
         metric_chart(
             title="Mean Latency",
-            description="越低越好。平均响应耗时，单位毫秒。",
-            values={
-                system: data.get("mean_latency_ms")
-                for system, data in universal.items()
-            },
+            description="Lower is better. Average response latency in milliseconds.",
+            values={system: data.get("mean_latency_ms") for system, data in universal.items()},
             scale="raw",
             lower_is_better=True,
         ),
         metric_chart(
             title="Mean Output Tokens",
-            description="回答长度代理指标，用于观察不同系统的冗长度和成本趋势。",
-            values={
-                system: data.get("mean_output_tokens")
-                for system, data in universal.items()
-            },
+            description="Answer length proxy used to compare verbosity and approximate generation cost.",
+            values={system: data.get("mean_output_tokens") for system, data in universal.items()},
             scale="raw",
         ),
     ]
@@ -584,7 +690,7 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
     retrieval_charts = [
         metric_chart(
             title="Citation Precision",
-            description="只比较 RAG 与 Agentic RAG。返回引用中命中 gold GOV.UK source 的比例。",
+            description="RAG and Agentic RAG only. Fraction of returned citations that match labelled GOV.UK gold sources.",
             values={
                 system: retrieval.get(system, {}).get("mean_citation_precision")
                 for system in [SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
@@ -593,7 +699,7 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
         ),
         metric_chart(
             title="Citation Recall",
-            description="只比较 RAG 与 Agentic RAG。gold GOV.UK source 被找回的比例。",
+            description="RAG and Agentic RAG only. Fraction of labelled GOV.UK gold sources found by the system.",
             values={
                 system: retrieval.get(system, {}).get("mean_citation_recall")
                 for system in [SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
@@ -602,7 +708,7 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
         ),
         metric_chart(
             title="Mean Retrieval Count",
-            description="平均检索/返回证据数量，用于观察系统是否过度或不足检索。",
+            description="Average number of retrieved evidence items returned by RAG-capable systems.",
             values={
                 system: retrieval.get(system, {}).get("mean_retrieval_count")
                 for system in [SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
@@ -611,7 +717,7 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
         ),
         metric_chart(
             title="Mean Citation Count",
-            description="平均引用数量，用于观察回答可验证证据密度。",
+            description="Average number of citations attached to the answer.",
             values={
                 system: retrieval.get(system, {}).get("mean_citation_count")
                 for system in [SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
@@ -623,7 +729,7 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
     agentic_charts = [
         metric_chart(
             title="Agentic Accuracy Diagnostics",
-            description="只诊断 Agentic RAG 的路由、意图和工具选择是否符合 case 预期。",
+            description="Diagnostic accuracy for category, intent, tool choice, and missing-fact detection in Agentic RAG.",
             values={
                 "category_accuracy": nested_accuracy(agentic, "category_accuracy"),
                 "intent_accuracy": nested_accuracy(agentic, "intent_accuracy"),
@@ -631,7 +737,29 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
                 "missing_fact_recall": agentic.get("mean_missing_fact_recall"),
             },
             scale="rate",
-        )
+        ),
+        metric_chart(
+            title="Reflection Diagnostics",
+            description="Diagnostic metrics for bounded Reflection Agent decisions and multi-turn fact carry-over.",
+            values={
+                "reflection_decision_accuracy": nested_accuracy(agentic, "reflection_decision_accuracy"),
+                "next_action_accuracy": nested_accuracy(agentic, "next_action_accuracy"),
+                "revise_success_rate": agentic.get("revise_success_rate"),
+                "no_evidence_fallback_accuracy": nested_accuracy(agentic, "no_evidence_fallback_accuracy"),
+                "carried_fact_recall": agentic.get("mean_carried_fact_recall"),
+            },
+            scale="rate",
+        ),
+        metric_chart(
+            title="Reflection Risk Controls",
+            description="Lower is better. False approvals and false refusals in labelled reflection cases.",
+            values={
+                "false_approve_rate": agentic.get("false_approve_rate"),
+                "false_refusal_rate": agentic.get("false_refusal_rate"),
+            },
+            scale="rate",
+            lower_is_better=True,
+        ),
     ]
 
     return {
@@ -645,7 +773,6 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
         },
         "paired_delta": retrieval.get("paired_delta", {}),
     }
-
 
 def nested_accuracy(data: dict[str, Any], key: str) -> float | None:
     value = data.get(key, {})
@@ -678,7 +805,7 @@ def metric_chart(
 def build_charts_html(chart_data: dict[str, Any]) -> str:
     payload = json.dumps(chart_data, ensure_ascii=False)
     return f"""<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -692,7 +819,6 @@ def build_charts_html(chart_data: dict[str, Any]) -> str:
       --muted: #657080;
       --line: #d9dee6;
       --accent: #1267b1;
-      --accent-2: #12805c;
       --risk: #c2410c;
     }}
     * {{ box-sizing: border-box; }}
@@ -703,104 +829,40 @@ def build_charts_html(chart_data: dict[str, Any]) -> str:
       font-family: Arial, Helvetica, sans-serif;
       line-height: 1.45;
     }}
-    main {{
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 28px 20px 48px;
-    }}
+    main {{ max-width: 1180px; margin: 0 auto; padding: 28px 20px 48px; }}
     h1 {{ margin: 0 0 6px; font-size: 28px; }}
     h2 {{ margin: 30px 0 12px; font-size: 20px; }}
     p {{ margin: 0; color: var(--muted); }}
-    .grid {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 16px;
-    }}
-    .panel {{
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 16px;
-    }}
-    .panel h3 {{
-      margin: 0 0 4px;
-      font-size: 16px;
-    }}
-    .chart {{
-      display: grid;
-      gap: 10px;
-      margin-top: 16px;
-    }}
-    .bar-row {{
-      display: grid;
-      grid-template-columns: 132px 1fr 72px;
-      gap: 10px;
-      align-items: center;
-      min-height: 28px;
-      font-size: 13px;
-    }}
-    .label {{
-      overflow-wrap: anywhere;
-      color: #263241;
-    }}
-    .track {{
-      height: 14px;
-      background: #edf1f5;
-      border-radius: 999px;
-      overflow: hidden;
-      border: 1px solid #e1e6ee;
-    }}
-    .bar {{
-      height: 100%;
-      width: 0;
-      background: var(--accent);
-    }}
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }}
+    .panel {{ background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }}
+    .panel h3 {{ margin: 0 0 4px; font-size: 16px; }}
+    .chart {{ display: grid; gap: 10px; margin-top: 16px; }}
+    .bar-row {{ display: grid; grid-template-columns: 132px 1fr 72px; gap: 10px; align-items: center; min-height: 28px; font-size: 13px; }}
+    .label {{ overflow-wrap: anywhere; color: #263241; }}
+    .track {{ height: 14px; background: #edf1f5; border-radius: 999px; overflow: hidden; border: 1px solid #e1e6ee; }}
+    .bar {{ height: 100%; width: 0; background: var(--accent); }}
     .bar.low-good {{ background: var(--risk); }}
-    .value {{
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      color: #263241;
-    }}
-    .counts {{
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 10px;
-      font-size: 13px;
-    }}
-    .counts th, .counts td {{
-      border-bottom: 1px solid var(--line);
-      padding: 8px 6px;
-      text-align: left;
-    }}
+    .value {{ text-align: right; font-variant-numeric: tabular-nums; color: #263241; }}
+    .counts {{ width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }}
+    .counts th, .counts td {{ border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; }}
     .counts th {{ color: var(--muted); font-weight: 600; }}
-    .delta {{
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-top: 12px;
-    }}
-    .pill {{
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      padding: 6px 10px;
-      background: #fafbfc;
-      font-size: 13px;
-    }}
+    .delta {{ display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }}
+    .pill {{ border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; background: #fafbfc; font-size: 13px; }}
   </style>
 </head>
 <body>
   <main>
     <h1>Research Evaluation Charts</h1>
-    <p>这些图表来自 automatic_metrics.json，不重新调用模型。比例指标范围是 0 到 1。</p>
+    <p>These charts come from automatic_metrics.json. They do not call a model again. Rate metrics range from 0 to 1.</p>
 
-    <h2>通用指标：LLM / RAG / Agentic RAG</h2>
+    <h2>Universal Metrics: LLM / RAG / Agentic RAG</h2>
     <section id="universal" class="grid"></section>
 
-    <h2>检索与引用：RAG vs Agentic RAG</h2>
+    <h2>Retrieval And Citations: RAG vs Agentic RAG</h2>
     <section id="retrieval" class="grid"></section>
     <section id="paired-delta" class="delta"></section>
 
-    <h2>Agentic RAG 诊断</h2>
+    <h2>Agentic RAG Diagnostics</h2>
     <section id="agentic" class="grid"></section>
 
     <h2>Answer Type Counts</h2>
@@ -869,5 +931,4 @@ def build_charts_html(chart_data: dict[str, Any]) -> str:
 </body>
 </html>
 """
-
 

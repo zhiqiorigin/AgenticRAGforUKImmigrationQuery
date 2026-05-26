@@ -18,9 +18,12 @@ SYSTEM_AGENTIC_RAG = "agentic_rag"
 SYSTEMS = [SYSTEM_LLM_BASELINE, SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
 
 
-DEFAULT_CASES_PATH = Path(__file__).parent / "cases" / "agentic_rag_smoke.jsonl"
-DEFAULT_GENERATION_OUTPUT_DIR = Path(__file__).parent / "results" / "system_outputs"
-DEFAULT_EVALUATION_OUTPUT_DIR = Path(__file__).parent / "results" / "scored_outputs"
+EVALUATION_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_CASES_PATH = EVALUATION_DIR / "cases" / "agentic_rag_smoke.jsonl"
+DEFAULT_GENERATION_OUTPUT_DIR = EVALUATION_DIR / "results" / "system_outputs"
+DEFAULT_EVALUATION_OUTPUT_DIR = EVALUATION_DIR / "results" / "scored_outputs"
+DEFAULT_RUN_ID = "current"
+TIMESTAMP_RUN_ID = "timestamp"
 
 LLM_BASELINE_SYSTEM_PROMPT = """You answer UK immigration questions from general model knowledge only.
 You do not have access to GOV.UK retrieval, structured rules, citations, or agent tools.
@@ -44,6 +47,37 @@ class GoldSource:
 
 
 @dataclass(frozen=True)
+class EvaluationTurn:
+    question: str
+    expected_intent: str | None = None
+    expected_tool: str | None = None
+    expected_reflection_verdict: str | None = None
+    expected_next_action: str | None = None
+    expected_extracted_facts: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_raw(cls, raw: dict[str, Any]) -> "EvaluationTurn":
+        return cls(
+            question=str(raw["question"]),
+            expected_intent=raw.get("intent") or raw.get("expected_intent"),
+            expected_tool=raw.get("expected_tool") or raw.get("expected_selected_tool"),
+            expected_reflection_verdict=raw.get("expected_reflection_verdict"),
+            expected_next_action=raw.get("expected_next_action"),
+            expected_extracted_facts=dict(raw.get("expected_extracted_facts") or {}),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "question": self.question,
+            "expected_intent": self.expected_intent,
+            "expected_tool": self.expected_tool,
+            "expected_reflection_verdict": self.expected_reflection_verdict,
+            "expected_next_action": self.expected_next_action,
+            "expected_extracted_facts": self.expected_extracted_facts,
+        }
+
+
+@dataclass(frozen=True)
 class EvaluationCase:
     id: str
     question: str
@@ -57,6 +91,10 @@ class EvaluationCase:
     gold_sources: list[GoldSource] = field(default_factory=list)
     acceptable_answer_type: str = "direct_answer"
     expected_tool: str | None = None
+    expected_reflection_verdict: str | None = None
+    expected_next_action: str | None = None
+    expected_carried_facts: dict[str, Any] = field(default_factory=dict)
+    turns: list[EvaluationTurn] = field(default_factory=list)
     notes: str = ""
 
     @classmethod
@@ -67,11 +105,14 @@ class EvaluationCase:
         if not question:
             raise ValueError(f"Evaluation case {fallback_id} has no question")
 
+        turns = [EvaluationTurn.from_raw(item) for item in raw.get("turns", [])]
+        final_turn = raw["turns"][-1] if raw.get("turns") else {}
+
         return cls(
             id=str(raw.get("id") or fallback_id),
             question=str(question),
             category=raw.get("category") or raw.get("expected_category"),
-            intent=raw.get("intent") or raw.get("expected_intent"),
+            intent=raw.get("intent") or raw.get("expected_intent") or final_turn.get("expected_intent"),
             difficulty=raw.get("difficulty"),
             tags=list(raw.get("tags") or []),
             requires_clarification=bool(
@@ -81,7 +122,12 @@ class EvaluationCase:
             gold_answer_points=list(raw.get("gold_answer_points") or raw.get("expected_answer_contains") or []),
             gold_sources=[GoldSource.from_raw(item) for item in raw.get("gold_sources", [])],
             acceptable_answer_type=str(raw.get("acceptable_answer_type") or "direct_answer"),
-            expected_tool=raw.get("expected_tool") or raw.get("expected_selected_tool"),
+            expected_tool=raw.get("expected_tool") or raw.get("expected_selected_tool") or final_turn.get("expected_selected_tool"),
+            expected_reflection_verdict=raw.get("expected_reflection_verdict")
+            or final_turn.get("expected_reflection_verdict"),
+            expected_next_action=raw.get("expected_next_action") or final_turn.get("expected_next_action"),
+            expected_carried_facts=dict(raw.get("expected_carried_facts") or {}),
+            turns=turns,
             notes=str(raw.get("notes") or ""),
         )
 
@@ -99,13 +145,17 @@ class EvaluationCase:
             "gold_sources": [source.__dict__ for source in self.gold_sources],
             "acceptable_answer_type": self.acceptable_answer_type,
             "expected_tool": self.expected_tool,
+            "expected_reflection_verdict": self.expected_reflection_verdict,
+            "expected_next_action": self.expected_next_action,
+            "expected_carried_facts": self.expected_carried_facts,
+            "turns": [turn.to_json() for turn in self.turns],
             "notes": self.notes,
         }
 
 
 def load_cases(path: Path, *, limit: int | None = None) -> list[EvaluationCase]:
     cases: list[EvaluationCase] = []
-    with path.open("r", encoding="utf-8") as file:
+    with path.open("r", encoding="utf-8-sig") as file:
         for line_number, line in enumerate(file, start=1):
             stripped = line.strip()
             if not stripped or stripped.startswith("#"):
@@ -174,10 +224,10 @@ async def generate_and_write_outputs(
     knowledge_base_id: str | None,
     limit: int | None,
     rag_category_mode: str,
+    run_id: str = DEFAULT_RUN_ID,
 ) -> Path:
     cases = load_cases(cases_path, limit=limit)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    run_dir = output_dir / timestamp
+    run_dir = output_dir / resolve_run_id(run_id)
     records = await generate_system_outputs(
         cases=cases,
         systems=systems,
@@ -195,9 +245,21 @@ async def generate_and_write_outputs(
             "knowledge_base_id": knowledge_base_id,
             "rag_category_mode": rag_category_mode,
             "systems": systems,
+            "run_id": run_dir.name,
         },
     )
     return run_dir
+
+
+def resolve_run_id(run_id: str) -> str:
+    normalized = run_id.strip()
+    if not normalized:
+        raise ValueError("run_id cannot be empty")
+    if normalized == TIMESTAMP_RUN_ID:
+        return datetime.now().strftime("%Y%m%d_%H%M%S")
+    if Path(normalized).name != normalized:
+        raise ValueError("run_id must be a single directory name")
+    return normalized
 
 
 async def run_llm_baseline(*, case: EvaluationCase, llm_service: Any) -> dict[str, Any]:
@@ -266,15 +328,38 @@ async def run_agentic_rag(
 ) -> dict[str, Any]:
     started = time.perf_counter()
     try:
-        response = await agent_service.query(
-            db=db,
-            question=case.question,
-            top_k=top_k,
-            knowledge_base_id=knowledge_base_id,
-            category=case.category,
-        )
+        conversation_id: str | None = None
+        turn_outputs: list[dict[str, Any]] = []
+        turns = case.turns or [EvaluationTurn(question=case.question)]
+        response = None
+        for turn_index, turn in enumerate(turns, start=1):
+            response = await agent_service.query(
+                db=db,
+                question=turn.question,
+                top_k=top_k,
+                knowledge_base_id=knowledge_base_id,
+                conversation_id=conversation_id,
+                category=case.category,
+            )
+            conversation_id = response.conversation_id
+            response_dict = response.model_dump(mode="json")
+            turn_outputs.append(
+                sanitize_for_export(
+                    {
+                        "turn_index": turn_index,
+                        "question": turn.question,
+                        "answer": response_dict["answer"],
+                        "citations": response_dict.get("citations", []),
+                        "retrieval_count": response_dict.get("retrieval_count", 0),
+                        "agent_state": response_dict.get("agent_state", {}),
+                        "conversation_id": response_dict.get("conversation_id"),
+                    }
+                )
+            )
+        if response is None:
+            raise ValueError(f"Evaluation case {case.id} has no runnable turns")
         response_dict = response.model_dump(mode="json")
-        return base_record(
+        record = base_record(
             case=case,
             system=SYSTEM_AGENTIC_RAG,
             answer=response_dict["answer"],
@@ -284,11 +369,22 @@ async def run_agentic_rag(
             agent_state=response_dict.get("agent_state", {}),
             error=None,
         )
+        record["turn_outputs"] = turn_outputs
+        record["turn_count"] = len(turn_outputs)
+        return record
     except Exception as exc:  # noqa: BLE001
         return error_record(case=case, system=SYSTEM_AGENTIC_RAG, started=started, error=exc)
 
 
 def build_llm_prompt(case: EvaluationCase) -> str:
+    if case.turns:
+        turns = "\n".join(f"User turn {index}: {turn.question}" for index, turn in enumerate(case.turns, start=1))
+        return (
+            "Answer the user's UK immigration question using the conversation below.\n"
+            "Do not invent fees, dates, or legal requirements. Ask for missing facts when needed.\n\n"
+            f"{turns}\n\n"
+            f"Answer the latest user turn."
+        )
     return (
         "Answer the user's UK immigration question.\n"
         "Do not invent fees, dates, or legal requirements. Ask for missing facts when needed.\n\n"
@@ -307,28 +403,30 @@ def base_record(
     agent_state: dict[str, Any],
     error: str | None,
 ) -> dict[str, Any]:
-    return {
-        "case_id": case.id,
-        "system": system,
-        "question": case.question,
-        "category": case.category,
-        "intent": case.intent,
-        "difficulty": case.difficulty,
-        "tags": case.tags,
-        "requires_clarification": case.requires_clarification,
-        "acceptable_answer_type": case.acceptable_answer_type,
-        "answer": answer,
-        "answer_length": len(answer),
-        "citations": citations,
-        "citation_count": len(citations),
-        "retrieval_count": retrieval_count,
-        "agent_state": agent_state,
-        "latency_ms": latency_ms,
-        "input_tokens": None,
-        "output_tokens": approximate_tokens(answer),
-        "estimated_cost": None,
-        "error": error,
-    }
+    return sanitize_for_export(
+        {
+            "case_id": case.id,
+            "system": system,
+            "question": case.question,
+            "category": case.category,
+            "intent": case.intent,
+            "difficulty": case.difficulty,
+            "tags": case.tags,
+            "requires_clarification": case.requires_clarification,
+            "acceptable_answer_type": case.acceptable_answer_type,
+            "answer": answer,
+            "answer_length": len(answer),
+            "citations": citations,
+            "citation_count": len(citations),
+            "retrieval_count": retrieval_count,
+            "agent_state": agent_state,
+            "latency_ms": latency_ms,
+            "input_tokens": None,
+            "output_tokens": approximate_tokens(answer),
+            "estimated_cost": None,
+            "error": error,
+        }
+    )
 
 
 def error_record(*, case: EvaluationCase, system: str, started: float, error: Exception) -> dict[str, Any]:
@@ -366,7 +464,7 @@ def write_generation_outputs(
         "systems": sorted({record["system"] for record in records}),
         "case_count": len(cases),
         "stage": "system_output_generation",
-        "note": "This directory stores expensive system outputs only. Re-run score_outputs.py to change metrics without regenerating answers.",
+        "note": "This directory stores expensive system outputs only. Re-run Step 2 scoring to change metrics without regenerating answers.",
     }
 
     (output_dir / "config.json").write_text(json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -378,5 +476,37 @@ def write_generation_outputs(
     with (output_dir / "raw_outputs.jsonl").open("w", encoding="utf-8") as file:
         for record in records:
             file.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def sanitize_for_export(value: Any) -> Any:
+    if isinstance(value, str):
+        return repair_common_mojibake(value)
+    if isinstance(value, list):
+        return [sanitize_for_export(item) for item in value]
+    if isinstance(value, dict):
+        return {key: sanitize_for_export(item) for key, item in value.items()}
+    return value
+
+
+def repair_common_mojibake(text: str) -> str:
+    replacements = {
+        "拢": "£",
+        "Â£": "£",
+        "â€™": "’",
+        "â€˜": "‘",
+        "â€œ": "“",
+        "â€": "”",
+        "鈥檚": "’s",
+        "鈥檙": "’r",
+        "鈥檛": "’t",
+        "鈥檝": "’v",
+        "鈥檒": "’l",
+        "鈥檇": "’d",
+        "鈥檓": "’m",
+    }
+    repaired = text
+    for bad, good in replacements.items():
+        repaired = repaired.replace(bad, good)
+    return repaired
 
 

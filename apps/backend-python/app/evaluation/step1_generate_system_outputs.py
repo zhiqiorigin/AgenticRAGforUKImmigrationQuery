@@ -4,18 +4,24 @@ import argparse
 import asyncio
 from pathlib import Path
 
-from app.evaluation.system_outputs_pipeline import (
+from app.evaluation.pipelines.system_outputs import (
     DEFAULT_CASES_PATH,
     DEFAULT_GENERATION_OUTPUT_DIR,
+    DEFAULT_RUN_ID,
     SYSTEMS,
     generate_and_write_outputs,
 )
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run LLM/RAG/Agentic systems and store raw answers only.")
+    parser = argparse.ArgumentParser(description="Step 1: run LLM/RAG/Agentic systems and store raw answers.")
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES_PATH)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_GENERATION_OUTPUT_DIR)
+    parser.add_argument(
+        "--run-id",
+        default=DEFAULT_RUN_ID,
+        help="Output subdirectory name. Default is 'current'. Use 'timestamp' to keep a historical run.",
+    )
     parser.add_argument("--systems", default=",".join(SYSTEMS), help="Comma-separated system names.")
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--knowledge-base-id", default=None)
@@ -35,6 +41,7 @@ async def async_main() -> None:
     run_dir = await generate_and_write_outputs(
         cases_path=args.cases,
         output_dir=args.output_dir,
+        run_id=args.run_id,
         systems=systems,
         top_k=args.top_k,
         knowledge_base_id=args.knowledge_base_id,

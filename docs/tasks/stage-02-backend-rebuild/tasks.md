@@ -39,7 +39,7 @@ Python-BFF integration.
 
 - [x] Rewrite `apps/backend-python/README.md` so it matches the current
       Agentic RAG backend.
-- [ ] Fix or replace mojibake evaluation documentation and generated-output
+- [x] Fix or replace mojibake evaluation documentation and generated-output
       text as the next Stage 02 hardening task.
 - [x] Document `.env` requirements for database, LLM, embedding provider, CORS,
       and ports.
@@ -144,7 +144,7 @@ Python-BFF integration.
 - [x] Define final evaluation dimensions for correctness, completeness,
       groundedness, citation support, clarification quality, unsupported risk,
       and fee/rule exactness.
-- [ ] Add Reflection Agent metrics: reflection decision accuracy, revise
+- [x] Add Reflection Agent metrics: reflection decision accuracy, revise
       success rate, false approve rate, false refusal rate, and no-evidence
       fallback correctness.
 - [x] Define labels required in evaluation cases for reflection expected
@@ -158,12 +158,15 @@ Python-BFF integration.
       weak cases.
 - [x] Use evaluation outputs to prioritize Policy Evidence Agent,
       Reflection Agent, rule, or retrieval improvements.
-- [ ] Add optional LLM-as-judge evaluation stage that scores saved outputs
+- [x] Add optional LLM-as-judge evaluation stage that scores saved outputs
       using a blind, structured rubric while preserving deterministic metrics
       as the primary regression signal.
-- [ ] Add judge output files and charts:
-      `judge_scores.json`, `judge_summary.json`, `judge_review.csv`, and
-      judge-score sections in `charts.html`.
+- [x] Add judge output files:
+      `judge_scores.json`, `judge_summary.json`, `judge_review.csv`,
+      `judge_blind_payloads.json`, `judge_blind_key.json`, `judge_prompt.md`,
+      and `config.json`.
+- [ ] Add judge-score sections in `charts.html` after judge metrics are
+      calibrated against a human-review sample.
 - [ ] Calibrate LLM-as-judge scores against a small human blind-review sample.
 - [x] Add an evaluation next-steps guide describing the required sequence,
       outputs, judge-agent design, and rerun rules.
@@ -206,6 +209,35 @@ Python-BFF integration.
 - [x] Run or document GOV.UK extraction/import flow.
 - [x] Verify document chunks include title, URL, category, section title, and
       source snippets needed by citations.
+- [ ] Design a structure-aware GOV.UK chunking pipeline that uses the original
+      HTML hierarchy instead of only flattening pages to plain text before
+      vectorization.
+      Basic architecture idea:
+      keep the crawler's `.govuk-govspeak` / `main` HTML as the source of
+      structure; parse `h1`, `h2`, `h3`, paragraphs, lists, tables, and GOV.UK
+      step/process blocks into ordered content nodes; build chunks around
+      semantic sections rather than arbitrary character windows; carry the
+      heading breadcrumb into each chunk, for example
+      `page title > h2 > h3`; preserve list/table boundaries when possible so
+      document requirements, fee rows, eligibility conditions, and exceptions do
+      not get split away from their headings.
+- [ ] Define a structured chunk contract for GOV.UK pages:
+      `page_title`, `section_title`, `heading_path`, `heading_level`,
+      `content_type`, `ordinal_path`, `url`, optional fragment anchor,
+      `category`, `page_type`, `token_count`, and original text. Use this
+      metadata both in embedding text and in citations.
+- [ ] Add a semantic chunker under `core/vectorization` or
+      `ingestion/govuk` that first packs content by section and only uses
+      recursive text splitting inside oversized sections.
+- [ ] Update embedding text construction so embeddings include the structural
+      context, for example page title, category, heading path, content type,
+      and then section content.
+- [ ] Keep a compatibility fallback to the current plain-text chunker for
+      imported records that do not include HTML structure.
+- [ ] Add retrieval/evaluation checks comparing current text-only chunks with
+      structure-aware chunks on document, eligibility, fee, and no-evidence
+      cases, with attention to citation precision, citation usefulness, and
+      answer groundedness.
 - [ ] Validate category/namespace filters against actual imported data.
 - [x] Review title boost heuristics for similar visa routes.
 - [x] Add targeted retrieval tests where mocks can cover ranking/filtering
@@ -213,23 +245,41 @@ Python-BFF integration.
 
 ## Evaluation
 
-- [ ] Keep the fast smoke set for regression.
-- [ ] Split evaluation cases into smoke/dev/final sets.
+- [x] Keep the fast smoke set for regression.
+- [x] Split evaluation cases into smoke/dev/final sets.
+- [x] Review the 17-case `agentic_rag_dev.jsonl` run and record the next
+      evaluation improvement schedule in
+      `evaluation-improvement-schedule-2026-05-25.md`.
+- [x] Fix no-evidence fallback after the dev run exposed a false approve on
+      `insufficient_evidence_wrong_route`.
+- [x] Make clarification answers surface the specific missing facts instead of
+      returning only a generic clarification placeholder.
+- [x] Update missing-fact recall scoring to prefer structured keys such as
+      `asked_missing_fact_keys` before falling back to natural-language
+      matching.
+- [x] Deduplicate and filter vector-retrieval citations so document,
+      eligibility, and general-route answers expose only directly supporting
+      GOV.UK sources.
+- [x] Improve multi-turn eligibility answer focus so final answers use carried
+      facts to answer the original task rather than drifting to a retrieved
+      subtopic.
+- [x] Harden judge output validation, repair, or retry behavior so invalid
+      numeric fields do not silently remove cases from system-level summaries.
 - [ ] Add broader dev cases for graduate, health and care worker, dependants,
       IHS surcharge, priority service, settlement/ILR, refusals, and misleading
       assumptions.
 - [ ] Add reflection-specific cases where the first candidate answer should be
       approved, revised, clarified, or refused.
 - [ ] Add insufficient-evidence cases to verify no-evidence fallback behavior.
-- [ ] Fix GOV.UK text encoding issues where `£` and apostrophes appear as
+- [x] Fix GOV.UK text encoding issues where `£` and apostrophes appear as
       mojibake in answers and citation snippets.
-- [ ] Add `gold_sources` to RAG/Agentic RAG evaluation cases so citation
+- [x] Add `gold_sources` to RAG/Agentic RAG evaluation cases so citation
       precision and recall become interpretable.
-- [ ] Add `gold_answer_points` for fee, eligibility, and document cases so
+- [x] Add `gold_answer_points` for fee, eligibility, and document cases so
       answer correctness can be checked beyond behavior proxies.
-- [ ] Add multi-turn intent/fact carry-over cases for family fees, Student CAS,
+- [x] Add multi-turn intent/fact carry-over cases for family fees, Student CAS,
       Skilled Worker sponsor/salary, and visitor purpose/duration.
-- [ ] Improve automatic answer-type classification for mixed direct answers
+- [x] Improve automatic answer-type classification for mixed direct answers
       with follow-up questions.
 - [ ] Run Agentic RAG evaluation when local model/vector data are available.
 - [ ] Generate/update comparison notes after evaluation.

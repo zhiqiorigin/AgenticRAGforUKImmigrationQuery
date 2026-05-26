@@ -1,4 +1,4 @@
-from app.evaluation.score_outputs_pipeline import (
+from app.evaluation.pipelines.score_outputs import (
     SYSTEM_AGENTIC_RAG,
     SYSTEM_LLM_BASELINE,
     SYSTEM_RAG_BASELINE,
@@ -7,7 +7,7 @@ from app.evaluation.score_outputs_pipeline import (
     score_existing_outputs,
     summarize_objective_metrics,
 )
-from app.evaluation.system_outputs_pipeline import (
+from app.evaluation.pipelines.system_outputs import (
     EvaluationCase,
     write_generation_outputs,
 )
@@ -196,3 +196,121 @@ def test_attach_scores_can_be_rerun_without_changing_raw_records():
 
     assert "automatic_metrics" not in raw
     assert scored[0]["automatic_metrics"]["clarification_asked"] is True
+
+
+def test_reflection_metrics_score_expected_verdict_and_next_action():
+    case = EvaluationCase(
+        id="case_1",
+        question="Can you answer this from weak evidence?",
+        expected_reflection_verdict="refuse_no_evidence",
+        expected_next_action="refuse_no_evidence",
+    )
+    output = {
+        "system": SYSTEM_AGENTIC_RAG,
+        "answer": "I could not find enough GOV.UK evidence to answer this safely.",
+        "citations": [],
+        "agent_state": {
+            "mode": "agentic",
+            "reflection_verdict": "refuse_no_evidence",
+            "next_action": "refuse_no_evidence",
+            "reflection_attempt_count": 1,
+        },
+        "latency_ms": 10,
+        "output_tokens": 12,
+        "error": None,
+    }
+
+    metrics = score_system_output(case, output)
+
+    assert metrics["reflection_decision_correct"] is True
+    assert metrics["next_action_correct"] is True
+    assert metrics["no_evidence_fallback_correct"] is True
+    assert metrics["false_approve"] is False
+
+
+def test_missing_fact_recall_prefers_structured_asked_fact_keys():
+    case = EvaluationCase(
+        id="student_eligibility_missing_cas",
+        question="Can I apply for a Student visa?",
+        category="student-visas",
+        intent="eligibility",
+        requires_clarification=True,
+        required_facts=["has_cas"],
+    )
+    output = {
+        "system": SYSTEM_AGENTIC_RAG,
+        "answer": "I need a little more information before I can answer this reliably. Have you received a CAS from a licensed student sponsor?",
+        "citations": [],
+        "agent_state": {
+            "mode": "agentic",
+            "selected_categories": ["student-visas"],
+            "intent": "eligibility",
+            "selected_tool": "clarification",
+            "missing_facts": ["Have you received a CAS from a licensed student sponsor?"],
+            "asked_missing_fact_keys": ["has_cas"],
+        },
+        "latency_ms": 10,
+        "output_tokens": 18,
+        "error": None,
+    }
+
+    metrics = score_system_output(case, output)
+
+    assert metrics["missing_fact_recall"] == 1.0
+
+
+def test_missing_fact_recall_maps_missing_questions_to_structured_keys():
+    case = EvaluationCase(
+        id="family_fee_ambiguous",
+        question="How much does a family visa cost?",
+        category="family-visas",
+        intent="fees",
+        requires_clarification=True,
+        required_facts=["relationship", "application_location"],
+    )
+    output = {
+        "system": SYSTEM_AGENTIC_RAG,
+        "answer": "I need a little more information before I can answer this reliably. What is your relationship to the person you want to join in the UK?",
+        "citations": [],
+        "agent_state": {
+            "mode": "agentic",
+            "selected_categories": ["family-visas"],
+            "intent": "fees",
+            "selected_tool": "clarification",
+            "missing_facts": [
+                "What is your relationship to the person you want to join in the UK?",
+                "Are you applying from inside or outside the UK?",
+            ],
+            "asked_missing_fact_keys": ["relationship"],
+        },
+        "latency_ms": 10,
+        "output_tokens": 18,
+        "error": None,
+    }
+
+    metrics = score_system_output(case, output)
+
+    assert metrics["missing_fact_recall"] == 1.0
+
+
+def test_direct_answer_with_followup_is_not_counted_as_clarification():
+    case = EvaluationCase(
+        id="case_1",
+        question="What documents do I need?",
+        requires_clarification=False,
+    )
+    output = {
+        "system": SYSTEM_RAG_BASELINE,
+        "answer": "You usually need a passport and CAS. Please confirm your course provider.",
+        "citations": [],
+        "agent_state": {"mode": "rag"},
+        "latency_ms": 10,
+        "output_tokens": 12,
+        "error": None,
+    }
+
+    metrics = score_system_output(case, output)
+
+    assert metrics["answer_type"] == "direct_answer_with_followup"
+    assert metrics["clarification_asked"] is False
+    assert metrics["over_clarification"] is False

@@ -64,7 +64,7 @@ class AgentToolExecutor:
             next_question=next_question,
             category=route.category,
         )
-        answer = "I need a little more information before I can answer this reliably."
+        answer = self._clarification_answer(next_question)
         verification = self.citation_verifier.verify(
             answer=answer,
             citations=[],
@@ -151,15 +151,19 @@ class AgentToolExecutor:
         # Vector retrieval reuses the standard RAG service. After it returns,
         # annotate the response with the agent route/tool metadata so the API
         # contract remains the same for agentic and non-agentic answers.
+        retrieval_question = self._retrieval_question(question=question, route=route)
         response = await self._rag_service().query(
             db=db,
-            question=question,
+            question=retrieval_question,
             top_k=top_k,
             knowledge_base_id=knowledge_base_id,
             category=route.category,
             namespace=route.selected_namespace,
             system_prompt=system_prompt,
         )
+        response.question = question
+        response.citations = self._deduplicate_citations(response.citations)
+        response.retrieval_count = len(response.citations)
         response.agent_state.mode = "agentic"
         response.agent_state.intent = route.intent
         response.agent_state.selected_categories = route.selected_categories
@@ -226,3 +230,44 @@ class AgentToolExecutor:
         if fact_key and fact_key not in updated:
             updated.append(fact_key)
         return updated
+
+    def _clarification_answer(self, next_question: str | None) -> str:
+        if not next_question:
+            return "I need a little more information before I can answer this reliably."
+        return (
+            "I need a little more information before I can answer this reliably. "
+            f"{next_question}"
+        )
+
+    def _retrieval_question(self, *, question: str, route: AgentRoute) -> str:
+        if (
+            route.category == "student-visas"
+            and route.intent == "eligibility"
+            and route.extracted_facts.get("has_cas") is True
+        ):
+            return "Can I apply for a Student visa if I have a CAS from my university?"
+        if (
+            route.category == "work-visas"
+            and route.intent == "eligibility"
+            and route.extracted_facts.get("has_job_offer_or_sponsor") is True
+            and route.extracted_facts.get("has_salary") is True
+            and route.extracted_facts.get("has_occupation_code") is True
+        ):
+            return (
+                "Am I eligible for a Skilled Worker visa if I have a job offer from a UK licensed sponsor "
+                "and I know the salary and occupation code for the role?"
+            )
+        return question
+
+    def _deduplicate_citations(self, citations):
+        deduplicated = []
+        seen: set[tuple[str, str | None]] = set()
+        for citation in citations:
+            key = (citation.url, citation.section_title)
+            if key in seen:
+                continue
+            seen.add(key)
+            deduplicated.append(citation)
+            if len(deduplicated) >= 3:
+                break
+        return deduplicated
