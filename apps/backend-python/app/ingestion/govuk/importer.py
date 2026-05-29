@@ -50,19 +50,6 @@ class GovUkImporter:
                     normalized = self.normalizer.normalize(record)
                     content_hash = hashlib.sha256(normalized.content.encode("utf-8")).hexdigest()
 
-                    existing_same_content = (
-                        db.query(SourceDocument)
-                        .filter(
-                            SourceDocument.knowledge_base_id == knowledge_base.id,
-                            SourceDocument.url == normalized.url,
-                            SourceDocument.content_hash == content_hash,
-                        )
-                        .first()
-                    )
-                    if existing_same_content:
-                        skipped_count += 1
-                        continue
-
                     existing_by_url = (
                         db.query(SourceDocument)
                         .filter(
@@ -71,6 +58,11 @@ class GovUkImporter:
                         )
                         .first()
                     )
+
+                    if existing_by_url and existing_by_url.content_hash == content_hash and not replace_existing_url:
+                        skipped_count += 1
+                        continue
+
                     if existing_by_url and not replace_existing_url:
                         skipped_count += 1
                         continue

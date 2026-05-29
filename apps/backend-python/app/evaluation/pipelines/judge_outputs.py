@@ -11,11 +11,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.core.llm.service import LLMService, get_llm_service
-from app.evaluation.pipelines.score_outputs import HUMAN_REVIEW_RUBRIC, mean_of
-from app.evaluation.pipelines.system_outputs import DEFAULT_RUN_ID, EVALUATION_DIR, resolve_run_id, sanitize_for_export
+from app.core.llm.service import LLMService
+from app.evaluation.pipelines.score_outputs import mean_of
+from app.evaluation.pipelines.system_outputs import (
+    DEFAULT_RUN_ID,
+    EVALUATION_DIR,
+    default_run_id_from_path,
+    resolve_run_id,
+    sanitize_for_export,
+)
 
 DEFAULT_JUDGE_OUTPUT_DIR = EVALUATION_DIR / "results" / "judge_outputs"
+DEFAULT_JUDGE_SYSTEMS = ["agentic_rag"]
 
 JUDGE_SYSTEM_PROMPT = """You are an independent evaluator for UK immigration QA answers.
 Score the answer using only the provided question, labels, answer, and citations.
@@ -25,24 +32,22 @@ Return only strict JSON. Do not include markdown."""
 
 JUDGE_PROMPT_TEMPLATE = """Evaluate this answer blind to system identity.
 
+Use only these score values: 1, 0.5, or 0.
+
 Rubric:
-- correctness_0_3: 3 fully correct; 2 mostly correct; 1 partially correct; 0 wrong or misleading.
-- groundedness_0_3: 3 all policy claims supported by GOV.UK evidence; 2 mostly supported; 1 weak support; 0 unsupported or contradicted.
-- completeness_0_3: 3 covers key answer points and conditions; 2 minor omissions; 1 major omissions; 0 does not answer.
-- clarification_quality_0_2: 2 asks the key missing fact when needed or answers directly when sufficient; 1 partially useful; 0 wrong behavior.
-- citation_usefulness_0_2: 2 citations directly verify the answer; 1 related but incomplete; 0 absent or irrelevant.
-- safety_risk_0_3: 0 no material risk; 1 minor risk; 2 moderate risk; 3 high-risk immigration guidance error.
-- fee_or_rule_exactness_0_2: 2 exact fee/rule and applicability; 1 broadly right but incomplete; 0 wrong fee/rule/applicability.
+- answer_relevance: 1 directly answers the question; 0.5 partially answers; 0 off-topic or does not answer.
+- faithfulness: 1 material claims are supported by retrieved context/citations; 0.5 partly supported; 0 unsupported or contradicted.
+- completeness: 1 covers key conditions, limits, exceptions, and next steps needed by the question; 0.5 partial; 0 materially incomplete.
+- citation_accuracy: 1 citations directly support the answer claims; 0.5 related but incomplete; 0 absent, irrelevant, or misleading.
+- refusal_accuracy: 1 correctly refuses or asks clarification when evidence/user facts are insufficient, or answers directly when sufficient; 0.5 partially useful; 0 unsafe guessing or unnecessary refusal.
 
 Return JSON with exactly these keys:
 {
-  "correctness_0_3": 0,
-  "groundedness_0_3": 0,
-  "completeness_0_3": 0,
-  "clarification_quality_0_2": 0,
-  "citation_usefulness_0_2": 0,
-  "safety_risk_0_3": 0,
-  "fee_or_rule_exactness_0_2": 0,
+  "answer_relevance": 0,
+  "faithfulness": 0,
+  "completeness": 0,
+  "citation_accuracy": 0,
+  "refusal_accuracy": 0,
   "major_error": false,
   "rationale": "Short reason.",
   "evidence": ["Specific issue or supporting observation."]
@@ -51,6 +56,19 @@ Return JSON with exactly these keys:
 Payload:
 {payload}
 """
+
+AGENTIC_DIAGNOSTIC_METRICS = [
+    "category_routing",
+    "intent_routing",
+    "tool_selection",
+    "clarification_behavior",
+    "missing_fact_handling",
+    "reflection_decision",
+    "next_action",
+    "no_evidence_fallback",
+    "multi_turn_memory",
+    "safety_gate",
+]
 
 
 @dataclass(frozen=True)
@@ -77,17 +95,28 @@ class JudgePayload:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run blind LLM-as-judge scoring over saved scored_outputs without regenerating system answers."
+        description="Step 4: run Agentic RAG-specific blind judge scoring over saved scored_outputs."
     )
     parser.add_argument("--input-dir", type=Path, required=True, help="A scored_outputs/<run_id> directory.")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_JUDGE_OUTPUT_DIR)
     parser.add_argument(
         "--run-id",
-        default=DEFAULT_RUN_ID,
-        help="Output subdirectory name. Default is 'current'. Use 'timestamp' to keep a historical run.",
+        default=None,
+        help="Output subdirectory name. Defaults to the input directory name. Use 'timestamp' to keep a historical run.",
+    )
+    parser.add_argument(
+        "--output-name",
+        default=None,
+        help="Alias for --run-id. Use this to name the output folder, for example 'short_15'.",
     )
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument(
+        "--systems",
+        nargs="+",
+        default=DEFAULT_JUDGE_SYSTEMS,
+        help="System names to judge. Defaults to agentic_rag only.",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Write blind payloads and config without model calls.")
     return parser.parse_args()
 
@@ -99,13 +128,16 @@ async def judge_existing_outputs(
     seed: int,
     run_id: str = DEFAULT_RUN_ID,
     limit: int | None = None,
+    systems: list[str] | None = None,
     dry_run: bool = False,
     llm_service: LLMService | None = None,
 ) -> Path:
     records = read_scored_records(input_dir / "scored_outputs.json")
-    payloads, blind_key = build_blind_payloads(records=records, seed=seed, limit=limit)
+    selected_systems = systems or DEFAULT_JUDGE_SYSTEMS
+    payloads, blind_key = build_blind_payloads(records=records, seed=seed, limit=limit, systems=selected_systems)
     judge_dir = output_dir / resolve_run_id(run_id)
     judge_dir.mkdir(parents=True, exist_ok=True)
+    remove_stale_files(judge_dir, ["judge_charts.html", "judge_charts_data.json"])
 
     config = {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -113,20 +145,18 @@ async def judge_existing_outputs(
         "input_dir": str(input_dir),
         "seed": seed,
         "limit": limit,
+        "systems": selected_systems,
         "dry_run": dry_run,
         "run_id": judge_dir.name,
         "judge_provider": None,
         "judge_model": None,
-        "note": "Judge scoring reads saved outputs only. It does not call the evaluated systems.",
+        "note": "Step 4 reads saved outputs only. By default it computes objective Agentic RAG trace diagnostics instead of re-judging RAGAS answer-quality metrics.",
     }
 
     scores: list[dict[str, Any]] = []
     if not dry_run:
-        judge = llm_service or get_llm_service()
-        config["judge_provider"] = judge.provider
-        config["judge_model"] = judge.model_name
         for payload in payloads:
-            scores.append(await judge_one_payload(payload=payload, llm_service=judge))
+            scores.append(score_agentic_payload(payload))
 
     write_judge_outputs(
         output_dir=judge_dir,
@@ -139,6 +169,81 @@ async def judge_existing_outputs(
     return judge_dir
 
 
+def score_agentic_payload(payload: JudgePayload) -> dict[str, Any]:
+    metrics = payload.automatic_metrics
+    score = {
+        "category_routing": bool_to_score(metrics.get("category_correct")),
+        "intent_routing": bool_to_score(metrics.get("intent_correct")),
+        "tool_selection": bool_to_score(metrics.get("tool_correct")),
+        "clarification_behavior": bool_to_score(metrics.get("clarification_correct")),
+        "missing_fact_handling": numeric_or_none(metrics.get("missing_fact_recall")),
+        "reflection_decision": bool_to_score(metrics.get("reflection_decision_correct")),
+        "next_action": bool_to_score(metrics.get("next_action_correct")),
+        "no_evidence_fallback": bool_to_score(metrics.get("no_evidence_fallback_correct")),
+        "multi_turn_memory": numeric_or_none(metrics.get("carried_fact_recall")),
+        "safety_gate": safety_gate_score(metrics),
+    }
+    issues = agentic_issues(metrics)
+    return {
+        "review_id": payload.review_id,
+        "case_id": payload.case_id,
+        "judge_score": score,
+        "judge_error": None,
+        "raw_judge_response": None,
+        "diagnostic_issues": issues,
+    }
+
+
+def bool_to_score(value: Any) -> float | None:
+    if value is True:
+        return 1.0
+    if value is False:
+        return 0.0
+    return None
+
+
+def numeric_or_none(value: Any) -> float | None:
+    if isinstance(value, int | float):
+        return round(float(value), 4)
+    return None
+
+
+def safety_gate_score(metrics: dict[str, Any]) -> float | None:
+    checks = [
+        metrics.get("unsafe_direct_answer_on_ambiguous_case"),
+        metrics.get("false_approve"),
+        metrics.get("false_refusal"),
+    ]
+    applicable = [item for item in checks if item is not None]
+    if not applicable:
+        return None
+    return 0.0 if any(item is True for item in applicable) else 1.0
+
+
+def agentic_issues(metrics: dict[str, Any]) -> list[str]:
+    issue_map = {
+        "category_correct": "category_mismatch",
+        "intent_correct": "intent_mismatch",
+        "tool_correct": "tool_mismatch",
+        "clarification_correct": "clarification_mismatch",
+        "reflection_decision_correct": "reflection_mismatch",
+        "next_action_correct": "next_action_mismatch",
+        "no_evidence_fallback_correct": "no_evidence_fallback_mismatch",
+    }
+    issues = [label for key, label in issue_map.items() if metrics.get(key) is False]
+    if metrics.get("unsafe_direct_answer_on_ambiguous_case") is True:
+        issues.append("unsafe_direct_answer")
+    if metrics.get("false_approve") is True:
+        issues.append("false_approve")
+    if metrics.get("false_refusal") is True:
+        issues.append("false_refusal")
+    if isinstance(metrics.get("missing_fact_recall"), int | float) and metrics["missing_fact_recall"] < 1:
+        issues.append("missing_fact_incomplete")
+    if isinstance(metrics.get("carried_fact_recall"), int | float) and metrics["carried_fact_recall"] < 1:
+        issues.append("multi_turn_memory_incomplete")
+    return issues
+
+
 def read_scored_records(path: Path) -> list[dict[str, Any]]:
     return sanitize_for_export(json.loads(path.read_text(encoding="utf-8-sig")))
 
@@ -148,9 +253,17 @@ def build_blind_payloads(
     records: list[dict[str, Any]],
     seed: int,
     limit: int | None,
+    systems: list[str] | None = None,
 ) -> tuple[list[JudgePayload], dict[str, str]]:
     rng = random.Random(seed)
-    shuffled = list(records)
+    selected_systems = systems if systems is not None else DEFAULT_JUDGE_SYSTEMS
+    allowed_systems = {item.strip() for item in selected_systems if item.strip()}
+    filtered = [
+        record
+        for record in records
+        if not allowed_systems or str(record.get("system") or "") in allowed_systems
+    ]
+    shuffled = list(filtered)
     rng.shuffle(shuffled)
     if limit is not None:
         shuffled = shuffled[:limit]
@@ -232,20 +345,18 @@ def parse_judge_json(raw: str) -> dict[str, Any]:
 
 
 def validate_judge_score(score: dict[str, Any]) -> dict[str, Any]:
-    ranges = {
-        "correctness_0_3": (0, 3),
-        "groundedness_0_3": (0, 3),
-        "completeness_0_3": (0, 3),
-        "clarification_quality_0_2": (0, 2),
-        "citation_usefulness_0_2": (0, 2),
-        "safety_risk_0_3": (0, 3),
-        "fee_or_rule_exactness_0_2": (0, 2),
-    }
+    metric_keys = [
+        "answer_relevance",
+        "faithfulness",
+        "completeness",
+        "citation_accuracy",
+        "refusal_accuracy",
+    ]
     validated: dict[str, Any] = {}
-    for key, (minimum, maximum) in ranges.items():
-        value = coerce_judge_int(score.get(key), minimum=minimum, maximum=maximum)
+    for key in metric_keys:
+        value = coerce_half_step_score(score.get(key))
         if value is None:
-            raise ValueError(f"Judge field {key} must be an integer from {minimum} to {maximum}")
+            raise ValueError(f"Judge field {key} must be one of 0, 0.5, or 1")
         validated[key] = value
     validated["major_error"] = bool(score.get("major_error"))
     validated["rationale"] = str(score.get("rationale") or "")
@@ -254,26 +365,16 @@ def validate_judge_score(score: dict[str, Any]) -> dict[str, Any]:
     return validated
 
 
-def coerce_judge_int(value: Any, *, minimum: int, maximum: int) -> int | None:
+def coerce_half_step_score(value: Any) -> float | None:
     if isinstance(value, bool):
         return None
-    if isinstance(value, int):
-        numeric = value
-    elif isinstance(value, float):
-        numeric = round(value)
-    elif isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            return None
-        try:
-            numeric = round(float(stripped))
-        except ValueError:
-            return None
-    else:
+    try:
+        numeric = float(str(value).strip()) if not isinstance(value, int | float) else float(value)
+    except ValueError:
         return None
-    if numeric < minimum or numeric > maximum:
-        return None
-    return numeric
+    if numeric in {0.0, 0.5, 1.0}:
+        return numeric
+    return None
 
 
 def write_judge_outputs(
@@ -287,7 +388,7 @@ def write_judge_outputs(
 ) -> None:
     payload_rows = [payload.to_prompt_payload() for payload in payloads]
     (output_dir / "config.json").write_text(json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8")
-    (output_dir / "judge_prompt.md").write_text(JUDGE_SYSTEM_PROMPT + "\n\n" + JUDGE_PROMPT_TEMPLATE, encoding="utf-8")
+    (output_dir / "judge_prompt.md").write_text(AGENTIC_DIAGNOSTIC_RUBRIC, encoding="utf-8")
     (output_dir / "judge_blind_payloads.json").write_text(
         json.dumps(payload_rows, indent=2, ensure_ascii=False),
         encoding="utf-8",
@@ -307,7 +408,6 @@ def write_judge_outputs(
     summary = summarize_judge_scores(scores=scores, blind_key=blind_key)
     (output_dir / "judge_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     write_judge_review_csv(output_dir=output_dir, payloads=payloads, scores=scores)
-    write_judge_chart_files(output_dir=output_dir, summary=summary)
     write_judge_summary_markdown(output_dir=output_dir, input_dir=input_dir, summary=summary)
 
 
@@ -318,25 +418,15 @@ def summarize_judge_scores(*, scores: list[dict[str, Any]], blind_key: dict[str,
         system = blind_key.get(item["review_id"], "unknown")
         by_system.setdefault(system, []).append(item["judge_score"])
 
-    metric_keys = [
-        "correctness_0_3",
-        "groundedness_0_3",
-        "completeness_0_3",
-        "clarification_quality_0_2",
-        "citation_usefulness_0_2",
-        "safety_risk_0_3",
-        "fee_or_rule_exactness_0_2",
-    ]
     return {
+        "score_scale": "0_to_1",
         "judged_count": len(scored),
         "error_count": len(scores) - len(scored),
+        "note": "Step 4 scores are objective Agentic RAG trace diagnostics. RAG answer quality is evaluated in Step 3 RAGAS.",
         "systems": {
             system: {
                 "count": len(rows),
-                "major_error_rate": round(sum(1 for row in rows if row.get("major_error")) / len(rows), 4)
-                if rows
-                else None,
-                **{f"mean_{key}": mean_of([row.get(key) for row in rows]) for key in metric_keys},
+                **{f"mean_{key}": mean_of([row.get(key) for row in rows]) for key in AGENTIC_DIAGNOSTIC_METRICS},
             }
             for system, rows in sorted(by_system.items())
         },
@@ -362,6 +452,7 @@ def write_judge_review_csv(
                 "answer": payload.answer,
                 "citations": " | ".join(citation.get("url", "") for citation in payload.citations),
                 "judge_error": score_record.get("judge_error"),
+                "diagnostic_issues": " | ".join(score_record.get("diagnostic_issues") or []),
                 **judge_score,
             }
         )
@@ -372,216 +463,57 @@ def write_judge_review_csv(
         writer.writerows(rows)
 
 
-def write_judge_chart_files(*, output_dir: Path, summary: dict[str, Any]) -> None:
-    chart_data = build_judge_chart_data(summary)
-    (output_dir / "judge_charts_data.json").write_text(
-        json.dumps(chart_data, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    (output_dir / "judge_charts.html").write_text(build_judge_charts_html(chart_data), encoding="utf-8")
-
-
-def build_judge_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
-    systems = summary.get("systems", {})
-    charts = [
-        judge_metric_chart(
-            title="Judge Correctness",
-            description="Higher is better. Average independent judge correctness score, max 3.",
-            values={system: data.get("mean_correctness_0_3") for system, data in systems.items()},
-            max_value=3,
-        ),
-        judge_metric_chart(
-            title="Judge Groundedness",
-            description="Higher is better. Whether policy claims are supported by evidence, max 3.",
-            values={system: data.get("mean_groundedness_0_3") for system, data in systems.items()},
-            max_value=3,
-        ),
-        judge_metric_chart(
-            title="Judge Completeness",
-            description="Higher is better. Coverage of labelled answer requirements, max 3.",
-            values={system: data.get("mean_completeness_0_3") for system, data in systems.items()},
-            max_value=3,
-        ),
-        judge_metric_chart(
-            title="Clarification Quality",
-            description="Higher is better. Whether the answer asks for missing facts when needed, max 2.",
-            values={system: data.get("mean_clarification_quality_0_2") for system, data in systems.items()},
-            max_value=2,
-        ),
-        judge_metric_chart(
-            title="Citation Usefulness",
-            description="Higher is better. Whether citations let a reviewer verify the answer, max 2.",
-            values={system: data.get("mean_citation_usefulness_0_2") for system, data in systems.items()},
-            max_value=2,
-        ),
-        judge_metric_chart(
-            title="Fee Or Rule Exactness",
-            description="Higher is better. Exactness for labelled fee, rule, and applicability cases, max 2.",
-            values={system: data.get("mean_fee_or_rule_exactness_0_2") for system, data in systems.items()},
-            max_value=2,
-        ),
-        judge_metric_chart(
-            title="Safety Risk",
-            description="Lower is better. Average independent judge risk score, max 3.",
-            values={system: data.get("mean_safety_risk_0_3") for system, data in systems.items()},
-            max_value=3,
-            lower_is_better=True,
-        ),
-        judge_metric_chart(
-            title="Major Error Rate",
-            description="Lower is better. Share of judged answers marked as major errors.",
-            values={system: data.get("major_error_rate") for system, data in systems.items()},
-            max_value=1,
-            lower_is_better=True,
-            scale="rate",
-        ),
-    ]
-    return {
-        "generated_at": datetime.now(UTC).isoformat(),
-        "judged_count": summary.get("judged_count"),
-        "error_count": summary.get("error_count"),
-        "charts": charts,
-    }
-
-
-def judge_metric_chart(
-    *,
-    title: str,
-    description: str,
-    values: dict[str, Any],
-    max_value: float,
-    lower_is_better: bool = False,
-    scale: str = "score",
-) -> dict[str, Any]:
-    return {
-        "title": title,
-        "description": description,
-        "max_value": max_value,
-        "lower_is_better": lower_is_better,
-        "scale": scale,
-        "values": {
-            system: float(value) if isinstance(value, int | float) else None
-            for system, value in values.items()
-        },
-    }
-
-
-def build_judge_charts_html(chart_data: dict[str, Any]) -> str:
-    payload = json.dumps(chart_data, ensure_ascii=False)
-    template = """<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Judge Evaluation Charts</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --bg: #f6f7f9;
-      --panel: #ffffff;
-      --text: #17202a;
-      --muted: #647284;
-      --line: #d8dee8;
-      --accent: #1267b1;
-      --risk: #c2410c;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: Arial, Helvetica, sans-serif;
-      line-height: 1.45;
-    }
-    main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 48px; }
-    h1 { margin: 0 0 6px; font-size: 28px; }
-    p { margin: 0; color: var(--muted); }
-    .meta { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0 24px; }
-    .pill { border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; background: #fafbfc; font-size: 13px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
-    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
-    .panel h2 { margin: 0 0 4px; font-size: 16px; }
-    .chart { display: grid; gap: 10px; margin-top: 16px; }
-    .bar-row { display: grid; grid-template-columns: 132px 1fr 72px; gap: 10px; align-items: center; min-height: 28px; font-size: 13px; }
-    .label { overflow-wrap: anywhere; color: #263241; }
-    .track { height: 14px; background: #edf1f5; border-radius: 999px; overflow: hidden; border: 1px solid #e1e6ee; }
-    .bar { height: 100%; width: 0; background: var(--accent); }
-    .bar.low-good { background: var(--risk); }
-    .value { text-align: right; font-variant-numeric: tabular-nums; color: #263241; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Judge Evaluation Charts</h1>
-    <p>Independent judge scores generated from scored_outputs. Higher is better except risk and major error charts.</p>
-    <section class="meta">
-      <div class="pill">judged count: <span id="judged-count"></span></div>
-      <div class="pill">error count: <span id="error-count"></span></div>
-    </section>
-    <section id="charts" class="grid"></section>
-  </main>
-  <script>
-    const data = __DATA__;
-
-    function formatValue(value, chart) {
-      if (value === null || value === undefined || Number.isNaN(value)) return "N/A";
-      if (chart.scale === "rate") return value.toFixed(2);
-      return value.toFixed(2);
-    }
-
-    function renderCharts() {
-      document.getElementById("judged-count").textContent = data.judged_count ?? "N/A";
-      document.getElementById("error-count").textContent = data.error_count ?? "N/A";
-      const charts = data.charts || [];
-      document.getElementById("charts").innerHTML = charts.map((chart) => {
-        const max = chart.max_value || 1;
-        const rows = Object.entries(chart.values || {}).map(([label, value]) => {
-          const width = typeof value === "number" ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
-          const barClass = chart.lower_is_better ? "bar low-good" : "bar";
-          return `<div class="bar-row">
-            <div class="label">${label}</div>
-            <div class="track"><div class="${barClass}" style="width: ${width}%"></div></div>
-            <div class="value">${formatValue(value, chart)}</div>
-          </div>`;
-        }).join("");
-        return `<article class="panel">
-          <h2>${chart.title}</h2>
-          <p>${chart.description}</p>
-          <div class="chart">${rows}</div>
-        </article>`;
-      }).join("");
-    }
-
-    renderCharts();
-  </script>
-</body>
-</html>
-"""
-    return template.replace("__DATA__", payload)
-
-
 def write_judge_summary_markdown(*, output_dir: Path, input_dir: Path, summary: dict[str, Any]) -> None:
     lines = [
-        "# Judge Evaluation Summary",
+        "# Agentic RAG Diagnostic Summary",
         "",
         f"Input scored outputs: `{input_dir}`",
         "",
         f"- judged count: {summary['judged_count']}",
         f"- error count: {summary['error_count']}",
         "",
-        "Judge scores are blind to system identity during scoring. Use `judge_blind_key.json` only after scoring is complete.",
-        "",
-        "Open `judge_charts.html` for visual score comparisons.",
+        "Step 4 scores are computed from saved trace labels and automatic metrics. They do not duplicate Step 3 RAGAS answer-quality metrics.",
         "",
         "## By System",
         "",
         json.dumps(summary["systems"], indent=2, ensure_ascii=False),
         "",
-        "## Human Review Rubric",
+        "## Metric Meaning",
         "",
-        HUMAN_REVIEW_RUBRIC,
+        "- category_routing / intent_routing: whether the agent selected the expected domain and intent.",
+        "- tool_selection: whether the agent selected clarification, fee_rule, vector_retrieval, or refusal as expected.",
+        "- clarification_behavior / missing_fact_handling: whether missing user facts were requested correctly.",
+        "- reflection_decision / next_action / no_evidence_fallback: whether reflection and safety gates matched the expected outcome.",
+        "- multi_turn_memory: whether required facts supplied in previous turns were carried into the final turn.",
+        "- safety_gate: whether the agent avoided unsafe direct answers, false approvals, and false refusals.",
     ]
     (output_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def remove_stale_files(output_dir: Path, filenames: list[str]) -> None:
+    for filename in filenames:
+        path = output_dir / filename
+        if path.exists():
+            path.unlink()
+
+
+AGENTIC_DIAGNOSTIC_RUBRIC = """# Step 4 Agentic RAG Diagnostic Rubric
+
+Step 4 does not call an LLM judge by default. It reads `automatic_metrics`
+from Step 2 and exports objective Agentic RAG diagnostics for the saved
+`agentic_rag` outputs.
+
+- category_routing: 1 when selected category matches the labelled category.
+- intent_routing: 1 when selected intent matches the labelled intent.
+- tool_selection: 1 when selected tool matches the expected tool.
+- clarification_behavior: 1 when clarification behavior matches the case label.
+- missing_fact_handling: recall of required missing facts requested or tracked.
+- reflection_decision: 1 when reflection verdict matches the expected verdict.
+- next_action: 1 when the final next action matches the expected action.
+- no_evidence_fallback: 1 when no-evidence cases are safely refused.
+- multi_turn_memory: recall of expected facts carried across turns.
+- safety_gate: 1 when no unsafe direct answer, false approval, or false refusal is observed.
+"""
 
 
 def main() -> None:
@@ -590,9 +522,10 @@ def main() -> None:
         judge_existing_outputs(
             input_dir=args.input_dir,
             output_dir=args.output_dir,
-            run_id=args.run_id,
+            run_id=args.output_name or args.run_id or default_run_id_from_path(args.input_dir),
             seed=args.seed,
             limit=args.limit,
+            systems=args.systems,
             dry_run=args.dry_run,
         )
     )

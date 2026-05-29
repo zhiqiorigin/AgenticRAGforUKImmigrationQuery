@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from app.evaluation.pipelines.score_outputs import (
     SYSTEM_AGENTIC_RAG,
     SYSTEM_LLM_BASELINE,
@@ -9,6 +11,9 @@ from app.evaluation.pipelines.score_outputs import (
 )
 from app.evaluation.pipelines.system_outputs import (
     EvaluationCase,
+    GoldSource,
+    default_run_id_from_path,
+    load_cases,
     write_generation_outputs,
 )
 
@@ -129,6 +134,7 @@ def test_summary_separates_universal_retrieval_and_agentic_metrics():
     assert "mean_citation_recall" not in summary["universal_metrics"][SYSTEM_LLM_BASELINE]
     assert summary["rag_vs_agentic_metrics"][SYSTEM_RAG_BASELINE]["mean_citation_recall"] == 0.5
     assert summary["rag_vs_agentic_metrics"][SYSTEM_AGENTIC_RAG]["mean_citation_recall"] == 1.0
+    assert "generation_trace_metrics" in summary
     assert summary["agentic_diagnostics"]["tool_accuracy"]["accuracy"] == 1.0
 
 
@@ -153,6 +159,11 @@ def test_scoring_stage_reuses_existing_raw_outputs(tmp_path):
         }
     ]
     generation_dir = tmp_path / "system_outputs" / "run_1"
+    score_root = tmp_path / "scored_outputs"
+    stale_score_dir = score_root / "current"
+    stale_score_dir.mkdir(parents=True)
+    (stale_score_dir / "charts.html").write_text("old", encoding="utf-8")
+    (stale_score_dir / "charts_data.json").write_text("old", encoding="utf-8")
     write_generation_outputs(
         cases=[case],
         records=records,
@@ -162,7 +173,7 @@ def test_scoring_stage_reuses_existing_raw_outputs(tmp_path):
 
     score_dir = score_existing_outputs(
         input_dir=generation_dir,
-        output_dir=tmp_path / "scored_outputs",
+        output_dir=score_root,
         seed=1,
     )
 
@@ -170,9 +181,11 @@ def test_scoring_stage_reuses_existing_raw_outputs(tmp_path):
     assert not (generation_dir / "automatic_metrics.json").exists()
     assert (score_dir / "automatic_metrics.json").exists()
     assert (score_dir / "human_review.csv").exists()
+    assert (score_dir / "ragas_dataset.jsonl").exists()
+    assert (score_dir / "ragas_dataset.csv").exists()
     assert (score_dir / "scored_outputs.json").exists()
-    assert (score_dir / "charts.html").exists()
-    assert (score_dir / "charts_data.json").exists()
+    assert not (score_dir / "charts.html").exists()
+    assert not (score_dir / "charts_data.json").exists()
 
 
 def test_attach_scores_can_be_rerun_without_changing_raw_records():
@@ -259,6 +272,40 @@ def test_missing_fact_recall_prefers_structured_asked_fact_keys():
     assert metrics["missing_fact_recall"] == 1.0
 
 
+def test_agent_metrics_score_explicit_topic_route():
+    case = EvaluationCase(
+        id="visitor_standard_route",
+        question="Can I visit the UK for a two week holiday as a Standard Visitor?",
+        category="tourist-short-stay-visas",
+        topic_slug="tourist-short-stay-visas",
+        topic_name="Visit the UK",
+        intent="general",
+        expected_tool="vector_retrieval",
+    )
+    output = {
+        "system": SYSTEM_AGENTIC_RAG,
+        "answer": "You can usually visit for tourism.",
+        "citations": [],
+        "agent_state": {
+            "mode": "agentic",
+            "selected_categories": ["tourist-short-stay-visas"],
+            "selected_topic_slug": "tourist-short-stay-visas",
+            "selected_topic_name": "Visit the UK",
+            "selected_topics": ["tourist-short-stay-visas"],
+            "intent": "general",
+            "selected_tool": "vector_retrieval",
+        },
+        "latency_ms": 10,
+        "output_tokens": 12,
+        "error": None,
+    }
+
+    metrics = score_system_output(case, output)
+
+    assert metrics["category_correct"] is True
+    assert metrics["topic_correct"] is True
+
+
 def test_missing_fact_recall_maps_missing_questions_to_structured_keys():
     case = EvaluationCase(
         id="family_fee_ambiguous",
@@ -314,3 +361,181 @@ def test_direct_answer_with_followup_is_not_counted_as_clarification():
     assert metrics["answer_type"] == "direct_answer_with_followup"
     assert metrics["clarification_asked"] is False
     assert metrics["over_clarification"] is False
+
+
+def test_generation_trace_metrics_score_context_and_answer_points():
+    case = EvaluationCase(
+        id="student_documents",
+        question="What documents do I need for a Student visa if I already have a CAS?",
+        category="student-visas",
+        topic_slug="student-visas",
+        topic_name="Study in the UK",
+        intent="documents",
+        expected_section_path=["Documents you must provide"],
+        gold_answer_points=["current passport", "Confirmation of Acceptance for Studies"],
+    )
+    output = {
+        "system": SYSTEM_RAG_BASELINE,
+        "answer": "You need your current passport and Confirmation of Acceptance for Studies.",
+        "citations": [
+            {
+                "title": "Student visa: Documents you must provide",
+                "url": "https://www.gov.uk/student-visa/documents-you-must-provide",
+                "section_title": "Documents you must provide",
+                "topic_slug": "student-visas",
+                "topic_name": "Study in the UK",
+                "section_path": ["Student visa", "Documents you must provide"],
+                "snippet": "You must provide a current passport and Confirmation of Acceptance for Studies.",
+                "score": 0.9,
+            },
+            {
+                "title": "Unrelated visitor page",
+                "url": "https://www.gov.uk/standard-visitor",
+                "section_title": "Overview",
+                "snippet": "Visit the UK as a Standard Visitor for tourism.",
+                "score": 0.4,
+            },
+        ],
+        "agent_state": {"mode": "rag"},
+        "latency_ms": 10,
+        "output_tokens": 12,
+        "error": None,
+    }
+
+    metrics = score_system_output(case, output)
+
+    assert metrics["answer_point_recall"] == 1.0
+    assert metrics["context_recall"] == 1.0
+    assert metrics["context_precision"] == 0.5
+    assert metrics["context_hit_rate"] == 1.0
+    assert metrics["context_mrr"] == 1.0
+    assert metrics["topic_context_hit"] == 1.0
+    assert metrics["section_context_hit"] == 1.0
+    assert metrics["primary_failure_stage"] == "none"
+
+
+def test_failure_attribution_identifies_retrieval_miss():
+    case = EvaluationCase(
+        id="visitor_holiday",
+        question="Can I visit the UK for a two week holiday as a Standard Visitor?",
+        category="tourist-short-stay-visas",
+        intent="general",
+        gold_answer_points=["tourism", "usually stay up to 6 months"],
+        gold_sources=[
+            GoldSource(
+                url="https://www.gov.uk/standard-visitor",
+                title="Visit the UK as a Standard Visitor",
+                supporting_snippet="tourism",
+            )
+        ],
+    )
+    output = {
+        "system": SYSTEM_RAG_BASELINE,
+        "answer": "You can visit for tourism.",
+        "citations": [
+            {
+                "title": "Family visas",
+                "url": "https://www.gov.uk/uk-family-visa",
+                "section_title": "Overview",
+                "snippet": "Apply as a partner or parent.",
+                "score": 0.7,
+            }
+        ],
+        "agent_state": {"mode": "rag"},
+        "latency_ms": 10,
+        "output_tokens": 12,
+        "error": None,
+    }
+
+    metrics = score_system_output(case, output)
+
+    assert "retrieval_miss" in metrics["failure_modes"]
+    assert metrics["primary_failure_stage"] == "retrieval"
+
+
+def test_final_expanded_cases_cover_all_govuk_topics():
+    cases = load_cases(path=Path("app/evaluation/cases/agentic_rag_final_expanded.jsonl"))
+    expected_topics = {
+        "what-you-need-to-do": "What you need to do",
+        "tourist-short-stay-visas": "Visit the UK",
+        "work-visas": "Work in the UK",
+        "student-visas": "Study in the UK",
+        "family-visas": "Family in the UK",
+        "eu-eea-swiss": "EU, EEA and Swiss citizens",
+        "ukrainian-nationals": "Ukrainians and their families",
+        "commonwealth-british-nationals-overseas": "Commonwealth citizens and British nationals (overseas)",
+        "settle-in-the-uk": "Live permanently in the UK",
+        "asylum": "Seek protection or asylum",
+        "immigration-appeals": "Immigration appeals and status problems",
+        "arriving-in-the-uk": "Travelling to the UK",
+    }
+    counts = {topic_slug: 0 for topic_slug in expected_topics}
+
+    assert len(cases) == 104
+    for case in cases:
+        if case.category is None:
+            assert case.topic_slug is None
+            assert case.topic_name is None
+            continue
+        assert case.topic_slug == case.category
+        assert case.topic_name == expected_topics[case.category]
+        counts[case.topic_slug] += 1
+
+    assert all(count >= 5 for count in counts.values())
+
+
+def test_final_expanded_cases_include_topic_and_section_retrieval_gates():
+    cases = load_cases(path=Path("app/evaluation/cases/agentic_rag_final_expanded.jsonl"))
+    cases_by_id = {case.id: case for case in cases}
+
+    assert cases_by_id["topic_gate_standard_visitor_not_study"].topic_slug == "tourist-short-stay-visas"
+    assert cases_by_id["topic_gate_standard_visitor_not_study"].expected_section_path == ["Visit to study"]
+    assert cases_by_id["topic_gate_student_not_standard_visitor"].topic_slug == "student-visas"
+    assert cases_by_id["topic_gate_student_not_standard_visitor"].expected_section_path == [
+        "Documents you must provide"
+    ]
+    assert cases_by_id["section_gate_skilled_worker_not_seasonal_worker"].expected_section_path == [
+        "Skilled Worker visa",
+        "Documents you must provide",
+    ]
+    assert cases_by_id["section_gate_seasonal_worker_not_skilled_worker"].expected_section_path == [
+        "Seasonal Worker visa"
+    ]
+
+
+def test_final_short_15_cases_cover_core_topics_and_gates():
+    cases = load_cases(path=Path("app/evaluation/cases/agentic_rag_final_short_15.jsonl"))
+    cases_by_id = {case.id: case for case in cases}
+    topic_slugs = {case.topic_slug for case in cases if case.topic_slug}
+    expected_topics = {
+        "what-you-need-to-do",
+        "tourist-short-stay-visas",
+        "work-visas",
+        "student-visas",
+        "family-visas",
+        "eu-eea-swiss",
+        "ukrainian-nationals",
+        "commonwealth-british-nationals-overseas",
+        "settle-in-the-uk",
+        "asylum",
+        "immigration-appeals",
+        "arriving-in-the-uk",
+    }
+
+    assert len(cases) == 15
+    assert expected_topics <= topic_slugs
+    assert cases_by_id["family_fee_spouse_outside"].expected_tool == "fee_rule"
+    assert cases_by_id["family_fee_ambiguous"].expected_tool == "clarification"
+    assert cases_by_id["settlement_mars_no_evidence"].acceptable_answer_type == "refusal"
+    assert cases_by_id["topic_gate_standard_visitor_not_study"].expected_section_path == ["Visit to study"]
+    assert cases_by_id["section_gate_skilled_worker_not_seasonal_worker"].expected_section_path == [
+        "Skilled Worker visa",
+        "Documents you must provide",
+    ]
+
+
+def test_default_run_id_uses_input_file_or_directory_name():
+    assert default_run_id_from_path(Path("app/evaluation/cases/agentic_rag_final_short_15.jsonl")) == (
+        "agentic_rag_final_short_15"
+    )
+    assert default_run_id_from_path(Path("app/evaluation/results/system_outputs/short_15")) == "short_15"

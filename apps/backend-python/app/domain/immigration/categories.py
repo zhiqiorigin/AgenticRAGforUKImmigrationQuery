@@ -9,9 +9,11 @@ from app.domain.immigration.facts import (
 )
 from app.domain.immigration.intent import DOCUMENT_INTENT, ELIGIBILITY_INTENT, FEE_INTENT, detect_intent
 from app.domain.immigration.taxonomy import (
+    TOPIC_NAMES,
     VECTOR_NAMESPACES,
     VISA_CATEGORIES,
     detect_category,
+    topic_name_for_slug,
     vector_namespace_for_category,
 )
 
@@ -21,6 +23,7 @@ __all__ = [
     "ELIGIBILITY_INTENT",
     "FEE_INTENT",
     "MISSING_FACT_KEYS",
+    "TOPIC_NAMES",
     "VECTOR_NAMESPACES",
     "VISA_CATEGORIES",
     "detect_category",
@@ -29,5 +32,6 @@ __all__ = [
     "missing_fact_key_for_question",
     "missing_required_facts",
     "missing_required_facts_from_facts",
+    "topic_name_for_slug",
     "vector_namespace_for_category",
 ]

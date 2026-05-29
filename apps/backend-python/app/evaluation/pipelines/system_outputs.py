@@ -82,6 +82,8 @@ class EvaluationCase:
     id: str
     question: str
     category: str | None = None
+    topic_slug: str | None = None
+    topic_name: str | None = None
     intent: str | None = None
     difficulty: str | None = None
     tags: list[str] = field(default_factory=list)
@@ -93,6 +95,7 @@ class EvaluationCase:
     expected_tool: str | None = None
     expected_reflection_verdict: str | None = None
     expected_next_action: str | None = None
+    expected_section_path: list[str] = field(default_factory=list)
     expected_carried_facts: dict[str, Any] = field(default_factory=dict)
     turns: list[EvaluationTurn] = field(default_factory=list)
     notes: str = ""
@@ -112,6 +115,8 @@ class EvaluationCase:
             id=str(raw.get("id") or fallback_id),
             question=str(question),
             category=raw.get("category") or raw.get("expected_category"),
+            topic_slug=raw.get("topic_slug"),
+            topic_name=raw.get("topic_name"),
             intent=raw.get("intent") or raw.get("expected_intent") or final_turn.get("expected_intent"),
             difficulty=raw.get("difficulty"),
             tags=list(raw.get("tags") or []),
@@ -126,6 +131,7 @@ class EvaluationCase:
             expected_reflection_verdict=raw.get("expected_reflection_verdict")
             or final_turn.get("expected_reflection_verdict"),
             expected_next_action=raw.get("expected_next_action") or final_turn.get("expected_next_action"),
+            expected_section_path=list(raw.get("expected_section_path") or []),
             expected_carried_facts=dict(raw.get("expected_carried_facts") or {}),
             turns=turns,
             notes=str(raw.get("notes") or ""),
@@ -136,6 +142,8 @@ class EvaluationCase:
             "id": self.id,
             "question": self.question,
             "category": self.category,
+            "topic_slug": self.topic_slug,
+            "topic_name": self.topic_name,
             "intent": self.intent,
             "difficulty": self.difficulty,
             "tags": self.tags,
@@ -147,6 +155,7 @@ class EvaluationCase:
             "expected_tool": self.expected_tool,
             "expected_reflection_verdict": self.expected_reflection_verdict,
             "expected_next_action": self.expected_next_action,
+            "expected_section_path": self.expected_section_path,
             "expected_carried_facts": self.expected_carried_facts,
             "turns": [turn.to_json() for turn in self.turns],
             "notes": self.notes,
@@ -174,6 +183,7 @@ async def generate_system_outputs(
     top_k: int,
     knowledge_base_id: str | None,
     rag_category_mode: str,
+    agent_category_mode: str,
 ) -> list[dict[str, Any]]:
     llm_service = get_llm_service() if SYSTEM_LLM_BASELINE in systems else None
     rag_service = get_rag_service() if SYSTEM_RAG_BASELINE in systems else None
@@ -202,6 +212,7 @@ async def generate_system_outputs(
                         agent_service=agent_service,
                         top_k=top_k,
                         knowledge_base_id=knowledge_base_id,
+                        category_mode=agent_category_mode,
                     )
                 else:
                     raise ValueError(f"Unsupported evaluation system: {system}")
@@ -224,6 +235,7 @@ async def generate_and_write_outputs(
     knowledge_base_id: str | None,
     limit: int | None,
     rag_category_mode: str,
+    agent_category_mode: str = "none",
     run_id: str = DEFAULT_RUN_ID,
 ) -> Path:
     cases = load_cases(cases_path, limit=limit)
@@ -234,6 +246,7 @@ async def generate_and_write_outputs(
         top_k=top_k,
         knowledge_base_id=knowledge_base_id,
         rag_category_mode=rag_category_mode,
+        agent_category_mode=agent_category_mode,
     )
     write_generation_outputs(
         cases=cases,
@@ -244,6 +257,7 @@ async def generate_and_write_outputs(
             "top_k": top_k,
             "knowledge_base_id": knowledge_base_id,
             "rag_category_mode": rag_category_mode,
+            "agent_category_mode": agent_category_mode,
             "systems": systems,
             "run_id": run_dir.name,
         },
@@ -260,6 +274,12 @@ def resolve_run_id(run_id: str) -> str:
     if Path(normalized).name != normalized:
         raise ValueError("run_id must be a single directory name")
     return normalized
+
+
+def default_run_id_from_path(path: Path) -> str:
+    """Use the input file or directory name as a stable evaluation output name."""
+
+    return path.stem if path.suffix else path.name
 
 
 async def run_llm_baseline(*, case: EvaluationCase, llm_service: Any) -> dict[str, Any]:
@@ -325,6 +345,7 @@ async def run_agentic_rag(
     agent_service: Any,
     top_k: int,
     knowledge_base_id: str | None,
+    category_mode: str,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     try:
@@ -339,7 +360,7 @@ async def run_agentic_rag(
                 top_k=top_k,
                 knowledge_base_id=knowledge_base_id,
                 conversation_id=conversation_id,
-                category=case.category,
+                category=case.category if category_mode == "expected" else None,
             )
             conversation_id = response.conversation_id
             response_dict = response.model_dump(mode="json")
@@ -409,6 +430,8 @@ def base_record(
             "system": system,
             "question": case.question,
             "category": case.category,
+            "topic_slug": case.topic_slug,
+            "topic_name": case.topic_name,
             "intent": case.intent,
             "difficulty": case.difficulty,
             "tags": case.tags,

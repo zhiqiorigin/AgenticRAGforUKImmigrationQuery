@@ -10,6 +10,7 @@ from app.domain.immigration.categories import (
     detect_intent,
     missing_required_facts,
     missing_required_facts_from_facts,
+    topic_name_for_slug,
     vector_namespace_for_category,
 )
 
@@ -17,6 +18,8 @@ from app.domain.immigration.categories import (
 @dataclass(frozen=True)
 class AgentRoute:
     category: str | None
+    topic_slug: str | None
+    topic_name: str | None
     selected_namespace: str | None
     intent: str
     extracted_facts: dict[str, Any]
@@ -30,6 +33,10 @@ class AgentRoute:
     @property
     def selected_categories(self) -> list[str]:
         return [self.category] if self.category else []
+
+    @property
+    def selected_topics(self) -> list[str]:
+        return [self.topic_slug] if self.topic_slug else []
 
 
 class AgentRouter:
@@ -46,6 +53,8 @@ class AgentRouter:
         # Routing is deterministic: classify the question, merge any remembered
         # facts, identify what is still missing, then choose the first tool.
         selected_category = category or detect_category(question)
+        selected_topic_slug = selected_category
+        selected_topic_name = topic_name_for_slug(selected_topic_slug)
         selected_namespace = vector_namespace_for_category(selected_category)
         intent = prior_intent or detect_intent(question)
         extracted_facts = {
@@ -71,6 +80,8 @@ class AgentRouter:
 
         return AgentRoute(
             category=selected_category,
+            topic_slug=selected_topic_slug,
+            topic_name=selected_topic_name,
             selected_namespace=selected_namespace,
             intent=intent,
             extracted_facts=extracted_facts,

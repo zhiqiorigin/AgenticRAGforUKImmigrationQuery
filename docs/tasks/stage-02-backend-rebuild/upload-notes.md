@@ -6,21 +6,21 @@
 
 ## Recommended Commit Message
 
-`docs(stage): checkpoint backend-python stage 02`
+`feat(stage-02): harden retrieval and evaluation pipeline`
 
 ## Suggested PR Title
 
-`Stage 02: Backend Python architecture checkpoint`
+`Stage 02: Retrieval and evaluation hardening checkpoint`
 
 ## Suggested PR Summary
 
-- Record the Stage 02 Agentic RAG architecture checkpoint.
-- Summarize the implemented Policy Evidence Agent and bounded Reflection Agent
-  flow.
-- Document the Python API contract, persistence decision, retrieval coverage,
-  residual risks, and latest backend verification result.
-- Keep remaining Stage 02 scope focused on evaluation hardening and imported
-  data validation before Stage 03 Python-BFF integration.
+- Record this as an in-progress Stage 02 improvement, not Stage 02 completion.
+- Add BM25-assisted retrieval, structure-aware Markdown chunking, and stronger
+  citation support for GOV.UK-backed answers.
+- Add RAGAS-style evaluation exports, report generation, expanded final cases,
+  and updated Chinese evaluation guidance.
+- Keep remaining Stage 02 scope focused on calibration, broader route coverage,
+  imported data validation, and final comparison notes.
 
 ## Verification
 
@@ -31,7 +31,7 @@ cd apps/backend-python
 python -m pytest
 ```
 
-Result: `54 passed`, `17 warnings`.
+Result: `99 passed`, `21 warnings`.
 
 Agentic RAG smoke evaluation was attempted but blocked by local PostgreSQL:
 
@@ -45,9 +45,12 @@ environment blocker rather than a policy-behavior failure.
 
 ## Known Follow-Up
 
-- Fix or replace mojibake evaluation documentation and generated-output text.
-- Add reflection-specific metrics and complete the smoke/dev/final evaluation
-  case split.
+- Calibrate LLM-as-judge scores against a small human blind-review sample.
+- Add broader route cases for graduate, health and care worker, dependants, IHS
+  surcharge, priority service, settlement/ILR, refusals, and misleading
+  assumptions.
+- Add reflection-specific approve/revise/clarify/refuse evaluation cases.
+- Run Agentic RAG evaluation when local model/vector data are available.
 - Validate imported `document_chunks.category` values against router
   namespaces.
 - Stage 03 should build the NestJS BFF interface to the stable Python backend.

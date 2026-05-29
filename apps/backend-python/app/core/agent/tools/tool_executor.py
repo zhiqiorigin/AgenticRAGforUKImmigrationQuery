@@ -167,6 +167,9 @@ class AgentToolExecutor:
         response.agent_state.mode = "agentic"
         response.agent_state.intent = route.intent
         response.agent_state.selected_categories = route.selected_categories
+        response.agent_state.selected_topic_slug = route.topic_slug
+        response.agent_state.selected_topic_name = route.topic_name
+        response.agent_state.selected_topics = route.selected_topics
         response.agent_state.selected_namespace = route.selected_namespace
         response.agent_state.selected_tool = (
             VECTOR_RETRIEVAL_TOOL if selected_tool == FEE_RULE_TOOL else selected_tool

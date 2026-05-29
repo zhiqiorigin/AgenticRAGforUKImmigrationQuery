@@ -7,6 +7,7 @@ from app.core.rag.citation_builder import CitationBuilder
 from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
 from app.core.retrieval.grounding import RetrievalGroundingAdvisor
 from app.core.retrieval.service import RetrievalService
+from app.domain.immigration.categories import topic_name_for_slug
 from app.schemas.chat import AgentState, RAGQueryResponse
 
 
@@ -45,11 +46,19 @@ class RAGService:
                 answer="I could not find enough relevant GOV.UK evidence to answer this reliably.",
                 citations=[],
                 retrieval_count=0,
-                agent_state=AgentState(mode="rag"),
+                agent_state=AgentState(
+                    mode="rag",
+                    selected_topic_slug=category,
+                    selected_topic_name=topic_name_for_slug(category),
+                    selected_topics=[category] if category else [],
+                ),
             )
 
         context = "\n\n".join(
             f"[{idx}] {result.title} - {result.section_title or 'Source'}\n"
+            f"Topic: {result.topic_name or result.category or 'unknown'}\n"
+            f"Category path: {self._format_category_path(result.category_path)}\n"
+            f"Section path: {self._format_category_path(result.section_path)}\n"
             f"URL: {result.url}\n{result.content}"
             for idx, result in enumerate(results, start=1)
         )
@@ -71,9 +80,15 @@ class RAGService:
                 mode="rag",
                 needs_clarification=False,
                 selected_categories=[category] if category else [],
+                selected_topic_slug=category,
+                selected_topic_name=topic_name_for_slug(category),
+                selected_topics=[category] if category else [],
                 selected_namespace=namespace,
             ),
         )
+
+    def _format_category_path(self, category_path: list[str]) -> str:
+        return " > ".join(category_path) if category_path else "unknown"
 
 @lru_cache()
 def get_rag_service() -> RAGService:

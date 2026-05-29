@@ -636,6 +636,86 @@ Key findings:
   dropped from the judge summary due to invalid numeric fields.
 
 No code behavior changed in this documentation update.
+
+## Checkpoint 2026-05-26: Layered RAGAS-Style Evaluation Proxies
+
+Improved the Stage 02 Step 2 scoring pipeline using the RAG evaluation notes in
+`docs/Learning/ragevaluation.md`.
+
+Changed evaluation behavior:
+
+- kept Step 2 focused on trace-based layered metrics from the saved RAG run:
+  context precision, context recall, context hit rate, context MRR, answer
+  point recall, latency, cost, and runtime errors;
+- added rule-based failure attribution across retrieval, generation, agent,
+  reflection, and system stages;
+- removed generated HTML charts so outputs stay file-based and easier to
+  inspect through `summary.md`, JSON, JSONL, and CSV;
+- exported `ragas_dataset.jsonl` and `ragas_dataset.csv` with `user_input`,
+  `response`, `retrieved_contexts`, `reference`, `reference_contexts`, and
+  metadata for Step 4 RAGAS runs.
+
+Verification:
+
+```powershell
+cd apps/backend-python
+python -m py_compile app/evaluation/pipelines/score_outputs.py
+python -m pytest tests/test_research_evaluation.py tests/test_judge_outputs.py
+python -m app.evaluation.step2_score_outputs --input-dir app/evaluation/results/system_outputs/current --output-dir app/evaluation/results/_tmp_ragas_score_check
+```
+
+Results:
+
+- `py_compile` passed;
+- `17 passed`, `1 warning`;
+- Step 2 regenerated scored outputs, human review files, and the new
+  RAGAS-compatible export files from existing system outputs.
+
+## Checkpoint 2026-05-26: Step 4 RAGAS Adapter And 0-1 Score Normalization
+
+Added real RAGAS framework integration after the deterministic Step 2 scoring
+stage. Step 4 is now the main semantic comparison stage; Step 3 judge remains
+an optional scenario-specific review layer.
+
+Changed evaluation behavior:
+
+- added `step4_run_ragas_scores.py` and `pipelines/ragas_outputs.py`;
+- Step 4 reads Step 2 `ragas_dataset.jsonl`;
+- default RAGAS metrics are `context_precision`, `context_recall`,
+  `faithfulness`, and `answer_relevancy`;
+- Step 4 writes `ragas_scores.json`, `ragas_scores.jsonl`,
+  `ragas_summary.json`, `ragas_review.csv`, and `summary.md`;
+- Step 4 supports `--dry-run` to verify inputs without calling RAGAS / LLM;
+- Step 3 judge outputs use the 0 / 0.5 / 1 rubric from the RAG evaluation
+  notes and remain useful for optional UK visa scenario review;
+- `ragas` and `datasets` were added to Python backend requirements.
+
+Verification:
+
+```powershell
+cd apps/backend-python
+python -m pip install ragas datasets
+python -m py_compile app/evaluation/pipelines/score_outputs.py app/evaluation/pipelines/judge_outputs.py app/evaluation/pipelines/ragas_outputs.py app/evaluation/step4_run_ragas_scores.py
+python -m pytest tests/test_research_evaluation.py tests/test_judge_outputs.py tests/test_ragas_outputs.py
+python -m app.evaluation.step2_score_outputs --input-dir app/evaluation/results/system_outputs/current --output-dir app/evaluation/results/_tmp_norm_score_check
+python -m app.evaluation.step4_run_ragas_scores --input-dir app/evaluation/results/_tmp_norm_score_check/current --output-dir app/evaluation/results/_tmp_ragas_step4_check --dry-run --limit 2
+```
+
+Results:
+
+- installed `ragas 0.4.3`;
+- `py_compile` passed;
+- `20 passed`, `1 warning`;
+- Step 2 generated normalized scoring output and RAGAS export;
+- Step 4 dry-run generated RAGAS output files from the Step 2 export.
+
+Residual risk:
+
+- installing RAGAS upgraded `rich` to `14.3.4`, while the current global
+  environment has `streamlit 1.37.1` requiring `rich<14`. This did not break
+  the backend evaluation tests above, but the environment conflict should be
+  isolated with a virtual environment if Streamlit tools are used in the same
+  Python environment.
 ## Checkpoint 2026-05-25: Dev Evaluation Improvement Tasks Implemented
 
 Implemented the first-pass fixes from the Stage 02 evaluation improvement

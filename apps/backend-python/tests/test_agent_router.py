@@ -6,6 +6,9 @@ def test_agent_router_exposes_fee_route_state_for_specific_family_question():
     route = AgentRouter().route("I want to join my spouse from outside the UK. How much does a family visa cost?")
 
     assert route.category == "family-visas"
+    assert route.topic_slug == "family-visas"
+    assert route.topic_name == "Family in the UK"
+    assert route.selected_topics == ["family-visas"]
     assert route.selected_namespace == "family-visas"
     assert route.intent == "fees"
     assert route.extracted_facts == {
@@ -36,6 +39,8 @@ def test_agent_router_extracts_student_cas_without_forcing_document_clarificatio
     route = AgentRouter().route("What documents do I need for a Student visa if I already have a CAS?")
 
     assert route.category == "student-visas"
+    assert route.topic_slug == "student-visas"
+    assert route.topic_name == "Study in the UK"
     assert route.selected_namespace == "student-visas"
     assert route.intent == "documents"
     assert route.extracted_facts == {"has_cas": True}
@@ -116,6 +121,8 @@ def test_agent_router_merges_visitor_purpose_and_duration_for_multi_turn_general
     )
 
     assert route.category == "tourist-short-stay-visas"
+    assert route.topic_slug == "tourist-short-stay-visas"
+    assert route.topic_name == "Visit the UK"
     assert route.intent == "general"
     assert route.extracted_facts == {
         "visit_purpose": "holiday",

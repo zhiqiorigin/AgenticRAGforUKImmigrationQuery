@@ -165,8 +165,7 @@ Python-BFF integration.
       `judge_scores.json`, `judge_summary.json`, `judge_review.csv`,
       `judge_blind_payloads.json`, `judge_blind_key.json`, `judge_prompt.md`,
       and `config.json`.
-- [ ] Add judge-score sections in `charts.html` after judge metrics are
-      calibrated against a human-review sample.
+- [x] Keep evaluation outputs file-based and omit generated HTML charts.
 - [ ] Calibrate LLM-as-judge scores against a small human blind-review sample.
 - [x] Add an evaluation next-steps guide describing the required sequence,
       outputs, judge-agent design, and rerun rules.
@@ -286,6 +285,11 @@ Python-BFF integration.
 - [ ] Keep blind human review workflow for final answer-quality evidence.
 - [ ] Treat automatic metrics as regression and diagnostic evidence unless the
       chosen evaluation methodology says otherwise.
+- [x] Add RAGAS-style layered evaluation proxies and RAGAS-compatible exports
+      so retrieval quality, answer coverage, context quality, and failure
+      attribution can be inspected before running external judge/RAGAS tools.
+- [x] Promote Step 4 RAGAS framework scoring over Step 2 exports as the main
+      semantic comparison stage, with Step 3 judge kept as optional review.
 - [ ] Update stale deferred-gap notes so they match the implemented bounded
       revise loop and current evaluation-first priority.
 
@@ -294,10 +298,10 @@ Python-BFF integration.
 - [x] `python -m pytest` passes from `apps/backend-python`.
 - [x] Agentic RAG smoke evaluation runs or blocker is documented.
 - [x] Backend docs are readable and current.
-- [ ] Selected evaluation metrics are documented with paper-backed rationale and
+- [x] Selected evaluation metrics are documented with paper-backed rationale and
       connected to the final smoke/dev/final case split.
 - [x] Reflection Agent verdict paths are covered by focused tests.
 - [x] Revise loop is bounded and covered by tests.
-- [ ] Evaluation outputs can guide Agentic RAG improvement priorities.
+- [x] Evaluation outputs can guide Agentic RAG improvement priorities.
 - [x] Python API notes are ready for Stage 03 Python-BFF integration.
 - [x] Residual risks are recorded before Stage 03.

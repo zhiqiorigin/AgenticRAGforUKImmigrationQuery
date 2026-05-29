@@ -20,8 +20,8 @@ reflection feedback, and evaluation metrics that can support the thesis.
 
 ## Current Status
 
-Status: architecture implementation checkpoint ready; evaluation hardening
-remains active.
+Status: retrieval and evaluation hardening checkpoint active; Stage 02 remains
+in progress.
 
 ## Branch
 
@@ -47,8 +47,8 @@ Command run from `apps/backend-python`:
 python -m pytest
 ```
 
-Latest recorded result after the bounded revise-loop and package-boundary
-refactor: 54 passed, 17 warnings.
+Latest recorded result after the retrieval, chunking, citation, and evaluation
+hardening pass: 99 passed, 21 warnings.
 
 Warnings to handle during this stage:
 
@@ -190,7 +190,8 @@ Completed in this slice:
 
 Later implementation checkpoints in `review.md` record the bounded revise loop,
 agent package reorganization, core reusable service moves, Python API contract,
-retrieval coverage review, and the latest `54 passed` pytest result.
+retrieval coverage review, GOV.UK chunking/retrieval hardening, RAGAS-style
+evaluation outputs, and the latest `99 passed` pytest result.
 
 ## Next Stage
 

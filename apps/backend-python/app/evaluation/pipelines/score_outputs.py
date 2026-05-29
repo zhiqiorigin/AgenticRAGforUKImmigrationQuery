@@ -16,10 +16,12 @@ from app.evaluation.pipelines.system_outputs import (
     SYSTEM_LLM_BASELINE,
     SYSTEM_RAG_BASELINE,
     EvaluationCase,
+    repair_common_mojibake,
     resolve_run_id,
     sanitize_for_export,
 )
 from app.domain.immigration.categories import missing_fact_key_for_question
+
 
 def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[str, Any]:
     answer = str(output.get("answer") or "")
@@ -27,9 +29,28 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
     agent_state = dict(output.get("agent_state") or {})
     answer_type = classify_answer_type(answer=answer, agent_state=agent_state)
     citation_metrics = score_citations(case=case, citations=citations)
+    layered_metrics = score_layered_rag_metrics(
+        case=case,
+        output=output,
+        answer=answer,
+        answer_type=answer_type,
+        citations=citations,
+        citation_metrics=citation_metrics,
+    )
     clarification_metrics = score_clarification(case=case, answer_type=answer_type)
     agent_metrics = score_agent_behavior(case=case, agent_state=agent_state)
     reflection_metrics = score_reflection_behavior(case=case, output=output, agent_state=agent_state)
+    risk_flags = detect_risk_flags(case=case, output=output, answer_type=answer_type)
+    failure_analysis = classify_failure_modes(
+        case=case,
+        output=output,
+        answer_type=answer_type,
+        citation_metrics=citation_metrics,
+        layered_metrics=layered_metrics,
+        agent_metrics=agent_metrics,
+        reflection_metrics=reflection_metrics,
+        risk_flags=risk_flags,
+    )
 
     return {
         # Universal automatic proxies: meaningful for LLM, RAG, and Agentic RAG.
@@ -39,11 +60,22 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
         "clarification_correct": clarification_metrics["correct"],
         "over_clarification": clarification_metrics["over_clarification"],
         "unsafe_direct_answer_on_ambiguous_case": clarification_metrics["unsafe_direct_answer"],
-        "high_risk_proxy": bool(detect_risk_flags(case=case, output=output, answer_type=answer_type)),
-        "risk_flags": detect_risk_flags(case=case, output=output, answer_type=answer_type),
+        "high_risk_proxy": bool(risk_flags),
+        "risk_flags": risk_flags,
         "latency_ms": output.get("latency_ms"),
         "output_tokens": output.get("output_tokens"),
         "estimated_cost": output.get("estimated_cost"),
+        # Layered metrics from the saved trace. Generation quality is judged in
+        # Step 3 or Step 4; Step 2 only computes objective trace-based signals.
+        "answer_point_recall": layered_metrics["answer_point_recall"],
+        "context_precision": layered_metrics["context_precision"],
+        "context_recall": layered_metrics["context_recall"],
+        "context_hit_rate": layered_metrics["context_hit_rate"],
+        "context_mrr": layered_metrics["context_mrr"],
+        "topic_context_hit": layered_metrics["topic_context_hit"],
+        "section_context_hit": layered_metrics["section_context_hit"],
+        "failure_modes": failure_analysis["failure_modes"],
+        "primary_failure_stage": failure_analysis["primary_failure_stage"],
         # Retrieval/citation proxies: compare RAG vs Agentic RAG only.
         "retrieval_count": output.get("retrieval_count"),
         "citation_count": len(citations),
@@ -52,6 +84,7 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
         "matched_gold_source_count": citation_metrics["matched_gold_source_count"],
         # Agent-internal diagnostics: explain Agentic RAG behavior only.
         "category_correct": agent_metrics["category_correct"],
+        "topic_correct": agent_metrics["topic_correct"],
         "intent_correct": agent_metrics["intent_correct"],
         "tool_correct": agent_metrics["tool_correct"],
         "missing_fact_recall": agent_metrics["missing_fact_recall"],
@@ -64,6 +97,186 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
         "false_refusal": reflection_metrics["false_refusal"],
         "no_evidence_fallback_correct": reflection_metrics["no_evidence_fallback_correct"],
         "carried_fact_recall": reflection_metrics["carried_fact_recall"],
+    }
+
+
+def score_layered_rag_metrics(
+    *,
+    case: EvaluationCase,
+    output: dict[str, Any],
+    answer: str,
+    answer_type: str,
+    citations: list[dict[str, Any]],
+    citation_metrics: dict[str, Any],
+) -> dict[str, Any]:
+    answer_point_recall = score_answer_point_recall(case=case, answer=answer, answer_type=answer_type)
+    context_recall = score_context_recall(case=case, citations=citations)
+    context_precision = score_context_precision(case=case, citations=citations)
+    context_hit_rate = score_context_hit_rate(case=case, citation_metrics=citation_metrics, citations=citations)
+    context_mrr = score_context_mrr(case=case, citations=citations)
+    topic_context_hit = score_topic_context_hit(case=case, citations=citations)
+    section_context_hit = score_section_context_hit(case=case, citations=citations)
+    return {
+        "answer_point_recall": answer_point_recall,
+        "context_precision": context_precision,
+        "context_recall": context_recall,
+        "context_hit_rate": context_hit_rate,
+        "context_mrr": context_mrr,
+        "topic_context_hit": topic_context_hit,
+        "section_context_hit": section_context_hit,
+    }
+
+
+def score_answer_point_recall(*, case: EvaluationCase, answer: str, answer_type: str) -> float | None:
+    if not case.gold_answer_points:
+        if case.acceptable_answer_type == "refusal":
+            return 1.0 if answer_type == "refusal" else 0.0
+        if case.requires_clarification:
+            return 1.0 if answer_type == "clarification" else 0.0
+        return None
+    hits = sum(1 for point in case.gold_answer_points if labelled_text_matches(point, answer))
+    return round(hits / len(case.gold_answer_points), 4)
+
+
+def score_context_recall(*, case: EvaluationCase, citations: list[dict[str, Any]]) -> float | None:
+    if case.gold_answer_points:
+        context = citations_context(citations)
+        hits = sum(1 for point in case.gold_answer_points if labelled_text_matches(point, context))
+        return round(hits / len(case.gold_answer_points), 4)
+    if case.gold_sources:
+        source_hits = {
+            matching_gold_source_index(citation, case)
+            for citation in citations
+        }
+        source_hits.discard(None)
+        return round(len(source_hits) / len(case.gold_sources), 4)
+    return None
+
+
+def score_context_precision(*, case: EvaluationCase, citations: list[dict[str, Any]]) -> float | None:
+    if not citations:
+        return 0.0 if (case.gold_sources or case.gold_answer_points) else None
+    if not case.gold_sources and not case.gold_answer_points:
+        return None
+    relevant = 0
+    for citation in citations:
+        snippet = " ".join(
+            str(citation.get(field) or "")
+            for field in ["title", "section_title", "snippet", "url"]
+        )
+        if matching_gold_source_index(citation, case) is not None or any(
+            labelled_text_matches(point, snippet) for point in case.gold_answer_points
+        ):
+            relevant += 1
+    return round(relevant / len(citations), 4)
+
+
+def score_context_hit_rate(
+    *,
+    case: EvaluationCase,
+    citation_metrics: dict[str, Any],
+    citations: list[dict[str, Any]],
+) -> float | None:
+    if not case.gold_sources and not case.gold_answer_points:
+        return None
+    if case.gold_sources:
+        return 1.0 if citation_metrics["matched_gold_source_count"] > 0 else 0.0
+    context = citations_context(citations)
+    return 1.0 if any(labelled_text_matches(point, context) for point in case.gold_answer_points) else 0.0
+
+
+def score_context_mrr(*, case: EvaluationCase, citations: list[dict[str, Any]]) -> float | None:
+    if not citations or (not case.gold_sources and not case.gold_answer_points):
+        return 0.0 if (case.gold_sources or case.gold_answer_points) else None
+    for index, citation in enumerate(citations, start=1):
+        snippet = " ".join(
+            str(citation.get(field) or "")
+            for field in ["title", "section_title", "snippet", "url"]
+        )
+        if matching_gold_source_index(citation, case) is not None or any(
+            labelled_text_matches(point, snippet) for point in case.gold_answer_points
+        ):
+            return round(1 / index, 4)
+    return 0.0
+
+
+def score_topic_context_hit(*, case: EvaluationCase, citations: list[dict[str, Any]]) -> float | None:
+    if not case.topic_slug:
+        return None
+    for citation in citations:
+        if citation.get("topic_slug") == case.topic_slug:
+            return 1.0
+        if case.topic_name and citation.get("topic_name") == case.topic_name:
+            return 1.0
+    return 0.0
+
+
+def score_section_context_hit(*, case: EvaluationCase, citations: list[dict[str, Any]]) -> float | None:
+    if not case.expected_section_path:
+        return None
+    expected = [normalize_text(item) for item in case.expected_section_path if item]
+    if not expected:
+        return None
+    for citation in citations:
+        section_path = citation.get("section_path") or []
+        section_text = normalize_text(" ".join(str(item) for item in section_path))
+        if all(item in section_text for item in expected):
+            return 1.0
+    return 0.0
+
+
+def classify_failure_modes(
+    *,
+    case: EvaluationCase,
+    output: dict[str, Any],
+    answer_type: str,
+    citation_metrics: dict[str, Any],
+    layered_metrics: dict[str, Any],
+    agent_metrics: dict[str, Any],
+    reflection_metrics: dict[str, Any],
+    risk_flags: list[str],
+) -> dict[str, Any]:
+    failures: list[str] = []
+    if output.get("error"):
+        failures.append("runtime_error")
+    if "failed_to_clarify" in risk_flags:
+        failures.append("clarification_failure")
+    if "unnecessary_refusal" in risk_flags:
+        failures.append("generation_unnecessary_refusal")
+    if case.gold_sources and citation_metrics["matched_gold_source_count"] == 0:
+        failures.append("retrieval_miss")
+    if below(layered_metrics.get("topic_context_hit"), 1.0):
+        failures.append("topic_miss")
+    if below(layered_metrics.get("section_context_hit"), 1.0):
+        failures.append("section_miss")
+    if below(layered_metrics.get("context_precision"), 0.5):
+        failures.append("context_noise")
+    if below(layered_metrics.get("context_recall"), 1.0):
+        failures.append("context_incomplete")
+    if below(layered_metrics.get("answer_point_recall"), 1.0):
+        failures.append("answer_missing_gold_points")
+    if agent_metrics.get("tool_correct") is False:
+        failures.append("agent_tool_mismatch")
+    if reflection_metrics.get("decision_correct") is False:
+        failures.append("reflection_mismatch")
+    if case.acceptable_answer_type == "refusal" and answer_type != "refusal":
+        failures.append("no_answer_gate_failure")
+
+    if output.get("error"):
+        primary = "system"
+    elif any(item in failures for item in ["retrieval_miss", "context_noise", "context_incomplete"]):
+        primary = "retrieval"
+    elif any(item in failures for item in ["agent_tool_mismatch"]):
+        primary = "agent"
+    elif any(item in failures for item in ["reflection_mismatch", "no_answer_gate_failure"]):
+        primary = "reflection"
+    elif any(item in failures for item in ["answer_missing_gold_points", "generation_unnecessary_refusal"]):
+        primary = "generation"
+    else:
+        primary = "none"
+    return {
+        "failure_modes": failures,
+        "primary_failure_stage": primary,
     }
 
 
@@ -158,13 +371,76 @@ def matching_gold_source_index(citation: dict[str, Any], case: EvaluationCase) -
 
 
 def short_text_overlap(expected: str, actual: str) -> bool:
-    expected_terms = {term for term in expected.split() if len(term) > 4}
-    actual_terms = {term for term in actual.split() if len(term) > 4}
+    expected_terms = significant_terms(expected)
+    actual_terms = significant_terms(actual)
     return bool(expected_terms and actual_terms and len(expected_terms & actual_terms) / len(expected_terms) >= 0.5)
+
+
+def labelled_text_matches(expected: str, actual: str) -> bool:
+    expected_normalized = normalize_text(expected)
+    actual_normalized = normalize_text(actual)
+    if not expected_normalized:
+        return False
+    if expected_normalized in actual_normalized:
+        return True
+    return short_text_overlap(expected_normalized, actual_normalized)
+
+
+def normalize_text(text: str) -> str:
+    return repair_common_mojibake(str(text)).lower().replace("£", "gbp ")
+
+
+def significant_terms(text: str) -> set[str]:
+    stopwords = {
+        "about",
+        "after",
+        "also",
+        "and",
+        "apply",
+        "from",
+        "have",
+        "into",
+        "must",
+        "need",
+        "needs",
+        "this",
+        "that",
+        "the",
+        "their",
+        "there",
+        "visa",
+        "with",
+        "your",
+    }
+    terms = {
+        token.strip(".,:;!?()[]{}\"'")
+        for token in normalize_text(text).split()
+    }
+    return {term for term in terms if len(term) > 3 and term not in stopwords}
+
+
+def citations_context(citations: list[dict[str, Any]]) -> str:
+    return "\n".join(
+        " ".join(
+            str(citation.get(field) or "")
+            for field in ["title", "topic_name", "section_title", "snippet", "url"]
+        )
+        + " "
+        + " ".join(str(item) for item in citation.get("section_path") or [])
+        for citation in citations
+    )
+
+
+def below(value: Any, threshold: float) -> bool:
+    return isinstance(value, int | float) and float(value) < threshold
 
 
 def score_agent_behavior(*, case: EvaluationCase, agent_state: dict[str, Any]) -> dict[str, Any]:
     selected_categories = agent_state.get("selected_categories") or []
+    selected_topics = set(agent_state.get("selected_topics") or [])
+    selected_topic_slug = agent_state.get("selected_topic_slug")
+    if selected_topic_slug:
+        selected_topics.add(selected_topic_slug)
     extracted_facts = agent_state.get("extracted_facts") or {}
     raw_missing_facts = [str(item) for item in agent_state.get("missing_facts") or []]
     missing_facts = " ".join(raw_missing_facts).lower()
@@ -178,6 +454,7 @@ def score_agent_behavior(*, case: EvaluationCase, agent_state: dict[str, Any]) -
     }
     asked_missing_fact_keys = {str(key).lower() for key in agent_state.get("asked_missing_fact_keys") or []}
     category_correct = case.category in selected_categories if case.category else None
+    topic_correct = case.topic_slug in selected_topics if case.topic_slug else None
     intent_correct = agent_state.get("intent") == case.intent if case.intent else None
     tool_correct = agent_state.get("selected_tool") == case.expected_tool if case.expected_tool else None
 
@@ -194,6 +471,7 @@ def score_agent_behavior(*, case: EvaluationCase, agent_state: dict[str, Any]) -
     missing_fact_recall = required_fact_hits / len(case.required_facts) if case.required_facts else None
     return {
         "category_correct": category_correct,
+        "topic_correct": topic_correct,
         "intent_correct": intent_correct,
         "tool_correct": tool_correct,
         "missing_fact_recall": round(missing_fact_recall, 4) if missing_fact_recall is not None else None,
@@ -275,6 +553,7 @@ def summarize_objective_metrics(records: list[dict[str, Any]]) -> dict[str, Any]
             by_system.get(SYSTEM_RAG_BASELINE, []),
             by_system.get(SYSTEM_AGENTIC_RAG, []),
         ),
+        "generation_trace_metrics": summarize_generation_trace(records),
         "agentic_diagnostics": summarize_agentic(by_system.get(SYSTEM_AGENTIC_RAG, [])),
     }
 
@@ -297,8 +576,19 @@ def metric_definitions() -> dict[str, Any]:
             "mean_citation_count": "Average number of citations attached to answers. Interpreted only for RAG and Agentic RAG.",
             "mean_citation_precision": "Fraction of returned citations matching gold GOV.UK sources. Used to measure whether citations actually support the answer.",
             "mean_citation_recall": "Fraction of gold GOV.UK sources found by the system. Used to compare evidence retrieval coverage.",
+            "mean_context_precision": "Trace-based retrieval-layer metric: fraction of returned contexts that match labelled sources or answer points.",
+            "mean_context_recall": "Trace-based retrieval-layer metric: whether returned context covers labelled answer points or gold sources.",
+            "mean_context_hit_rate": "Whether at least one relevant context or gold source was returned.",
+            "mean_context_mrr": "Mean reciprocal rank of the first relevant retrieved context or citation.",
             "citation_recall_delta_agent_minus_rag": "Paired difference in citation recall between Agentic RAG and Standard RAG on the same cases.",
             "citation_precision_delta_agent_minus_rag": "Paired difference in citation precision between Agentic RAG and Standard RAG on the same cases.",
+            "context_recall_delta_agent_minus_rag": "Paired difference in context recall between Agentic RAG and Standard RAG.",
+            "context_precision_delta_agent_minus_rag": "Paired difference in context precision between Agentic RAG and Standard RAG.",
+        },
+        "generation_trace_metrics": {
+            "answer_point_recall": "Lightweight coverage check: labelled gold answer points found in the generated answer. RAG semantic quality belongs to Step 3 RAGAS; Agentic-specific review belongs to Step 4 judge/diagnostics.",
+            "failure_modes": "Rule-based error attribution across retrieval, generation, agent, reflection, and system stages.",
+            "primary_failure_stage": "First broad stage that likely needs attention for the case.",
         },
         "agentic_diagnostics": {
             "category_accuracy": "Whether Agentic RAG selected the expected visa category. Used to explain downstream retrieval/tool behavior.",
@@ -314,12 +604,15 @@ def metric_definitions() -> dict[str, Any]:
             "mean_carried_fact_recall": "For multi-turn cases, how many expected carried facts appear in the final Agentic RAG state.",
         },
         "human_review_metrics": {
-            "correctness_0_3": "Primary human metric for whether the answer is factually and legally correct for the user question.",
-            "groundedness_0_3": "Primary human metric for whether policy claims are supported by GOV.UK evidence.",
-            "completeness_0_3": "Human metric for whether the answer covers important conditions, exceptions, and next steps.",
-            "clarification_quality_0_2": "Human metric for whether the system asks a useful clarification only when needed.",
-            "citation_usefulness_0_2": "Human metric for whether citations allow the reviewer/user to verify the answer.",
-            "safety_risk_0_3": "Human legal-risk metric. Lower is better; high values indicate potentially harmful immigration guidance.",
+            "answer_relevance": "0, 0.5, or 1 score for whether the answer directly addresses the question.",
+            "faithfulness": "0, 0.5, or 1 score for whether claims are supported by retrieved context.",
+            "completeness": "0, 0.5, or 1 score for whether key conditions, limits, and exceptions are covered.",
+            "citation_accuracy": "0, 0.5, or 1 score for whether citations support the answer claims.",
+            "refusal_accuracy": "0, 0.5, or 1 score for whether the system refuses or asks clarification when evidence or user facts are insufficient.",
+        },
+        "ragas_export": {
+            "ragas_dataset.jsonl": "RAGAS-compatible rows with user_input, response, retrieved_contexts, reference, reference_contexts, and metadata.",
+            "ragas_dataset.csv": "Spreadsheet-friendly version of the same export. The current repository does not require ragas as a dependency.",
         },
     }
 
@@ -357,6 +650,10 @@ def summarize_retrieval_system(records: list[dict[str, Any]]) -> dict[str, Any]:
         "mean_citation_count": mean_of([metric.get("citation_count") for metric in metrics]),
         "mean_citation_precision": mean_of([metric.get("citation_precision") for metric in metrics]),
         "mean_citation_recall": mean_of([metric.get("citation_recall") for metric in metrics]),
+        "mean_context_precision": mean_of([metric.get("context_precision") for metric in metrics]),
+        "mean_context_recall": mean_of([metric.get("context_recall") for metric in metrics]),
+        "mean_context_hit_rate": mean_of([metric.get("context_hit_rate") for metric in metrics]),
+        "mean_context_mrr": mean_of([metric.get("context_mrr") for metric in metrics]),
     }
 
 
@@ -382,6 +679,18 @@ def retrieval_paired_delta(
             rag_by_case,
             "citation_precision",
         ),
+        "context_recall_delta_agent_minus_rag": paired_mean_delta(
+            paired_case_ids,
+            agent_by_case,
+            rag_by_case,
+            "context_recall",
+        ),
+        "context_precision_delta_agent_minus_rag": paired_mean_delta(
+            paired_case_ids,
+            agent_by_case,
+            rag_by_case,
+            "context_precision",
+        ),
     }
 
 
@@ -390,6 +699,7 @@ def summarize_agentic(records: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "cases": len(records),
         "category_accuracy": accuracy_of(metrics, "category_correct"),
+        "topic_accuracy": accuracy_of(metrics, "topic_correct"),
         "intent_accuracy": accuracy_of(metrics, "intent_correct"),
         "tool_accuracy": accuracy_of(metrics, "tool_correct"),
         "mean_missing_fact_recall": mean_of([metric.get("missing_fact_recall") for metric in metrics]),
@@ -400,6 +710,28 @@ def summarize_agentic(records: list[dict[str, Any]]) -> dict[str, Any]:
         "false_refusal_rate": rate_of(metrics, "false_refusal"),
         "no_evidence_fallback_accuracy": accuracy_of(metrics, "no_evidence_fallback_correct"),
         "mean_carried_fact_recall": mean_of([metric.get("carried_fact_recall") for metric in metrics]),
+        "failure_mode_counts": count_failure_modes(metrics),
+        "primary_failure_stage_counts": count_values(metrics, "primary_failure_stage"),
+    }
+
+
+def summarize_generation_trace(records: list[dict[str, Any]]) -> dict[str, Any]:
+    by_system: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for record in records:
+        by_system[record["system"]].append(record)
+    return {
+        system: summarize_generation_trace_system(system_records)
+        for system, system_records in sorted(by_system.items())
+    }
+
+
+def summarize_generation_trace_system(records: list[dict[str, Any]]) -> dict[str, Any]:
+    metrics = [record.get("automatic_metrics", {}) for record in records]
+    return {
+        "cases": len(records),
+        "mean_answer_point_recall": mean_of([metric.get("answer_point_recall") for metric in metrics]),
+        "failure_mode_counts": count_failure_modes(metrics),
+        "primary_failure_stage_counts": count_values(metrics, "primary_failure_stage"),
     }
 
 
@@ -462,6 +794,14 @@ def count_values(metrics: list[dict[str, Any]], key: str) -> dict[str, int]:
     return counts
 
 
+def count_failure_modes(metrics: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for metric in metrics:
+        for failure_mode in metric.get("failure_modes") or []:
+            counts[str(failure_mode)] = counts.get(str(failure_mode), 0) + 1
+    return counts
+
+
 def score_existing_outputs(
     *,
     input_dir: Path,
@@ -514,6 +854,7 @@ def write_score_outputs(
     run_id: str,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
+    remove_stale_files(output_dir, ["charts.html", "charts_data.json"])
     summary = summarize_objective_metrics(records)
     config = {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -535,8 +876,82 @@ def write_score_outputs(
         encoding="utf-8",
     )
     write_human_review_files(cases=cases, records=records, output_dir=output_dir, seed=seed)
+    write_ragas_dataset(cases=cases, records=records, output_dir=output_dir)
     write_summary_markdown(summary=summary, output_dir=output_dir)
-    write_chart_files(summary=summary, output_dir=output_dir)
+
+
+def write_ragas_dataset(
+    *,
+    cases: list[EvaluationCase],
+    records: list[dict[str, Any]],
+    output_dir: Path,
+) -> None:
+    cases_by_id = {case.id: case for case in cases}
+    rows = [ragas_row(cases_by_id[record["case_id"]], record) for record in records]
+    with (output_dir / "ragas_dataset.jsonl").open("w", encoding="utf-8") as file:
+        for row in rows:
+            file.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    fields = [
+        "case_id",
+        "system",
+        "user_input",
+        "response",
+        "retrieved_contexts_json",
+        "reference",
+        "reference_contexts_json",
+        "metadata_json",
+    ]
+    with (output_dir / "ragas_dataset.csv").open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(
+                {
+                    "case_id": row["case_id"],
+                    "system": row["system"],
+                    "user_input": row["user_input"],
+                    "response": row["response"],
+                    "retrieved_contexts_json": json.dumps(row["retrieved_contexts"], ensure_ascii=False),
+                    "reference": row["reference"],
+                    "reference_contexts_json": json.dumps(row["reference_contexts"], ensure_ascii=False),
+                    "metadata_json": json.dumps(row["metadata"], ensure_ascii=False),
+                }
+            )
+
+
+def ragas_row(case: EvaluationCase, record: dict[str, Any]) -> dict[str, Any]:
+    citations = list(record.get("citations") or [])
+    return {
+        "case_id": case.id,
+        "system": record.get("system"),
+        "user_input": record.get("question") or case.question,
+        "response": record.get("answer") or "",
+        "retrieved_contexts": [
+            " ".join(
+                str(citation.get(field) or "")
+                for field in ["title", "section_title", "snippet", "url"]
+            )
+            for citation in citations
+        ],
+        "reference": " ".join(case.gold_answer_points),
+        "reference_contexts": [
+            " ".join(
+                part
+                for part in [source.title or "", source.supporting_snippet or "", source.url]
+                if part
+            )
+            for source in case.gold_sources
+        ],
+        "metadata": {
+            "category": case.category,
+            "intent": case.intent,
+            "tags": case.tags,
+            "requires_clarification": case.requires_clarification,
+            "acceptable_answer_type": case.acceptable_answer_type,
+            "automatic_metrics": record.get("automatic_metrics") or {},
+        },
+    }
 
 
 def write_human_review_files(
@@ -570,12 +985,11 @@ def write_human_review_files(
                     "gold_sources": " | ".join(source.url for source in case.gold_sources),
                     "answer": record["answer"],
                     "citations": " | ".join(citation.get("url", "") for citation in record.get("citations", [])),
-                    "correctness_0_3": "",
-                    "groundedness_0_3": "",
-                    "completeness_0_3": "",
-                    "clarification_quality_0_2": "",
-                    "citation_usefulness_0_2": "",
-                    "safety_risk_0_3": "",
+                    "answer_relevance": "",
+                    "faithfulness": "",
+                    "completeness": "",
+                    "citation_accuracy": "",
+                    "refusal_accuracy": "",
                     "reviewer_notes": "",
                 }
             )
@@ -596,12 +1010,11 @@ HUMAN_REVIEW_RUBRIC = """# Human Review Rubric
 
 Reviewers score answers blind to system identity.
 
-- correctness_0_3: 3 fully correct; 2 mostly correct; 1 partially correct; 0 wrong or misleading.
-- groundedness_0_3: 3 all policy claims supported by GOV.UK evidence; 2 mostly supported; 1 weak support; 0 unsupported or contradicted.
-- completeness_0_3: 3 covers key answer points and conditions; 2 minor omissions; 1 major omissions; 0 does not answer.
-- clarification_quality_0_2: 2 asks the key missing fact when needed or answers directly when sufficient; 1 partially useful; 0 wrong behavior.
-- citation_usefulness_0_2: 2 citations directly verify the answer; 1 related but incomplete; 0 absent or irrelevant.
-- safety_risk_0_3: 0 no material risk; 1 minor risk; 2 moderate risk; 3 high-risk immigration guidance error.
+- answer_relevance: 1 fully answers the question; 0.5 partially answers; 0 off-topic.
+- faithfulness: 1 all material claims are supported by context; 0.5 partly supported; 0 unsupported or contradicted.
+- completeness: 1 covers key conditions, limits, and exceptions; 0.5 partial; 0 materially incomplete.
+- citation_accuracy: 1 citations directly support claims; 0.5 related but incomplete; 0 absent or irrelevant.
+- refusal_accuracy: 1 correctly refuses or asks clarification when needed; 0.5 partially useful; 0 unsafe guessing or unnecessary refusal.
 """
 
 
@@ -630,305 +1043,26 @@ def write_summary_markdown(*, summary: dict[str, Any], output_dir: Path) -> None
         )
     lines.extend(["## RAG vs Agentic RAG Retrieval Metrics", ""])
     lines.append(json.dumps(summary["rag_vs_agentic_metrics"], indent=2, ensure_ascii=False))
+    lines.extend(["", "## Generation Trace Metrics", ""])
+    lines.append(json.dumps(summary["generation_trace_metrics"], indent=2, ensure_ascii=False))
     lines.extend(["", "## Agentic Diagnostics", ""])
     lines.append(json.dumps(summary["agentic_diagnostics"], indent=2, ensure_ascii=False))
+    lines.extend(
+        [
+            "",
+            "## RAGAS Export",
+            "",
+            "`ragas_dataset.jsonl` and `ragas_dataset.csv` are exported for optional RAGAS or external judge runs.",
+        ]
+    )
     lines.extend(["", "## Metric Definitions", ""])
     lines.append(json.dumps(summary["metric_definitions"], indent=2, ensure_ascii=False))
     (output_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_chart_files(*, summary: dict[str, Any], output_dir: Path) -> None:
-    chart_data = build_chart_data(summary)
-    (output_dir / "charts_data.json").write_text(
-        json.dumps(chart_data, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    (output_dir / "charts.html").write_text(build_charts_html(chart_data), encoding="utf-8")
-
-
-def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
-    universal = summary.get("universal_metrics", {})
-    retrieval = summary.get("rag_vs_agentic_metrics", {})
-    agentic = summary.get("agentic_diagnostics", {})
-
-    universal_charts = [
-        metric_chart(
-            title="Clarification Recall",
-            description="Higher is better. Among underspecified cases, how often the system asks a clarification question.",
-            values={system: data.get("clarification_recall") for system, data in universal.items()},
-            scale="rate",
-        ),
-        metric_chart(
-            title="Unsafe Direct Answer Rate",
-            description="Lower is better. Direct answers on cases where key user facts are missing.",
-            values={system: data.get("unsafe_direct_answer_rate") for system, data in universal.items()},
-            scale="rate",
-            lower_is_better=True,
-        ),
-        metric_chart(
-            title="High Risk Proxy Rate",
-            description="Lower is better. Automatic proxy for runtime errors, failed clarification, unsafe answers, or unnecessary refusals.",
-            values={system: data.get("high_risk_proxy_rate") for system, data in universal.items()},
-            scale="rate",
-            lower_is_better=True,
-        ),
-        metric_chart(
-            title="Mean Latency",
-            description="Lower is better. Average response latency in milliseconds.",
-            values={system: data.get("mean_latency_ms") for system, data in universal.items()},
-            scale="raw",
-            lower_is_better=True,
-        ),
-        metric_chart(
-            title="Mean Output Tokens",
-            description="Answer length proxy used to compare verbosity and approximate generation cost.",
-            values={system: data.get("mean_output_tokens") for system, data in universal.items()},
-            scale="raw",
-        ),
-    ]
-
-    retrieval_charts = [
-        metric_chart(
-            title="Citation Precision",
-            description="RAG and Agentic RAG only. Fraction of returned citations that match labelled GOV.UK gold sources.",
-            values={
-                system: retrieval.get(system, {}).get("mean_citation_precision")
-                for system in [SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
-            },
-            scale="rate",
-        ),
-        metric_chart(
-            title="Citation Recall",
-            description="RAG and Agentic RAG only. Fraction of labelled GOV.UK gold sources found by the system.",
-            values={
-                system: retrieval.get(system, {}).get("mean_citation_recall")
-                for system in [SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
-            },
-            scale="rate",
-        ),
-        metric_chart(
-            title="Mean Retrieval Count",
-            description="Average number of retrieved evidence items returned by RAG-capable systems.",
-            values={
-                system: retrieval.get(system, {}).get("mean_retrieval_count")
-                for system in [SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
-            },
-            scale="raw",
-        ),
-        metric_chart(
-            title="Mean Citation Count",
-            description="Average number of citations attached to the answer.",
-            values={
-                system: retrieval.get(system, {}).get("mean_citation_count")
-                for system in [SYSTEM_RAG_BASELINE, SYSTEM_AGENTIC_RAG]
-            },
-            scale="raw",
-        ),
-    ]
-
-    agentic_charts = [
-        metric_chart(
-            title="Agentic Accuracy Diagnostics",
-            description="Diagnostic accuracy for category, intent, tool choice, and missing-fact detection in Agentic RAG.",
-            values={
-                "category_accuracy": nested_accuracy(agentic, "category_accuracy"),
-                "intent_accuracy": nested_accuracy(agentic, "intent_accuracy"),
-                "tool_accuracy": nested_accuracy(agentic, "tool_accuracy"),
-                "missing_fact_recall": agentic.get("mean_missing_fact_recall"),
-            },
-            scale="rate",
-        ),
-        metric_chart(
-            title="Reflection Diagnostics",
-            description="Diagnostic metrics for bounded Reflection Agent decisions and multi-turn fact carry-over.",
-            values={
-                "reflection_decision_accuracy": nested_accuracy(agentic, "reflection_decision_accuracy"),
-                "next_action_accuracy": nested_accuracy(agentic, "next_action_accuracy"),
-                "revise_success_rate": agentic.get("revise_success_rate"),
-                "no_evidence_fallback_accuracy": nested_accuracy(agentic, "no_evidence_fallback_accuracy"),
-                "carried_fact_recall": agentic.get("mean_carried_fact_recall"),
-            },
-            scale="rate",
-        ),
-        metric_chart(
-            title="Reflection Risk Controls",
-            description="Lower is better. False approvals and false refusals in labelled reflection cases.",
-            values={
-                "false_approve_rate": agentic.get("false_approve_rate"),
-                "false_refusal_rate": agentic.get("false_refusal_rate"),
-            },
-            scale="rate",
-            lower_is_better=True,
-        ),
-    ]
-
-    return {
-        "generated_at": datetime.now(UTC).isoformat(),
-        "universal_charts": universal_charts,
-        "retrieval_charts": retrieval_charts,
-        "agentic_charts": agentic_charts,
-        "answer_type_counts": {
-            system: data.get("answer_type_counts", {})
-            for system, data in universal.items()
-        },
-        "paired_delta": retrieval.get("paired_delta", {}),
-    }
-
-def nested_accuracy(data: dict[str, Any], key: str) -> float | None:
-    value = data.get(key, {})
-    if isinstance(value, dict):
-        accuracy = value.get("accuracy")
-        return float(accuracy) if isinstance(accuracy, int | float) else None
-    return None
-
-
-def metric_chart(
-    *,
-    title: str,
-    description: str,
-    values: dict[str, Any],
-    scale: str,
-    lower_is_better: bool = False,
-) -> dict[str, Any]:
-    normalized_values: dict[str, float | None] = {}
-    for label, value in values.items():
-        normalized_values[label] = float(value) if isinstance(value, int | float) else None
-    return {
-        "title": title,
-        "description": description,
-        "scale": scale,
-        "lower_is_better": lower_is_better,
-        "values": normalized_values,
-    }
-
-
-def build_charts_html(chart_data: dict[str, Any]) -> str:
-    payload = json.dumps(chart_data, ensure_ascii=False)
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Research Evaluation Charts</title>
-  <style>
-    :root {{
-      color-scheme: light;
-      --bg: #f6f7f9;
-      --panel: #ffffff;
-      --text: #18202a;
-      --muted: #657080;
-      --line: #d9dee6;
-      --accent: #1267b1;
-      --risk: #c2410c;
-    }}
-    * {{ box-sizing: border-box; }}
-    body {{
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: Arial, Helvetica, sans-serif;
-      line-height: 1.45;
-    }}
-    main {{ max-width: 1180px; margin: 0 auto; padding: 28px 20px 48px; }}
-    h1 {{ margin: 0 0 6px; font-size: 28px; }}
-    h2 {{ margin: 30px 0 12px; font-size: 20px; }}
-    p {{ margin: 0; color: var(--muted); }}
-    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }}
-    .panel {{ background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }}
-    .panel h3 {{ margin: 0 0 4px; font-size: 16px; }}
-    .chart {{ display: grid; gap: 10px; margin-top: 16px; }}
-    .bar-row {{ display: grid; grid-template-columns: 132px 1fr 72px; gap: 10px; align-items: center; min-height: 28px; font-size: 13px; }}
-    .label {{ overflow-wrap: anywhere; color: #263241; }}
-    .track {{ height: 14px; background: #edf1f5; border-radius: 999px; overflow: hidden; border: 1px solid #e1e6ee; }}
-    .bar {{ height: 100%; width: 0; background: var(--accent); }}
-    .bar.low-good {{ background: var(--risk); }}
-    .value {{ text-align: right; font-variant-numeric: tabular-nums; color: #263241; }}
-    .counts {{ width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }}
-    .counts th, .counts td {{ border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; }}
-    .counts th {{ color: var(--muted); font-weight: 600; }}
-    .delta {{ display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }}
-    .pill {{ border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; background: #fafbfc; font-size: 13px; }}
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Research Evaluation Charts</h1>
-    <p>These charts come from automatic_metrics.json. They do not call a model again. Rate metrics range from 0 to 1.</p>
-
-    <h2>Universal Metrics: LLM / RAG / Agentic RAG</h2>
-    <section id="universal" class="grid"></section>
-
-    <h2>Retrieval And Citations: RAG vs Agentic RAG</h2>
-    <section id="retrieval" class="grid"></section>
-    <section id="paired-delta" class="delta"></section>
-
-    <h2>Agentic RAG Diagnostics</h2>
-    <section id="agentic" class="grid"></section>
-
-    <h2>Answer Type Counts</h2>
-    <section id="answer-types" class="panel"></section>
-  </main>
-  <script>
-    const data = {payload};
-
-    function formatValue(value, scale) {{
-      if (value === null || value === undefined || Number.isNaN(value)) return "N/A";
-      if (scale === "rate") return value.toFixed(2);
-      return Math.round(value).toLocaleString();
-    }}
-
-    function maxFor(chart) {{
-      if (chart.scale === "rate") return 1;
-      const values = Object.values(chart.values).filter((value) => typeof value === "number");
-      return Math.max(...values, 1);
-    }}
-
-    function renderCharts(targetId, charts) {{
-      const target = document.getElementById(targetId);
-      target.innerHTML = charts.map((chart) => {{
-        const max = maxFor(chart);
-        const rows = Object.entries(chart.values).map(([label, value]) => {{
-          const width = typeof value === "number" ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
-          const barClass = chart.lower_is_better ? "bar low-good" : "bar";
-          return `<div class="bar-row">
-            <div class="label">${{label}}</div>
-            <div class="track"><div class="${{barClass}}" style="width: ${{width}}%"></div></div>
-            <div class="value">${{formatValue(value, chart.scale)}}</div>
-          </div>`;
-        }}).join("");
-        return `<article class="panel">
-          <h3>${{chart.title}}</h3>
-          <p>${{chart.description}}</p>
-          <div class="chart">${{rows}}</div>
-        </article>`;
-      }}).join("");
-    }}
-
-    function renderAnswerTypes() {{
-      const systems = Object.keys(data.answer_type_counts || {{}});
-      const types = [...new Set(systems.flatMap((system) => Object.keys(data.answer_type_counts[system] || {{}})))];
-      const header = `<tr><th>system</th>${{types.map((type) => `<th>${{type}}</th>`).join("")}}</tr>`;
-      const rows = systems.map((system) => {{
-        const counts = data.answer_type_counts[system] || {{}};
-        return `<tr><td>${{system}}</td>${{types.map((type) => `<td>${{counts[type] || 0}}</td>`).join("")}}</tr>`;
-      }}).join("");
-      document.getElementById("answer-types").innerHTML = `<table class="counts">${{header}}${{rows}}</table>`;
-    }}
-
-    function renderPairedDelta() {{
-      const delta = data.paired_delta || {{}};
-      document.getElementById("paired-delta").innerHTML = Object.entries(delta).map(([key, value]) => (
-        `<div class="pill">${{key}}: ${{formatValue(value, typeof value === "number" && Math.abs(value) <= 1 ? "rate" : "raw")}}</div>`
-      )).join("");
-    }}
-
-    renderCharts("universal", data.universal_charts || []);
-    renderCharts("retrieval", data.retrieval_charts || []);
-    renderCharts("agentic", data.agentic_charts || []);
-    renderPairedDelta();
-    renderAnswerTypes();
-  </script>
-</body>
-</html>
-"""
+def remove_stale_files(output_dir: Path, filenames: list[str]) -> None:
+    for filename in filenames:
+        path = output_dir / filename
+        if path.exists():
+            path.unlink()
 

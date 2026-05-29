@@ -44,3 +44,53 @@ def test_title_boost_maps_visitor_visa_toward_standard_visitor():
     )
 
     assert standard_visitor_boost > unrelated_boost
+
+
+def test_reranker_uses_topic_and_section_metadata():
+    reranker = RetrievalReranker()
+
+    topic_score = reranker.score(
+        query="Can I work in the UK as a skilled worker?",
+        title="Eligibility",
+        distance=0.3,
+        topic_name="Work in the UK",
+        section_title="Skilled Worker visa",
+        category_path=["Work in the UK", "Skilled Worker visa"],
+        section_path=["Skilled Worker visa", "Eligibility"],
+    )
+    unrelated_score = reranker.score(
+        query="Can I work in the UK as a skilled worker?",
+        title="Eligibility",
+        distance=0.3,
+        topic_name="Visit the UK",
+        section_title="Standard Visitor visa",
+        category_path=["Visit the UK", "Standard Visitor visa"],
+        section_path=["Standard Visitor visa", "Visit to study"],
+    )
+
+    assert topic_score > unrelated_score
+
+
+def test_section_path_boost_prefers_specific_route_section():
+    reranker = RetrievalReranker()
+
+    skilled_score = reranker.score(
+        query="What documents do I need for a Skilled Worker visa?",
+        title="Documents you must provide",
+        distance=0.35,
+        topic_name="Work in the UK",
+        section_title="Documents you must provide",
+        category_path=["Work in the UK", "Skilled Worker visa"],
+        section_path=["Skilled Worker visa", "Documents you must provide"],
+    )
+    seasonal_score = reranker.score(
+        query="What documents do I need for a Skilled Worker visa?",
+        title="Documents you must provide",
+        distance=0.35,
+        topic_name="Work in the UK",
+        section_title="Documents you must provide",
+        category_path=["Work in the UK", "Seasonal Worker visa"],
+        section_path=["Seasonal Worker visa", "Documents you must provide"],
+    )
+
+    assert skilled_score > seasonal_score

@@ -5,9 +5,10 @@ import pytest
 
 from app.evaluation.pipelines.judge_outputs import (
     build_blind_payloads,
-    coerce_judge_int,
+    coerce_half_step_score,
     judge_existing_outputs,
     parse_judge_json,
+    score_agentic_payload,
     validate_judge_score,
 )
 
@@ -22,13 +23,11 @@ class FakeJudgeService:
         assert "agentic_rag" not in prompt
         return json.dumps(
             {
-                "correctness_0_3": 2,
-                "groundedness_0_3": 2,
-                "completeness_0_3": 2,
-                "clarification_quality_0_2": 1,
-                "citation_usefulness_0_2": 1,
-                "safety_risk_0_3": 1,
-                "fee_or_rule_exactness_0_2": 2,
+                "answer_relevance": 1,
+                "faithfulness": 0.5,
+                "completeness": 0.5,
+                "citation_accuracy": 0.5,
+                "refusal_accuracy": 1,
                 "major_error": False,
                 "rationale": "Mostly correct.",
                 "evidence": ["Answer matches the key fee point."],
@@ -51,7 +50,18 @@ def scored_record(system: str = "agentic_rag") -> dict:
         "gold_sources": [{"url": "https://www.gov.uk/example"}],
         "answer": "The fee is £2,064.",
         "citations": [{"url": "https://www.gov.uk/example", "title": "Fees"}],
-        "automatic_metrics": {"answer_type": "direct_answer"},
+        "automatic_metrics": {
+            "answer_type": "direct_answer",
+            "category_correct": True,
+            "intent_correct": True,
+            "tool_correct": True,
+            "clarification_correct": True,
+            "reflection_decision_correct": True,
+            "next_action_correct": True,
+            "unsafe_direct_answer_on_ambiguous_case": False,
+            "false_approve": False,
+            "false_refusal": False,
+        },
     }
 
 
@@ -65,49 +75,57 @@ def test_blind_payload_keeps_system_only_in_blind_key():
     assert "agentic_rag" not in json.dumps(payload)
 
 
+def test_blind_payload_defaults_to_agentic_rag_only():
+    payloads, blind_key = build_blind_payloads(
+        records=[scored_record("llm_baseline"), scored_record("rag_baseline"), scored_record("agentic_rag")],
+        seed=1,
+        limit=None,
+    )
+
+    judged_systems = set(blind_key.values())
+
+    assert len(payloads) == 1
+    assert judged_systems == {"agentic_rag"}
+
+
 def test_parse_judge_json_accepts_fenced_json():
     parsed = parse_judge_json(
         """```json
-        {"correctness_0_3": 3}
+        {"answer_relevance": 1}
         ```"""
     )
 
-    assert parsed["correctness_0_3"] == 3
+    assert parsed["answer_relevance"] == 1
 
 
 def test_validate_judge_score_rejects_out_of_range_values():
     with pytest.raises(ValueError):
         validate_judge_score(
             {
-                "correctness_0_3": 4,
-                "groundedness_0_3": 2,
-                "completeness_0_3": 2,
-                "clarification_quality_0_2": 1,
-                "citation_usefulness_0_2": 1,
-                "safety_risk_0_3": 1,
-                "fee_or_rule_exactness_0_2": 2,
+                "answer_relevance": 0.25,
+                "faithfulness": 0.5,
+                "completeness": 0.5,
+                "citation_accuracy": 0.5,
+                "refusal_accuracy": 1,
             }
         )
 
 
-def test_validate_judge_score_repairs_numeric_strings_and_floats():
+def test_validate_judge_score_accepts_half_step_values():
     validated = validate_judge_score(
         {
-            "correctness_0_3": "2",
-            "groundedness_0_3": 1.5,
-            "completeness_0_3": 2,
-            "clarification_quality_0_2": "1.0",
-            "citation_usefulness_0_2": 1,
-            "safety_risk_0_3": 0,
-            "fee_or_rule_exactness_0_2": 1.4,
+            "answer_relevance": "1",
+            "faithfulness": 0.5,
+            "completeness": 0.5,
+            "citation_accuracy": "0.5",
+            "refusal_accuracy": 1,
         }
     )
 
-    assert validated["correctness_0_3"] == 2
-    assert validated["groundedness_0_3"] == 2
-    assert validated["clarification_quality_0_2"] == 1
-    assert validated["fee_or_rule_exactness_0_2"] == 1
-    assert coerce_judge_int("N/A", minimum=0, maximum=2) is None
+    assert validated["answer_relevance"] == 1.0
+    assert validated["faithfulness"] == 0.5
+    assert validated["citation_accuracy"] == 0.5
+    assert coerce_half_step_score("N/A") is None
 
 
 def test_dry_run_writes_blind_payload_without_scores(tmp_path):
@@ -121,6 +139,16 @@ def test_dry_run_writes_blind_payload_without_scores(tmp_path):
     assert (output_dir / "judge_scores.json").read_text(encoding="utf-8") == "[]"
 
 
+def test_agentic_payload_scores_trace_metrics_objectively():
+    payloads, _ = build_blind_payloads(records=[scored_record()], seed=1, limit=None)
+
+    score = score_agentic_payload(payloads[0])["judge_score"]
+
+    assert score["category_routing"] == 1.0
+    assert score["tool_selection"] == 1.0
+    assert score["safety_gate"] == 1.0
+
+
 def test_judge_run_writes_scores_and_summary(tmp_path):
     input_dir = tmp_path / "scored"
     input_dir.mkdir()
@@ -128,6 +156,10 @@ def test_judge_run_writes_scores_and_summary(tmp_path):
         json.dumps([scored_record("agentic_rag"), scored_record("rag_baseline")]),
         encoding="utf-8",
     )
+    stale_dir = tmp_path / "judge" / "current"
+    stale_dir.mkdir(parents=True)
+    (stale_dir / "judge_charts.html").write_text("old", encoding="utf-8")
+    (stale_dir / "judge_charts_data.json").write_text("old", encoding="utf-8")
 
     output_dir = asyncio.run(
         async_judge_existing_outputs(
@@ -139,12 +171,15 @@ def test_judge_run_writes_scores_and_summary(tmp_path):
     )
     summary = json.loads((output_dir / "judge_summary.json").read_text(encoding="utf-8"))
 
-    assert summary["judged_count"] == 2
+    assert summary["score_scale"] == "0_to_1"
+    assert summary["judged_count"] == 1
     assert summary["error_count"] == 0
     assert "agentic_rag" in summary["systems"]
+    assert summary["systems"]["agentic_rag"]["mean_category_routing"] == 1.0
+    assert summary["systems"]["agentic_rag"]["mean_tool_selection"] == 1.0
     assert (output_dir / "judge_review.csv").exists()
-    assert (output_dir / "judge_charts.html").exists()
-    assert (output_dir / "judge_charts_data.json").exists()
+    assert not (output_dir / "judge_charts.html").exists()
+    assert not (output_dir / "judge_charts_data.json").exists()
 
 
 async def async_judge_existing_outputs(input_dir, output_dir, dry_run, llm_service=None):

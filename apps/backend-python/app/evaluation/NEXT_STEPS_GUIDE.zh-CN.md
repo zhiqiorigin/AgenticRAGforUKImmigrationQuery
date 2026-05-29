@@ -1,16 +1,22 @@
 ﻿# Evaluation 后续执行指南
 
-当前 evaluation 正式流程只有三步：
+当前 evaluation 主流程是 Step 1、Step 2、Step 3、Step 4、Step 5：
 
 ```text
 Step 1: step1_generate_system_outputs
   运行 llm_baseline / rag_baseline / agentic_rag，并保存 raw outputs。
 
 Step 2: step2_score_outputs
-  读取 raw outputs，计算确定性自动指标，生成 charts 和 human review 文件。
+  读取 raw outputs，计算确定性自动指标，生成 summary、human review 和 RAGAS 数据文件。
 
-Step 3: step3_judge_outputs
-  读取 scored outputs，用独立 evaluation agent / judge 做 blind rubric scoring。
+Step 3: step3_run_ragas_scores
+  RAG 核心质量评估。读取 ragas_dataset.jsonl，用 RAGAS 评估 rag_baseline 和 agentic_rag。
+
+Step 4: step4_judge_agentic_rag
+  Agentic RAG 专项评估。读取 scored_outputs，用 objective diagnostics 只评估 agentic_rag 的 routing、tool selection、clarification、reflection、multi-turn memory 和 safety behavior。
+
+Step 5: step5_build_evaluation_report
+  只读汇总。整理 Step 2、可选 Step 3 和 Step 4 的答案、分数与分层诊断。
 ```
 
 ## 正式测试流程
@@ -46,10 +52,38 @@ python -m app.evaluation.step2_score_outputs `
 app/evaluation/results/scored_outputs/current/
 ```
 
-### Step 3: 运行 judge agent
+### Step 3: 运行 RAGAS 评估
 
 ```powershell
-python -m app.evaluation.step3_judge_outputs `
+python -m app.evaluation.step3_run_ragas_scores `
+  --input-dir app/evaluation/results/scored_outputs/current
+```
+
+输出：
+
+```text
+app/evaluation/results/ragas_outputs/current/
+```
+
+Step 3 默认只评估 `rag_baseline` 和 `agentic_rag`，不评估基础 LLM。默认 RAGAS 指标：
+
+```text
+context_precision
+context_recall
+faithfulness
+answer_relevancy
+```
+
+现在各步骤支持 `--output-name`，也兼容 `--run-id`。不显式指定时，Step 1 会用
+cases 文件名作为输出目录，Step 2/3/4/5 会沿用输入目录名，避免短集和长集互相覆盖。
+例如短集可统一使用 `--output-name short_15`，长集可使用 `--output-name expanded_104`。
+
+### Step 4: 运行 Agentic RAG 专项 judge
+
+Step 4 必须在 Step 2 之后运行，因为它读取 `scored_outputs.json`。它默认只评估 `agentic_rag`，不调用 LLM judge，不重复 Step 3 已经覆盖的 RAGAS 指标：
+
+```powershell
+python -m app.evaluation.step4_judge_agentic_rag `
   --input-dir app/evaluation/results/scored_outputs/current
 ```
 
@@ -59,15 +93,14 @@ python -m app.evaluation.step3_judge_outputs `
 app/evaluation/results/judge_outputs/current/
 ```
 
-建议正式全量 judge 前先小样本跑：
+只检查输入、不生成 diagnostic scores：
 
 ```powershell
-python -m app.evaluation.step3_judge_outputs `
+python -m app.evaluation.step4_judge_agentic_rag `
   --input-dir app/evaluation/results/scored_outputs/current `
+  --dry-run `
   --limit 3
 ```
-
-默认 `--run-id` 是 `current`，三步都会覆盖同一个固定输出目录。需要保留历史结果时，再显式加 `--run-id timestamp`。
 
 ## 正式测试前检查
 
@@ -77,23 +110,49 @@ python -m pytest tests/test_research_evaluation.py tests/test_judge_outputs.py
 
 ## 调试时复用旧输出
 
-只改 score 或 judge 逻辑时，可以跳过 Step 1：
+只改 score、RAGAS export 或 judge 逻辑时，可以跳过 Step 1：
 
 ```powershell
 python -m app.evaluation.step2_score_outputs `
   --input-dir app/evaluation/results/system_outputs/current
 
-python -m app.evaluation.step3_judge_outputs `
+python -m app.evaluation.step3_run_ragas_scores `
   --input-dir app/evaluation/results/scored_outputs/current `
   --dry-run `
   --limit 3
 ```
 
-`--dry-run` 不调用 judge model，`judge_scores.json` 为空数组是正常结果。
+Step 3 的 `--dry-run` 不调用 RAGAS / LLM，只检查输入文件。
+
+### Step 5: 整理答案与总览报告
+
+```powershell
+python -m app.evaluation.step5_build_evaluation_report `
+  --scored-dir app/evaluation/results/scored_outputs/current `
+  --judge-dir app/evaluation/results/judge_outputs/current `
+  --ragas-dir app/evaluation/results/ragas_outputs/current
+```
+
+输出：
+
+```text
+app/evaluation/results/reports/current/
+```
+
+优先看：
+
+```text
+evaluation_report.md
+answer_comparison.csv
+charts.html
+```
+
+`answer_comparison.csv` 是按 case/system 整理的答案对比表。它会把 Step 2 trace 指标、Step 3 RAGAS 指标和 Step 4 Agentic diagnostics 指标合并到同一行。
+`charts.html` 是静态图表总览，可直接打开查看三组指标：通用系统比较、RAGAS/RAG grounding、Agentic RAG 专项诊断。
 
 ## 什么时候重跑哪一步
 
-只改 score 逻辑、图表、人审 CSV 或 summary：
+只改 score 逻辑、人审 CSV、RAGAS export 或 summary：
 
 ```text
 重跑 Step 2。
@@ -105,16 +164,22 @@ python -m app.evaluation.step3_judge_outputs `
 重跑 Step 3。
 ```
 
+只改 RAGAS adapter / RAGAS 汇总：
+
+```text
+重跑 Step 4。
+```
+
 改了 case labels，但 question / turns 没变：
 
 ```text
-通常重跑 Step 2 + Step 3。
+通常重跑 Step 2 + Step 4。需要场景化复核时再跑 Step 3。
 ```
 
 改了 question、turns、agent、RAG、LLM、retrieval、fee rules、ingestion 或 prompt：
 
 ```text
-重跑 Step 1 + Step 2 + Step 3。
+重跑 Step 1 + Step 2 + Step 4。需要场景化复核时再跑 Step 3。
 ```
 
 ## Case Sets
@@ -127,7 +192,10 @@ agentic_rag_dev.jsonl
 开发调试，覆盖更多路线、失败模式、多轮和 reflection 行为。
 
 agentic_rag_final.jsonl
-论文最终结果集，固定后不要频繁修改。
+小型论文最终结果集，适合快速复现实验。
+
+agentic_rag_final_expanded.jsonl
+扩展论文评估集，包含 100 条样本，覆盖 GOV.UK visas and immigration 的 12 个顶层类别，以及 fee rule、retrieval、clarification、no-evidence refusal、safety、multi-turn memory 和不同难度标签。论文主实验建议使用这一版，固定后不要频繁修改。
 ```
 
 推荐顺序：
@@ -159,10 +227,10 @@ Step 2 生成：
 ```text
 automatic_metrics.json
 summary.md
-charts.html
-charts_data.json
 human_review.csv
 human_review.jsonl
+ragas_dataset.jsonl
+ragas_dataset.csv
 blind_key.json
 rubric.md
 scored_outputs.json
@@ -172,19 +240,39 @@ scored_outputs.jsonl
 Step 3 生成：
 
 ```text
+config.json
+ragas_input_dataset.json
+ragas_scores.json
+ragas_scores.jsonl
+ragas_summary.json
+ragas_review.csv
+summary.md
+```
+
+Step 4 生成：
+
+```text
 judge_blind_payloads.json
 judge_blind_key.json
 judge_scores.json
 judge_summary.json
-judge_charts.html
-judge_charts_data.json
 judge_review.csv
 judge_prompt.md
 config.json
 summary.md
 ```
 
-优先看 HTML，不要先读 JSON：
+优先看 summary，再按需读 JSON/CSV：
 
-- Step 2 自动指标：`app/evaluation/results/scored_outputs/current/charts.html`
-- Step 3 judge 评分：`app/evaluation/results/judge_outputs/current/judge_charts.html`
+- Step 2 自动指标：`app/evaluation/results/scored_outputs/current/summary.md`
+- Step 3 RAGAS 主评分：`app/evaluation/results/ragas_outputs/current/summary.md`
+- Step 4 Agentic diagnostics：`app/evaluation/results/judge_outputs/current/summary.md`
+
+## RAGAS-style 评估接入
+
+Step 2 现在包含两层输出：
+
+- trace-based 分层指标：context precision、context recall、context hit rate、context MRR、answer point recall、错误归因；
+- RAGAS-compatible export：`ragas_dataset.jsonl` 和 `ragas_dataset.csv`，字段包括 `user_input`、`response`、`retrieved_contexts`、`reference`、`reference_contexts` 和 metadata。
+
+当前仓库已提供 Step 3 RAGAS adapter，并把 `ragas` / `datasets` 记录为 Python backend 依赖。Step 3 读取 `ragas_dataset.jsonl`，选择 context precision、context recall、faithfulness、answer relevancy 等指标。基础 LLM 与 RAG 的通用比较应以 Step 2 为主；RAG 核心 grounding 比较以 Step 3 RAGAS 为主；Agentic RAG 独有机制以 Step 4 objective diagnostics 为主。

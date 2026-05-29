@@ -31,6 +31,9 @@ class AgentState(BaseModel):
     needs_clarification: bool = False
     intent: str | None = None
     selected_categories: list[str] = Field(default_factory=list)
+    selected_topic_slug: str | None = None
+    selected_topic_name: str | None = None
+    selected_topics: list[str] = Field(default_factory=list)
     selected_namespace: str | None = None
     selected_tool: str | None = None
     matched_rule_id: str | None = None
