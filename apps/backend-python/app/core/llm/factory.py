@@ -10,10 +10,9 @@ class LLMFactory:
     def create() -> LLMProvider:
         provider = settings.llm_provider.lower()
         if provider == "ollama":
-            return OllamaProvider(settings.llm_model, settings.llm_base_url)
+            return OllamaProvider(settings.llm_model, settings.llm_base_url, temperature=settings.llm_temperature)
         if provider == "openai":
-            return OpenAIProvider(settings.llm_model, settings.llm_api_key)
+            return OpenAIProvider(settings.llm_model, settings.llm_api_key, temperature=settings.llm_temperature)
         if provider == "deepseek":
-            return DeepSeekProvider(settings.llm_model, settings.llm_api_key)
+            return DeepSeekProvider(settings.llm_model, settings.llm_api_key, temperature=settings.llm_temperature)
         raise ValueError(f"Unsupported LLM provider: {settings.llm_provider}")
-

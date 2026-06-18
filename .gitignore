@@ -98,3 +98,6 @@ apps/frontend/node_modules/
 apps/frontend/dist/
 apps/frontend/.vite/
 apps/frontend/.cache/
+
+
+docs/research

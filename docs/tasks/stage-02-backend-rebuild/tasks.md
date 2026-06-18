@@ -1,307 +1,91 @@
-# Stage 02 Backend Rebuild Tasks
+# Stage 02 后端重构任务
 
-Overall task: implement the thesis-stage two-agent Agentic RAG architecture in
-`apps/backend-python`: a Policy Evidence Agent with structured tool use and a
-Reflection Agent that returns bounded verification feedback before Stage 03
-Python-BFF integration.
+总目标：在 `apps/backend-python` 中基于 evaluation result 持续提升 RAG 与 Agentic RAG 系统表现。双代理 Agentic RAG 架构已经完成，现在重点是让评估结果变好。
 
-## Current Baseline
+## 已完成内容概述
 
-- [x] Inspect Stage 01 records and next-stage notes.
-- [x] Inspect `apps/backend-python` structure and key RAG/agent files.
-- [x] Run Python backend tests.
-- [x] Record current progress and Stage 02 plan.
-- [x] Audit Stage 02 scope and defer BFF work to Stage 03.
-- [x] Create Stage 02 development branch: `stage-02-backend-rebuild`.
-- [x] Prepare Stage 02 planning checkpoint for upload.
+Stage 02 的核心后端重构已经完成：
 
-## Recommended Execution Order
+- 阶段范围已收敛到 Python 后端 Agentic RAG；Python-BFF 和前端集成推迟到后续阶段。
+- 已更新后端 README 和设置说明，覆盖本地启动、测试、GOV.UK 数据导入、评估、生成数据和 secrets 规则。
+- 已审计当前 agent 流程，包括路由、事实抽取、工具策略、RAG、引用验证和对话记忆。
+- 已实现目标双代理流程：
 
-1. Clean the backend README enough that setup, tests, and current architecture
-   are understandable.
-2. Audit the current Agentic RAG flow without changing behavior.
-3. Prepare the backend-python agent package structure for thesis-stage
-   two-agent development.
-4. Lock the thesis-stage target architecture:
-   `Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse /
-   return`.
-5. Select evaluation metrics from relevant RAG/LLM evaluation literature.
-6. Run or record the current evaluation baseline.
-7. Implement Policy Evidence Agent state, planning, tool policy, and evidence
-   pack behavior.
-8. Implement bounded Reflection Agent verdicts and at most one revise loop.
-9. Expand route/rule/retrieval coverage only after metrics and the first
-   architecture priorities are clear.
-10. Write lightweight Python API notes for Stage 03 Python-BFF integration.
-11. Run verification gates and record residual risks.
+```text
+Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse / return
+```
 
-## Documentation And Setup
+- Agent 模块已拆分为状态构建、规划、工具策略、候选答案、证据包、反思验证、policy evidence 和编排边界。
+- `AgentService` 继续作为面向 API 的兼容层。
+- 已加入 Reflection Agent verdict：`approve`、`revise`、`ask_clarification`、`refuse_no_evidence`。
+- revise loop 已限制为最多一次，避免开放式多代理争论。
+- 确定性 fee/rule 答案在规则精确且引用通过时走 no-revise 路径。
+- 无证据或低证据场景现在优先返回拒答或澄清，而不是生成无支撑的政策结论。
+- 已扩展 `AgentState`、`CandidateAnswer` 和 `EvidencePack`，用于保存反思结果、证据充分性、引用、匹配规则和诊断状态。
+- 已补充 approve、revise、clarification、refusal、错误费用防护、引用支撑、路由、检索和评估辅助逻辑的测试。
+- 已确定评估方法，覆盖正确性、完整性、groundedness、引用支撑、澄清质量、unsupported-risk 控制、fee/rule 精确性和 Agentic 诊断指标。
+- 已准备 `POST /api/chat/agentic`、引用字段、`agent_state` 和错误行为说明，供 Stage 03 Python-BFF 集成使用。
+- 已决定持久化策略：Stage 02 不加入 Alembic baseline migration，除非后续共享或生产类似数据库需要。
 
-- [x] Rewrite `apps/backend-python/README.md` so it matches the current
-      Agentic RAG backend.
-- [x] Fix or replace mojibake evaluation documentation and generated-output
-      text as the next Stage 02 hardening task.
-- [x] Document `.env` requirements for database, LLM, embedding provider, CORS,
-      and ports.
-- [x] Document local startup, direct Agentic RAG chat, ingestion, test, and
-      evaluation commands.
-- [x] Document generated-data and secrets rules for backend work.
+## 当前待办任务
 
-## Agentic RAG Core Architecture
+### Evaluation Result 驱动的系统提升
 
-- [x] Review the current agent flow across router, fact extractor, tool
-      selector, agent service, RAG service, citation verifier, and conversation
-      memory.
-- [x] Identify architecture weak points that can cause wrong route selection,
-      missing clarification, unsupported claims, or wrong fee/rule answers.
-- [x] Define the target agent flow for routing, clarification, structured rule
-      lookup, retrieval fallback, citation verification, and response state.
-- [x] Update backend architecture docs to define thesis-stage two-agent
-      Agentic RAG with Policy Evidence Agent and Reflection Agent.
-- [x] Prepare package skeleton for thesis-stage agent architecture:
-      `contracts.py`, `policy_evidence.py`, `reflection.py`, `evidence.py`,
-      and `orchestrator.py`.
-- [x] Split thesis-stage agent package into component boundaries:
-      `state.py`, `planner.py`, `tool_policy.py`, `candidate.py`,
-      `evidence.py`, `reflection.py`, `policy_evidence.py`, and
-      `orchestrator.py`.
-- [x] Define the Policy Evidence Agent responsibilities in code terms:
-      state builder, policy task planner, tool policy, tool execution,
-      evidence pack, grounded answer generation.
-- [x] Define the Reflection Agent responsibilities in code terms:
-      candidate answer inspection, citation support, rule exactness, evidence
-      sufficiency, unsupported claims, and structured verdict.
-- [x] Prioritize the first architecture implementation pass using current
-      baseline failures and selected diagnostic metrics.
-- [x] Implement the highest-priority two-agent architecture improvements.
-- [x] Add focused tests for changed agent behavior.
+- [x] 以 `apps/backend-python/app/evaluation/results/reports/short_15/` 为当前主要依据，逐项分析 `evaluation_report.md`、`evaluation_summary.json`、`case_failure_groups.json` 和 `ragas_gap_cases.json`。
+- [x] 优先处理 Agentic RAG 低 RAGAS faithfulness、低 context recall、低 answer relevancy 和 citation support 不稳定的问题。
+- [ ] 对比 Standard RAG 与 Agentic RAG 的 case-level 差异，找出 Agentic RAG 在 retrieval、citation pruning、reflection false approval 和 answer generation 上丢分的具体位置。
+- [x] 同时修复 Standard RAG 的 high-risk proxy、低 citation precision、不必要 refusal 和 adjacent-topic retrieval 问题。
+- [ ] 每轮系统修改后重新跑 fast evaluation，并用同一组 headline metrics 比较前后变化。
 
-## Thesis Two-Agent Implementation
+本轮已完成的系统提升：
 
-- [x] Decide the implementation shape for Reflection Agent:
-      deterministic checks first, optional LLM critique later, or hybrid.
-- [x] Define file-level implementation slices for the two-agent flow:
-      schemas, reflection service, agent service orchestration, RAG/evidence
-      packaging, tests, and evaluation updates.
-- [x] Keep `AgentService` as the API-facing compatibility layer while moving
-      thesis-stage behavior into componentized agent modules.
-- [x] Implement `AgentStateBuilder` integration with `ConversationMemoryService`
-      without moving persistence logic into the agent core.
-- [x] Implement `PolicyTaskPlanner` as the wrapper around router/fact extraction
-      before adding new planning behavior.
-- [x] Implement `AgentToolPolicy` so selected-tool decisions stay testable
-      outside orchestration.
-- [x] Implement `CandidateAnswerFactory` and `EvidencePackBuilder` as the
-      boundary between answer generation and reflection.
-- [x] Define initial candidate answer and evidence-pack data contracts before adding
-      reflection logic.
-- [x] Add or extend schemas for Reflection Agent verdict:
-      `approve`, `revise`, `ask_clarification`, `refuse_no_evidence`.
-- [x] Add structured reflection checks for citation support, rule exactness,
-      evidence sufficiency, missing facts, and unsupported claims.
-- [x] Store reflection decision, checks, unsupported claims, and revision
-      instructions in `agent_state`.
-- [x] Decide whether `CitationVerifier` is renamed, wrapped, or kept as a
-      lower-level checker under Reflection Agent.
-- [x] Add a bounded revise loop: generate -> reflect -> revise once ->
-      return/clarify/refuse.
-- [x] Add a clear no-revise path for deterministic rule answers that are
-      already approved by rule exactness and citation checks.
-- [x] Ensure Reflection Agent cannot override deterministic fee/rule answers
-      without rule-based evidence.
-- [x] Ensure no-evidence and low-evidence cases return a refusal or
-      clarification instead of unsupported policy claims.
-- [x] Keep the Reflection Agent bounded and structured, not an open-ended
-      agent-to-agent debate.
-- [x] Add unit tests for approve, revise, ask-clarification, and
-      refuse-no-evidence verdict paths.
-- [x] Add regression tests for wrong-fee prevention after reflection.
-- [x] Add regression tests for vector retrieval answers that lack sufficient
-      citation support.
+- Reflection Agent 增加真实评估失败类型的相邻主题防护：right-to-rent 不接受 right-to-work 证据，Skilled Worker ILR 不接受 priority-service 证据，Homes for Ukraine 不接受 Creative Worker / CoS 证据，appeal refusal 不接受 Upper Tribunal 后续上诉证据，Standard Visitor study 不接受 Student Visa 证据。
+- Agentic retrieval fallback 增加 `settle-in-the-uk` 和 `tourist-short-stay-visas` 的 route support profile，让 namespace 检索拿到相邻主题时可以触发 alternate/global fallback。
+- RAG prompt 增加“直接证据优先”的内部检查步骤，并明确禁止从相邻主题 snippets 生成政策结论。
+- Agentic revise 模板改为用户可读的证据范围说明，避免把 reflection/revision 内部指令暴露到最终答案。
+- 共用 `RAGEvidenceGuard` 增加 family fee、Student visa documents、Skilled Worker documents、Seasonal Worker horticulture 的证据过滤，减少 Standard RAG 与 Agentic RAG 同时受相邻页面污染。
+- 尝试运行 `short_15_grounding_v2` evaluation，但 RAG 与 Agentic RAG 输出因本地 PostgreSQL 未启动而失败：`localhost:5432 connection refused`；Docker Desktop 当前也未运行，无法继续完整指标对比。
+- 补充 targeted regression tests，覆盖 Reflection false approval 和 route support adjacent-only 判断。
 
-## Data Contracts And State
+### 评估与人工复核
 
-- [x] Extend `AgentState` with thesis-stage fields:
-      `reflection_verdict`, `reflection_checks`, `revision_instructions`,
-      `reflection_attempt_count`, `evidence_sufficiency`, and `next_action`.
-- [x] Define an initial internal `CandidateAnswer` contract carrying answer text,
-      citations, selected tool, matched rule, evidence pack, and extracted
-      facts.
-- [x] Define an initial internal `EvidencePack` contract carrying retrieved chunks,
-      rule matches, citations, scores, source URLs, and missing evidence notes.
-- [x] Extend `CandidateAnswer` and `EvidencePack` as implementation reveals
-      missing fields for reflection and evaluation.
-- [x] Ensure API response compatibility: new fields should be additive and not
-      break existing frontend/BFF consumers.
-- [x] Document which fields are persisted in conversation memory and which are
-      only diagnostic for evaluation.
+- [ ] 用一小批人工盲审样本校准 LLM-as-judge 分数。
+- [ ] 增加更广的 dev evaluation cases，覆盖 Graduate、Health and Care Worker、dependants、IHS surcharge、priority service、settlement/ILR、refusals 和误导性前提。
+- [ ] 增加 Reflection 专项 cases，覆盖首轮候选答案应被 approve、revise、clarify 或 refuse 的场景。
+- [ ] 增加 insufficient-evidence cases，验证 no-evidence fallback 行为。
+- [ ] 在本地模型和向量数据可用后运行 Agentic RAG evaluation。
+- [ ] evaluation 后生成或更新 comparison notes。
+- [ ] 保留 blind human review 流程，作为最终答案质量证据。
+- [ ] 自动指标只作为 regression 和 diagnostic 证据使用，除非最终评估方法明确改变。
 
-## Evaluation Methodology And Metrics
+### 路由与规则覆盖
 
-- [x] Review relevant RAG/LLM evaluation papers and extract candidate metrics.
-- [x] Decide which metrics are final answer-quality metrics and which are only
-      agent-internal diagnostic metrics.
-- [x] Define final evaluation dimensions for correctness, completeness,
-      groundedness, citation support, clarification quality, unsupported risk,
-      and fee/rule exactness.
-- [x] Add Reflection Agent metrics: reflection decision accuracy, revise
-      success rate, false approve rate, false refusal rate, and no-evidence
-      fallback correctness.
-- [x] Define labels required in evaluation cases for reflection expected
-      decision, expected unsupported claims, expected citations, and expected
-      next action.
-- [x] Add comparison dimensions for thesis reporting:
-      LLM baseline vs Standard RAG vs Agentic RAG, with citation metrics limited
-      to RAG-capable systems.
-- [x] Update evaluation docs to explain metric choice and limitations.
-- [x] Update evaluation scripts or summaries so selected metrics can identify
-      weak cases.
-- [x] Use evaluation outputs to prioritize Policy Evidence Agent,
-      Reflection Agent, rule, or retrieval improvements.
-- [x] Add optional LLM-as-judge evaluation stage that scores saved outputs
-      using a blind, structured rubric while preserving deterministic metrics
-      as the primary regression signal.
-- [x] Add judge output files:
-      `judge_scores.json`, `judge_summary.json`, `judge_review.csv`,
-      `judge_blind_payloads.json`, `judge_blind_key.json`, `judge_prompt.md`,
-      and `config.json`.
-- [x] Keep evaluation outputs file-based and omit generated HTML charts.
-- [ ] Calibrate LLM-as-judge scores against a small human blind-review sample.
-- [x] Add an evaluation next-steps guide describing the required sequence,
-      outputs, judge-agent design, and rerun rules.
+- [ ] 在产品范围需要确定性回答的地方，继续扩展 fee rules。
+- [ ] 为新增 fee rules 添加测试。
 
-## Lightweight Python API Notes
+### 检索与 GOV.UK 数据导入
 
-- [x] Document `POST /api/chat/agentic` request and response contract.
-- [x] Document citation fields and how the UI should display them.
-- [x] Document `agent_state` semantics for clarification, selected tool,
-      verification status, and unsupported claims.
-- [x] Document Reflection Agent fields in `agent_state`, including verdict,
-      checks, revision instructions, and whether a revise loop occurred.
-- [x] Confirm error contract for invalid and missing `conversation_id`.
-- [x] Record that streaming endpoint scope is outside the thesis-stage Stage 02
-      implementation unless explicitly reprioritized.
+- [ ] 设计结构感知的 GOV.UK chunking pipeline，使用原始 HTML 层级，而不是只把页面压平成纯文本。
+- [ ] 定义结构化 chunk 契约，包括 `page_title`、`section_title`、`heading_path`、`heading_level`、`content_type`、`ordinal_path`、`url`、可选 fragment anchor、`category`、`page_type`、`token_count` 和原文。
+- [ ] 在 `core/vectorization` 或 `ingestion/govuk` 下添加 semantic chunker，优先按语义章节打包，只对过长章节做递归切分。
+- [ ] 更新 embedding 文本构造，让向量文本包含页面标题、分类、heading path、内容类型和章节正文。
+- [ ] 为缺少 HTML 结构的旧导入记录保留当前 plain-text chunker fallback。
+- [ ] 增加检索和评估对比，比较纯文本 chunk 与结构化 chunk 在文档、资格、费用和 no-evidence 场景下的效果。
+- [ ] 根据实际导入数据校验 category 和 namespace filters。
 
-## Persistence And Migrations
+### Query Understanding
 
-- [x] Decide migration policy: Alembic baseline migration vs local-only
-      `create_all`.
-- [x] Decide not to add an Alembic baseline migration in Stage 02 unless a
-      production-like or shared integration database requires it.
-- [x] Confirm PostgreSQL + pgvector setup instructions.
-- [x] Check model defaults for timezone-aware datetime use.
+- [ ] 增加未来的 Query Understanding / Query Rewrite 步骤：保留原始用户问题用于审计，同时生成内部字段，例如 `normalized_question`、`retrieval_query`、检测到的 category、intent、抽取事实、ambiguities 和 missing-fact hints。
+- [ ] Query rewrite 先走确定性方案：同义词归一化、route alias、代词/上下文继承和检索 query expansion。
+- [ ] 如果以后加入 LLM-assisted rewrite，必须要求严格 JSON 输出、schema validation、确定性 fallback，并禁止 rewrite 步骤生成政策结论。
 
-## Route And Rule Coverage
+## 验证门槛
 
-- [ ] Expand fee rules beyond the current first set where product scope needs
-      deterministic answers.
-- [ ] Add tests for any new fee rules.
-- [x] Review fact extraction coverage for family, student, work, visitor,
-      dependants, IHS, priority service, and ILR/settlement.
-- [x] Harden clarification ordering so repeated questions are avoided.
-- [x] Review citation verifier behavior for vector retrieval answers, not only
-      fee-rule answers.
-- [x] Keep wrong-fee regression checks in evaluation summaries.
-
-## Retrieval And GOV.UK Ingestion
-
-- [x] Run or document GOV.UK extraction/import flow.
-- [x] Verify document chunks include title, URL, category, section title, and
-      source snippets needed by citations.
-- [ ] Design a structure-aware GOV.UK chunking pipeline that uses the original
-      HTML hierarchy instead of only flattening pages to plain text before
-      vectorization.
-      Basic architecture idea:
-      keep the crawler's `.govuk-govspeak` / `main` HTML as the source of
-      structure; parse `h1`, `h2`, `h3`, paragraphs, lists, tables, and GOV.UK
-      step/process blocks into ordered content nodes; build chunks around
-      semantic sections rather than arbitrary character windows; carry the
-      heading breadcrumb into each chunk, for example
-      `page title > h2 > h3`; preserve list/table boundaries when possible so
-      document requirements, fee rows, eligibility conditions, and exceptions do
-      not get split away from their headings.
-- [ ] Define a structured chunk contract for GOV.UK pages:
-      `page_title`, `section_title`, `heading_path`, `heading_level`,
-      `content_type`, `ordinal_path`, `url`, optional fragment anchor,
-      `category`, `page_type`, `token_count`, and original text. Use this
-      metadata both in embedding text and in citations.
-- [ ] Add a semantic chunker under `core/vectorization` or
-      `ingestion/govuk` that first packs content by section and only uses
-      recursive text splitting inside oversized sections.
-- [ ] Update embedding text construction so embeddings include the structural
-      context, for example page title, category, heading path, content type,
-      and then section content.
-- [ ] Keep a compatibility fallback to the current plain-text chunker for
-      imported records that do not include HTML structure.
-- [ ] Add retrieval/evaluation checks comparing current text-only chunks with
-      structure-aware chunks on document, eligibility, fee, and no-evidence
-      cases, with attention to citation precision, citation usefulness, and
-      answer groundedness.
-- [ ] Validate category/namespace filters against actual imported data.
-- [x] Review title boost heuristics for similar visa routes.
-- [x] Add targeted retrieval tests where mocks can cover ranking/filtering
-      behavior without requiring a live vector database.
-
-## Evaluation
-
-- [x] Keep the fast smoke set for regression.
-- [x] Split evaluation cases into smoke/dev/final sets.
-- [x] Review the 17-case `agentic_rag_dev.jsonl` run and record the next
-      evaluation improvement schedule in
-      `evaluation-improvement-schedule-2026-05-25.md`.
-- [x] Fix no-evidence fallback after the dev run exposed a false approve on
-      `insufficient_evidence_wrong_route`.
-- [x] Make clarification answers surface the specific missing facts instead of
-      returning only a generic clarification placeholder.
-- [x] Update missing-fact recall scoring to prefer structured keys such as
-      `asked_missing_fact_keys` before falling back to natural-language
-      matching.
-- [x] Deduplicate and filter vector-retrieval citations so document,
-      eligibility, and general-route answers expose only directly supporting
-      GOV.UK sources.
-- [x] Improve multi-turn eligibility answer focus so final answers use carried
-      facts to answer the original task rather than drifting to a retrieved
-      subtopic.
-- [x] Harden judge output validation, repair, or retry behavior so invalid
-      numeric fields do not silently remove cases from system-level summaries.
-- [ ] Add broader dev cases for graduate, health and care worker, dependants,
-      IHS surcharge, priority service, settlement/ILR, refusals, and misleading
-      assumptions.
-- [ ] Add reflection-specific cases where the first candidate answer should be
-      approved, revised, clarified, or refused.
-- [ ] Add insufficient-evidence cases to verify no-evidence fallback behavior.
-- [x] Fix GOV.UK text encoding issues where `£` and apostrophes appear as
-      mojibake in answers and citation snippets.
-- [x] Add `gold_sources` to RAG/Agentic RAG evaluation cases so citation
-      precision and recall become interpretable.
-- [x] Add `gold_answer_points` for fee, eligibility, and document cases so
-      answer correctness can be checked beyond behavior proxies.
-- [x] Add multi-turn intent/fact carry-over cases for family fees, Student CAS,
-      Skilled Worker sponsor/salary, and visitor purpose/duration.
-- [x] Improve automatic answer-type classification for mixed direct answers
-      with follow-up questions.
-- [ ] Run Agentic RAG evaluation when local model/vector data are available.
-- [ ] Generate/update comparison notes after evaluation.
-- [ ] Keep blind human review workflow for final answer-quality evidence.
-- [ ] Treat automatic metrics as regression and diagnostic evidence unless the
-      chosen evaluation methodology says otherwise.
-- [x] Add RAGAS-style layered evaluation proxies and RAGAS-compatible exports
-      so retrieval quality, answer coverage, context quality, and failure
-      attribution can be inspected before running external judge/RAGAS tools.
-- [x] Promote Step 4 RAGAS framework scoring over Step 2 exports as the main
-      semantic comparison stage, with Step 3 judge kept as optional review.
-- [ ] Update stale deferred-gap notes so they match the implemented bounded
-      revise loop and current evaluation-first priority.
-
-## Verification Gates
-
-- [x] `python -m pytest` passes from `apps/backend-python`.
-- [x] Agentic RAG smoke evaluation runs or blocker is documented.
-- [x] Backend docs are readable and current.
-- [x] Selected evaluation metrics are documented with paper-backed rationale and
-      connected to the final smoke/dev/final case split.
-- [x] Reflection Agent verdict paths are covered by focused tests.
-- [x] Revise loop is bounded and covered by tests.
-- [x] Evaluation outputs can guide Agentic RAG improvement priorities.
-- [x] Python API notes are ready for Stage 03 Python-BFF integration.
-- [x] Residual risks are recorded before Stage 03.
+- [x] `apps/backend-python` 下的 `python -m pytest` 通过。
+- [x] Agentic RAG smoke evaluation 已运行，或 blocker 已记录。
+- [x] 后端文档保持可读且当前。
+- [x] 已选评估指标已记录，并连接到 smoke/dev/final case split。
+- [x] Reflection Agent verdict 路径已有 focused tests。
+- [x] revise loop 有边界且有测试覆盖。
+- [x] Python API notes 已可用于 Stage 03 Python-BFF 集成。
+- [x] 剩余风险已记录在当前保留的任务文件中。
