@@ -48,4 +48,6 @@ class AgentService:
 
 
 def get_agent_service() -> AgentService:
-    return AgentService()
+    from app.core.agent_v2.service import get_agent_v2_service
+
+    return get_agent_v2_service()

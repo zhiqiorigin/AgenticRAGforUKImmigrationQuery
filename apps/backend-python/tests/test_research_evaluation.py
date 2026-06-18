@@ -5,6 +5,7 @@ from app.evaluation.pipelines.score_outputs import (
     SYSTEM_LLM_BASELINE,
     SYSTEM_RAG_BASELINE,
     attach_scores,
+    build_ragas_reference,
     score_system_output,
     score_existing_outputs,
     summarize_objective_metrics,
@@ -524,14 +525,48 @@ def test_final_short_15_cases_cover_core_topics_and_gates():
 
     assert len(cases) == 15
     assert expected_topics <= topic_slugs
-    assert cases_by_id["family_fee_spouse_outside"].expected_tool == "fee_rule"
+    fee_cases = [case for case in cases if case.intent == "fees"]
+    assert len(fee_cases) <= 1
     assert cases_by_id["family_fee_ambiguous"].expected_tool == "clarification"
+    assert cases_by_id["work_global_talent_no_sponsor"].expected_tool == "vector_retrieval"
     assert cases_by_id["settlement_mars_no_evidence"].acceptable_answer_type == "refusal"
     assert cases_by_id["topic_gate_standard_visitor_not_study"].expected_section_path == ["Visit to study"]
     assert cases_by_id["section_gate_skilled_worker_not_seasonal_worker"].expected_section_path == [
         "Skilled Worker visa",
         "Documents you must provide",
     ]
+
+
+def test_ragas_reference_falls_back_for_non_gold_point_cases():
+    clarification_case = EvaluationCase(
+        id="clarify",
+        question="How much does a family visa cost?",
+        requires_clarification=True,
+        required_facts=["relationship", "application_location"],
+        gold_answer_points=[],
+    )
+    refusal_case = EvaluationCase(
+        id="refusal",
+        question="Can I settle on Mars?",
+        acceptable_answer_type="refusal",
+        gold_answer_points=[],
+    )
+    source_only_case = EvaluationCase(
+        id="source-only",
+        question="Can I appeal?",
+        gold_answer_points=[],
+        gold_sources=[
+            GoldSource(
+                url="https://www.gov.uk/immigration-asylum-tribunal/appeal-decision-post-email",
+                title="Appeal against a visa or immigration decision",
+                supporting_snippet="You can only appeal if you have the legal right to appeal.",
+            )
+        ],
+    )
+
+    assert "relationship" in build_ragas_reference(clarification_case)
+    assert "unsupported policy advice" in build_ragas_reference(refusal_case)
+    assert "legal right to appeal" in build_ragas_reference(source_only_case)
 
 
 def test_default_run_id_uses_input_file_or_directory_name():

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 
 VISA_CATEGORIES = {
     "tourist-short-stay-visas": {
@@ -10,7 +12,18 @@ VISA_CATEGORIES = {
         },
     },
     "work-visas": {
-        "keywords": ["work visa", "skilled worker", "seasonal worker", "health and care", "global talent", "sponsor", "job offer", "salary"],
+        "keywords": [
+            "work visa",
+            "skilled worker",
+            "seasonal worker",
+            "health and care",
+            "global talent",
+            "graduate visa",
+            "graduate route",
+            "sponsor",
+            "job offer",
+            "salary",
+        ],
         "required_fact_questions": {
             "job_offer": "Do you already have a job offer from a UK licensed sponsor?",
             "salary": "Do you know the salary and occupation code for the role?",
@@ -61,7 +74,18 @@ VISA_CATEGORIES = {
         "required_fact_questions": {},
     },
     "what-you-need-to-do": {
-        "keywords": ["check if you need a visa", "what you need to do", "right to work", "prove your right", "view and prove"],
+        "keywords": [
+            "check if you need a visa",
+            "what you need to do",
+            "right to work",
+            "right to rent",
+            "prove your right",
+            "view and prove",
+            "immigration health surcharge",
+            "ihs",
+            "priority service",
+            "super priority",
+        ],
         "required_fact_questions": {},
     },
 }
@@ -86,13 +110,88 @@ VECTOR_NAMESPACES = {
     category: category for category in VISA_CATEGORIES
 }
 
+STRONG_CATEGORY_SIGNALS = {
+    "student-visas": ["cas", "confirmation of acceptance for studies", "student visa"],
+    "settle-in-the-uk": ["ilr", "indefinite leave to remain", "indefinite leave", "settlement"],
+    "tourist-short-stay-visas": ["standard visitor", "visitor visa", "visit visa"],
+    "work-visas": ["skilled worker visa", "certificate of sponsorship", "graduate visa", "graduate route"],
+    "ukrainian-nationals": ["homes for ukraine", "ukraine permission extension", "ukraine scheme"],
+    "immigration-appeals": ["appeal against a visa or immigration decision", "decision letter", "visa refusal"],
+    "arriving-in-the-uk": ["border control", "passport control", "entering the uk"],
+    "what-you-need-to-do": ["right to rent", "immigration health surcharge", "priority service", "super priority"],
+}
+
 
 def detect_category(question: str) -> str | None:
+    ranked = ranked_category_candidates(question, limit=1)
+    return ranked[0] if ranked else None
+
+
+def ranked_category_candidates(question: str, *, limit: int = 3) -> list[str]:
     normalized = question.lower()
-    for slug, config in VISA_CATEGORIES.items():
-        if any(keyword in normalized for keyword in config["keywords"]):
-            return slug
-    return None
+    scores = _category_scores(normalized)
+
+    ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    return [slug for slug, score in ranked[:limit] if score > 0]
+
+
+def _category_scores(normalized: str) -> dict[str, int]:
+    scores = {
+        slug: _category_score(normalized, slug, config["keywords"])
+        for slug, config in VISA_CATEGORIES.items()
+    }
+
+    if "not standard visitor" in normalized or "not a standard visitor" in normalized:
+        scores["tourist-short-stay-visas"] = max(0, scores["tourist-short-stay-visas"] - 6)
+
+    if "eu settlement scheme" in normalized:
+        scores["eu-eea-swiss"] += 8
+        scores["settle-in-the-uk"] = max(0, scores["settle-in-the-uk"] - 4)
+
+    if _has_any(normalized, ["administrative review", "appeal", "tribunal", "decision letter"]) and _has_any(
+        normalized,
+        ["refusal", "refused", "visa refusal", "immigration decision"],
+    ):
+        scores["immigration-appeals"] += 8
+        scores["student-visas"] = max(0, scores["student-visas"] - 2)
+
+    if _has_any(
+        normalized,
+        [
+            "without applying for student visa",
+            "without applying for a student visa",
+            "instead of student visa",
+            "instead of a student visa",
+            "not student visa",
+            "not a student visa",
+        ],
+    ):
+        scores["student-visas"] = max(0, scores["student-visas"] - 7)
+        if _has_any(normalized, ["standard visitor", "visitor", "recreational", "short course", "study"]):
+            scores["tourist-short-stay-visas"] += 5
+
+    if _has_any(normalized, ["student dependant", "student dependent", "student visa dependant", "student visa dependent"]):
+        scores["student-visas"] += 6
+        scores["family-visas"] = max(0, scores["family-visas"] - 2)
+
+    # Settlement/ILR questions often mention the underlying work route. The
+    # target route is still settlement when the user asks about ILR timing.
+    if _has_any(normalized, ["ilr", "indefinite leave", "settlement"]) and _has_any(
+        normalized, ["skilled worker", "work visa", "worker"]
+    ):
+        scores["settle-in-the-uk"] += 9
+        scores["work-visas"] = max(0, scores["work-visas"] - 2)
+        scores["what-you-need-to-do"] = max(0, scores["what-you-need-to-do"] - 3)
+
+    if _has_any(normalized, ["homes for ukraine", "ukraine permission extension"]):
+        scores["ukrainian-nationals"] += 9
+        scores["family-visas"] = max(0, scores["family-visas"] - 2)
+
+    if _has_any(normalized, ["border control", "passport control", "entering the uk"]):
+        scores["arriving-in-the-uk"] += 6
+        scores["tourist-short-stay-visas"] = max(0, scores["tourist-short-stay-visas"] - 2)
+
+    return scores
 
 
 def vector_namespace_for_category(category: str | None) -> str | None:
@@ -105,3 +204,25 @@ def topic_name_for_slug(topic_slug: str | None) -> str | None:
     if not topic_slug:
         return None
     return TOPIC_NAMES.get(topic_slug)
+
+
+def _category_score(normalized: str, slug: str, keywords: list[str]) -> int:
+    score = 0
+    for keyword in keywords:
+        if keyword in normalized:
+            score += 3 if " " in keyword else 1
+            if _is_negated_route_mention(normalized, keyword):
+                score -= 4
+    for phrase in STRONG_CATEGORY_SIGNALS.get(slug, []):
+        if phrase in normalized:
+            score += 4
+    return score
+
+
+def _is_negated_route_mention(normalized: str, keyword: str) -> bool:
+    pattern = rf"\b(?:not|not a|not an|rather than|instead of)\s+(?:the\s+)?{re.escape(keyword)}\b"
+    return re.search(pattern, normalized) is not None
+
+
+def _has_any(value: str, markers: list[str]) -> bool:
+    return any(marker in value for marker in markers)

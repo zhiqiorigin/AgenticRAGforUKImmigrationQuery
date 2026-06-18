@@ -52,3 +52,64 @@ def test_visitor_holiday_question_does_not_clarify():
 
     assert detect_category(question) == "tourist-short-stay-visas"
     assert missing_required_facts(question, "tourist-short-stay-visas") == []
+
+
+def test_student_documents_negated_standard_visitor_routes_to_student():
+    question = "I need documents for a Student visa with a CAS, not a Standard Visitor visa."
+
+    assert detect_category(question) == "student-visas"
+
+
+def test_skilled_worker_ilr_question_routes_to_settlement():
+    question = "When can a Skilled Worker apply for ILR?"
+
+    assert detect_category(question) == "settle-in-the-uk"
+
+
+def test_eu_settlement_scheme_routes_to_eu_topic_not_generic_settlement():
+    question = "Can I still make a late application to the EU Settlement Scheme?"
+
+    assert detect_category(question) == "eu-eea-swiss"
+
+
+def test_recreational_course_without_student_visa_routes_to_visitor():
+    question = "Can I take a short recreational course without applying for a Student visa?"
+
+    assert detect_category(question) == "tourist-short-stay-visas"
+
+
+def test_student_dependant_question_routes_to_student_not_family():
+    question = "Can I bring my child as a Student dependant?"
+
+    assert detect_category(question) == "student-visas"
+
+
+def test_general_rule_questions_do_not_force_case_clarification():
+    cases = [
+        ("What is the family visa income requirement for a partner?", "family-visas"),
+        ("Can my fiance apply for a family visa from outside the UK?", "family-visas"),
+        ("What is the Skilled Worker salary threshold?", "work-visas"),
+        ("Can I apply for Global Talent without a sponsor?", "work-visas"),
+        ("Can I bring my child as a Student dependant?", "student-visas"),
+    ]
+
+    for question, category in cases:
+        assert missing_required_facts(question, category) == []
+
+
+def test_route_specific_failure_queries_detect_expected_categories():
+    cases = {
+        "How do I claim asylum in the UK?": "asylum",
+        "Can I ask for an administrative review after a Student visa refusal?": "immigration-appeals",
+        "How long do I have to appeal a visa refusal decision letter?": "immigration-appeals",
+        "Can I bring my child to the UK under a Ukraine scheme?": "ukrainian-nationals",
+        "Can I apply for the Graduate visa outside the UK?": "work-visas",
+        "How do I prove my right to rent?": "what-you-need-to-do",
+        "How much is the IHS for my visa application?": "what-you-need-to-do",
+        "Can a Ukrainian national apply to come to the UK under Homes for Ukraine?": "ukrainian-nationals",
+        "What documents should I have ready at UK border control?": "arriving-in-the-uk",
+        "Can I appeal if my UK visa application was refused?": "immigration-appeals",
+    }
+
+    for question, expected_category in cases.items():
+        assert detect_category(question) == expected_category

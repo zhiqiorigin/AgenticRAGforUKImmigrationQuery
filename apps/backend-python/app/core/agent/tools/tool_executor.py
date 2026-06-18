@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from app.core.agent.components.retrieval_fallback import RetrievalFallbackPolicy, RetrievalRequest
 from app.core.agent.components.router import AgentRoute
 from app.core.agent.response_builder import AgentResponseBuilder
 from app.core.agent.tools.tool_selector import FEE_RULE_TOOL, VECTOR_RETRIEVAL_TOOL
@@ -31,11 +32,13 @@ class AgentToolExecutor:
         fee_rule_service: FeeRuleService | None = None,
         citation_verifier: CitationVerifier | None = None,
         response_builder: AgentResponseBuilder | None = None,
+        retrieval_fallback_policy: RetrievalFallbackPolicy | None = None,
         rag_service=None,
     ):
         self.fee_rule_service = fee_rule_service or FeeRuleService()
         self.citation_verifier = citation_verifier or CitationVerifier()
         self.response_builder = response_builder or AgentResponseBuilder()
+        self.retrieval_fallback_policy = retrieval_fallback_policy or RetrievalFallbackPolicy()
         self.rag_service = rag_service
 
     def execute_clarification(
@@ -152,7 +155,8 @@ class AgentToolExecutor:
         # annotate the response with the agent route/tool metadata so the API
         # contract remains the same for agentic and non-agentic answers.
         retrieval_question = self._retrieval_question(question=question, route=route)
-        response = await self._rag_service().query(
+        rag_service = self._rag_service()
+        response = await rag_service.query(
             db=db,
             question=retrieval_question,
             top_k=top_k,
@@ -161,16 +165,31 @@ class AgentToolExecutor:
             namespace=route.selected_namespace,
             system_prompt=system_prompt,
         )
+        response = await self.retrieval_fallback_policy.best_response(
+            rag_service=rag_service,
+            request=RetrievalRequest(
+                db=db,
+                question=retrieval_question,
+                top_k=top_k,
+                knowledge_base_id=knowledge_base_id,
+                system_prompt=system_prompt,
+            ),
+            route=route,
+            primary_response=response,
+        )
+
         response.question = question
         response.citations = self._deduplicate_citations(response.citations)
         response.retrieval_count = len(response.citations)
         response.agent_state.mode = "agentic"
         response.agent_state.intent = route.intent
         response.agent_state.selected_categories = route.selected_categories
+        response.agent_state.alternate_categories = route.alternate_categories
         response.agent_state.selected_topic_slug = route.topic_slug
         response.agent_state.selected_topic_name = route.topic_name
         response.agent_state.selected_topics = route.selected_topics
         response.agent_state.selected_namespace = route.selected_namespace
+        response.agent_state.alternate_namespaces = route.alternate_namespaces
         response.agent_state.selected_tool = (
             VECTOR_RETRIEVAL_TOOL if selected_tool == FEE_RULE_TOOL else selected_tool
         )
@@ -243,6 +262,65 @@ class AgentToolExecutor:
         )
 
     def _retrieval_question(self, *, question: str, route: AgentRoute) -> str:
+        normalized = question.lower()
+        if route.category == "ukrainian-nationals" and "permission extension" in normalized:
+            return "Who can apply for the Ukraine Permission Extension scheme to stay in the UK?"
+        if route.category == "ukrainian-nationals" and (
+            "homes for ukraine" in normalized or "ukrainian" in normalized
+        ):
+            return (
+                "Can a Ukrainian national apply for a visa under the Ukraine Sponsorship Scheme "
+                "Homes for Ukraine Sponsorship Scheme?"
+            )
+        if route.category == "asylum" and "family reunion" in normalized:
+            return "Can a refugee in the UK apply for refugee family reunion for their partner or children?"
+        if route.category == "immigration-appeals" and any(
+            term in normalized for term in ["appeal", "refused", "refusal", "decision letter"]
+        ):
+            return (
+                "Can I appeal if my UK visa application was refused, and should my refusal "
+                "decision letter say whether I can appeal?"
+            )
+        if route.category == "commonwealth-british-nationals-overseas" and any(
+            term in normalized for term in ["bno", "bn(o)", "british national overseas", "hong kong"]
+        ):
+            return "Can a Hong Kong British National Overseas citizen apply for the BNO visa?"
+        if route.category == "what-you-need-to-do" and "right to rent" in normalized:
+            return (
+                "How do I prove my right to rent in England to a landlord using the "
+                "Prove your right to rent service and share code?"
+            )
+        if route.category == "what-you-need-to-do" and any(
+            term in normalized for term in ["ihs", "immigration health surcharge", "health surcharge"]
+        ):
+            return "How much is the immigration health surcharge for a Student visa application?"
+        if route.category == "commonwealth-british-nationals-overseas" and "right of abode" in normalized:
+            return "Who has right of abode in the UK and how can a Commonwealth citizen prove it?"
+        if route.category == "work-visas" and "global talent" in normalized:
+            return "Can I apply for a Global Talent visa without a job offer or sponsor?"
+        if route.category == "work-visas" and any(
+            term in normalized for term in ["salary threshold", "going rate", "minimum salary"]
+        ):
+            return "What is the Skilled Worker visa salary threshold and going rate requirement?"
+        if route.category == "work-visas" and route.intent == "documents" and "skilled worker" in normalized:
+            if "certificate of sponsorship" in normalized or "sponsor" in normalized:
+                return (
+                    "What documents must I provide for a Skilled Worker visa, including the "
+                    "certificate of sponsorship reference number, passport, and job information?"
+                )
+            return "What documents must I provide for a Skilled Worker visa?"
+        if route.category == "work-visas" and "certificate of sponsorship" in normalized:
+            return "What is a certificate of sponsorship for a Skilled Worker visa?"
+        if route.category == "student-visas" and any(term in normalized for term in ["dependant", "dependent"]):
+            return "Can a Student visa holder bring a partner or child as a dependant?"
+        if route.category == "student-visas" and "graduate" in normalized:
+            return "Can I apply for the Graduate visa outside the UK after completing a Student visa course?"
+        if route.category == "family-visas" and any(term in normalized for term in ["income requirement", "financial requirement"]):
+            return "What is the family visa financial requirement for a partner or spouse?"
+        if route.category == "family-visas" and any(term in normalized for term in ["fiance", "fiancee"]):
+            return "Can a fiance or proposed civil partner apply for a family visa from outside the UK?"
+        if route.category == "family-visas" and "parent" in normalized:
+            return "Can a parent apply for a family visa to join or stay with their child in the UK?"
         if (
             route.category == "student-visas"
             and route.intent == "eligibility"
@@ -271,6 +349,4 @@ class AgentToolExecutor:
                 continue
             seen.add(key)
             deduplicated.append(citation)
-            if len(deduplicated) >= 3:
-                break
         return deduplicated

@@ -36,6 +36,7 @@ def is_relevant_second_level_path(path: str, root_path: str) -> bool:
         "ukraine",
         "study",
         "work",
+        "rent",
         "family",
         "leave-to-remain",
     ]
@@ -220,4 +221,3 @@ def _root_slug(root_path: str) -> str:
     if not root_path:
         return ""
     return root_path.rsplit("/", 1)[-1]
-

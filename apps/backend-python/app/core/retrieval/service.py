@@ -1,9 +1,10 @@
 from dataclasses import dataclass
-from sqlalchemy import text
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from app.core.embedding.service import get_embedding_service
-from app.core.retrieval.bm25 import BM25Document, BM25Scorer
+from app.core.retrieval.bm25 import BM25Document, BM25Scorer, tokenize
+from app.core.retrieval.query_expansion import expand_retrieval_query
 from app.core.retrieval.reranker import RetrievalReranker
 from app.models.document_chunk import DocumentChunk
 from app.models.source_document import SourceDocument
@@ -43,7 +44,8 @@ class RetrievalService:
         category: str | None = None,
         namespace: str | None = None,
     ) -> list[RetrievalResult]:
-        query_embedding = await self.embedding_service.embed_query(query)
+        retrieval_query = expand_retrieval_query(query)
+        query_embedding = await self.embedding_service.embed_query(retrieval_query)
 
         query_obj = (
             db.query(
@@ -71,10 +73,27 @@ class RetrievalService:
             )
 
         candidate_limit = max(top_k * 20, 100)
-        rows = query_obj.order_by(text("distance")).limit(candidate_limit).all()
-        vector_ranks = {str(row.id): index for index, row in enumerate(rows, start=1)}
+        vector_rows = query_obj.order_by(text("distance")).limit(candidate_limit).all()
+        vector_ranks = {str(row.id): index for index, row in enumerate(vector_rows, start=1)}
+
+        lexical_rows = []
+        for lexical_category in self._lexical_candidate_categories(retrieval_category):
+            lexical_rows.extend(
+                self._lexical_candidate_rows(
+                    db=db,
+                    query=retrieval_query,
+                    knowledge_base_id=knowledge_base_id,
+                    retrieval_category=lexical_category,
+                    limit=max(candidate_limit * 5, 500) if lexical_category else max(candidate_limit * 2, 200),
+                )
+            )
+        rows_by_id = {str(row.id): row for row in vector_rows}
+        for row in lexical_rows:
+            rows_by_id.setdefault(str(row.id), row)
+        rows = list(rows_by_id.values())
+
         bm25_scores = self.bm25.score(
-            query=query,
+            query=retrieval_query,
             documents=[
                 BM25Document(
                     id=str(row.id),
@@ -111,9 +130,9 @@ class RetrievalService:
                 section_title=row.section_title,
                 content=row.content,
                 score=self.reranker.score(
-                    query=query,
+                    query=retrieval_query,
                     title=row.title,
-                    distance=row.distance,
+                    distance=getattr(row, "distance", None),
                     vector_rank=vector_ranks.get(str(row.id)),
                     bm25_rank=bm25_ranks.get(str(row.id)),
                     bm25_score=bm25_scores.get(str(row.id), 0.0),
@@ -130,6 +149,58 @@ class RetrievalService:
         ]
         reranked.sort(key=lambda item: item.score, reverse=True)
         return reranked[:top_k]
+
+    def _lexical_candidate_rows(
+        self,
+        *,
+        db: Session,
+        query: str,
+        knowledge_base_id: str | None,
+        retrieval_category: str | None,
+        limit: int,
+    ):
+        terms = tokenize(query)
+        if not terms:
+            return []
+
+        query_obj = (
+            db.query(
+                DocumentChunk.id,
+                DocumentChunk.document_id,
+                SourceDocument.title,
+                DocumentChunk.url,
+                DocumentChunk.category,
+                DocumentChunk.metadata_json,
+                DocumentChunk.section_title,
+                DocumentChunk.content,
+            )
+            .join(SourceDocument, SourceDocument.id == DocumentChunk.document_id)
+        )
+        if knowledge_base_id:
+            query_obj = query_obj.filter(DocumentChunk.knowledge_base_id == knowledge_base_id)
+        if retrieval_category:
+            query_obj = query_obj.filter(
+                (DocumentChunk.category == retrieval_category)
+                | (DocumentChunk.metadata_json["topic_name"].as_string() == retrieval_category)
+                | (DocumentChunk.metadata_json["topic_slug"].as_string() == retrieval_category)
+            )
+
+        term_filters = []
+        for term in terms[:16]:
+            pattern = f"%{term}%"
+            term_filters.extend(
+                [
+                    SourceDocument.title.ilike(pattern),
+                    DocumentChunk.section_title.ilike(pattern),
+                    DocumentChunk.content.ilike(pattern),
+                ]
+            )
+        return query_obj.filter(or_(*term_filters)).limit(limit).all()
+
+    def _lexical_candidate_categories(self, retrieval_category: str | None) -> list[str | None]:
+        if not retrieval_category:
+            return [None]
+        return [retrieval_category, None]
 
     def _build_lexical_text(
         self,

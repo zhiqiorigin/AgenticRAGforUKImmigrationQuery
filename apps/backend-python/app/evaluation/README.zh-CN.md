@@ -35,7 +35,7 @@ python -m app.evaluation.step4_judge_agentic_rag --input-dir app/evaluation/resu
 ```powershell
 python -m app.evaluation.step5_build_evaluation_report --scored-dir app/evaluation/results/scored_outputs/short_15 --ragas-dir app/evaluation/results/ragas_outputs/short_15 --judge-dir app/evaluation/results/judge_outputs/short_15 --output-name short_15
 ```
-
+ 
 ## 完整评估 104 题
 
 完整集耗时更长，只需要把 Step 1 的 case 和输出名改掉，后续 Step 2-5 同样使用 `expanded_104`。
@@ -43,7 +43,20 @@ python -m app.evaluation.step5_build_evaluation_report --scored-dir app/evaluati
 ```powershell
 python -m app.evaluation.step1_generate_system_outputs --cases app/evaluation/cases/agentic_rag_final_expanded.jsonl --output-name expanded_104
 ```
+```
+python -m app.evaluation.step2_score_outputs --input-dir app/evaluation/results/system_outputs/expanded_104 --output-name expanded_104
+```
+```
+python -m app.evaluation.step3_run_ragas_scores --input-dir app/evaluation/results/scored_outputs/expanded_104 --output-name expanded_104
+```
 
+```
+python -m app.evaluation.step4_judge_agentic_rag --input-dir app/evaluation/results/scored_outputs/expanded_104 --output-name expanded_104
+```
+
+```
+python -m app.evaluation.step5_build_evaluation_report --scored-dir app/evaluation/results/scored_outputs/expanded_104 --ragas-dir app/evaluation/results/ragas_outputs/expanded_104 --judge-dir app/evaluation/results/judge_outputs/expanded_104 --output-name expanded_104
+```
 ## Step 含义
 
 - Step 1：运行 `llm_baseline`、`rag_baseline`、`agentic_rag`，保存原始回答。

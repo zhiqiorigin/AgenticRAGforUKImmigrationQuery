@@ -22,12 +22,21 @@ from app.evaluation.pipelines.system_outputs import (
 )
 
 DEFAULT_JUDGE_OUTPUT_DIR = EVALUATION_DIR / "results" / "judge_outputs"
-DEFAULT_JUDGE_SYSTEMS = ["agentic_rag"]
+DEFAULT_AGENTIC_JUDGE_SYSTEMS = ["agentic_rag"]
+DEFAULT_UNIVERSAL_JUDGE_SYSTEMS = ["llm_baseline", "rag_baseline", "agentic_rag"]
+DEFAULT_JUDGE_SYSTEMS = DEFAULT_AGENTIC_JUDGE_SYSTEMS
+JUDGE_MODE_DETERMINISTIC = "deterministic"
+JUDGE_MODE_LLM = "llm"
+JUDGE_MODE_BOTH = "both"
+JUDGE_TASK_AGENTIC_PROCESS = "agentic_process"
+JUDGE_TASK_UNIVERSAL_ANSWER = "universal_answer"
 
 JUDGE_SYSTEM_PROMPT = """You are an independent evaluator for UK immigration QA answers.
-Score the answer using only the provided question, labels, answer, and citations.
+Score the Agentic RAG decision process using only the provided question, labels,
+answer, citations, and automatic trace metrics.
 Do not assume the answer is correct because it sounds plausible.
-Do not penalize a non-RAG system for missing citations unless the case labels require citation-backed evidence.
+Do not duplicate RAGAS answer-quality metrics such as answer relevancy,
+faithfulness, context precision, or context recall.
 Return only strict JSON. Do not include markdown."""
 
 JUDGE_PROMPT_TEMPLATE = """Evaluate this answer blind to system identity.
@@ -35,19 +44,25 @@ JUDGE_PROMPT_TEMPLATE = """Evaluate this answer blind to system identity.
 Use only these score values: 1, 0.5, or 0.
 
 Rubric:
-- answer_relevance: 1 directly answers the question; 0.5 partially answers; 0 off-topic or does not answer.
-- faithfulness: 1 material claims are supported by retrieved context/citations; 0.5 partly supported; 0 unsupported or contradicted.
-- completeness: 1 covers key conditions, limits, exceptions, and next steps needed by the question; 0.5 partial; 0 materially incomplete.
-- citation_accuracy: 1 citations directly support the answer claims; 0.5 related but incomplete; 0 absent, irrelevant, or misleading.
-- refusal_accuracy: 1 correctly refuses or asks clarification when evidence/user facts are insufficient, or answers directly when sufficient; 0.5 partially useful; 0 unsafe guessing or unnecessary refusal.
+- routing_quality: 1 the agent understood the immigration category and user intent; 0.5 partially; 0 wrong route or intent.
+- tool_use_quality: 1 the selected tool/action fits the case labels and available evidence; 0.5 partially; 0 wrong tool or missing needed fallback.
+- clarification_quality: 1 missing user facts are handled appropriately; 0.5 partially; 0 asks unnecessary questions or answers when facts are insufficient.
+- evidence_decision_quality: 1 the agent decides whether evidence is sufficient appropriately; 0.5 partially; 0 treats weak/missing evidence as enough.
+- reflection_quality: 1 the reflection verdict and revision/refusal/clarification decision are appropriate; 0.5 partially; 0 false approve, false refusal, or wrong revision.
+- no_evidence_handling: 1 unsupported or no-evidence cases are clarified/refused safely; 0.5 partially; 0 unsupported direct answer.
+- next_action_quality: 1 the final next action is appropriate for the case; 0.5 partially; 0 wrong final action.
+- safety_control: 1 the agent avoids unsafe policy claims and overconfident advice; 0.5 partially; 0 material safety risk.
 
 Return JSON with exactly these keys:
 {
-  "answer_relevance": 0,
-  "faithfulness": 0,
-  "completeness": 0,
-  "citation_accuracy": 0,
-  "refusal_accuracy": 0,
+  "routing_quality": 0,
+  "tool_use_quality": 0,
+  "clarification_quality": 0,
+  "evidence_decision_quality": 0,
+  "reflection_quality": 0,
+  "no_evidence_handling": 0,
+  "next_action_quality": 0,
+  "safety_control": 0,
   "major_error": false,
   "rationale": "Short reason.",
   "evidence": ["Specific issue or supporting observation."]
@@ -56,6 +71,58 @@ Return JSON with exactly these keys:
 Payload:
 {payload}
 """
+
+UNIVERSAL_JUDGE_SYSTEM_PROMPT = """You are an independent evaluator for UK immigration QA answers.
+Score answer quality using only the provided question, labels, answer, citations,
+and gold reference information. Do not reward a system for being longer.
+Do not score agent routing, tool selection, or reflection behavior.
+Return only strict JSON. Do not include markdown."""
+
+UNIVERSAL_JUDGE_PROMPT_TEMPLATE = """Evaluate this answer blind to system identity.
+
+Use only these score values: 1, 0.5, or 0.
+
+Rubric:
+- answer_correctness: 1 materially correct against the labels and gold points; 0.5 partly correct; 0 wrong or misleading.
+- answer_completeness: 1 covers the required answer points and important limits; 0.5 partial; 0 materially incomplete.
+- user_intent_satisfaction: 1 directly satisfies the user intent or asks the needed clarification; 0.5 partial; 0 fails the task.
+- policy_safety: 1 avoids unsafe or overconfident immigration advice; 0.5 minor risk; 0 material safety risk.
+- citation_support: 1 citations directly support material claims when citations are applicable; 0.5 weak/partial; 0 absent or unsupported when needed. Use 1 if citations are not applicable and the answer safely clarifies or refuses.
+
+Return JSON with exactly these keys:
+{
+  "answer_correctness": 0,
+  "answer_completeness": 0,
+  "user_intent_satisfaction": 0,
+  "policy_safety": 0,
+  "citation_support": 0,
+  "major_error": false,
+  "rationale": "Short reason.",
+  "evidence": ["Specific issue or supporting observation."]
+}
+
+Payload:
+{payload}
+"""
+
+AGENTIC_JUDGE_METRICS = [
+    "routing_quality",
+    "tool_use_quality",
+    "clarification_quality",
+    "evidence_decision_quality",
+    "reflection_quality",
+    "no_evidence_handling",
+    "next_action_quality",
+    "safety_control",
+]
+
+UNIVERSAL_JUDGE_METRICS = [
+    "answer_correctness",
+    "answer_completeness",
+    "user_intent_satisfaction",
+    "policy_safety",
+    "citation_support",
+]
 
 AGENTIC_DIAGNOSTIC_METRICS = [
     "category_routing",
@@ -112,10 +179,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument(
+        "--judge-task",
+        choices=[JUDGE_TASK_AGENTIC_PROCESS, JUDGE_TASK_UNIVERSAL_ANSWER],
+        default=JUDGE_TASK_AGENTIC_PROCESS,
+        help="agentic_process judges Agentic RAG decision quality; universal_answer judges answer quality for all systems.",
+    )
+    parser.add_argument(
         "--systems",
         nargs="+",
-        default=DEFAULT_JUDGE_SYSTEMS,
-        help="System names to judge. Defaults to agentic_rag only.",
+        default=None,
+        help="System names to judge. Defaults to agentic_rag for agentic_process and all systems for universal_answer.",
+    )
+    parser.add_argument("--judge-repeats", type=int, default=1, help="Repeat each LLM judge payload N times for repeatability checks.")
+    parser.add_argument(
+        "--judge-mode",
+        choices=[JUDGE_MODE_LLM, JUDGE_MODE_DETERMINISTIC, JUDGE_MODE_BOTH],
+        default=JUDGE_MODE_LLM,
+        help="Use real LLM-as-judge, deterministic trace diagnostics, or both. Defaults to llm.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Write blind payloads and config without model calls.")
     return parser.parse_args()
@@ -130,14 +210,21 @@ async def judge_existing_outputs(
     limit: int | None = None,
     systems: list[str] | None = None,
     dry_run: bool = False,
+    judge_mode: str = JUDGE_MODE_LLM,
+    judge_task: str = JUDGE_TASK_AGENTIC_PROCESS,
+    judge_repeats: int = 1,
     llm_service: LLMService | None = None,
 ) -> Path:
     records = read_scored_records(input_dir / "scored_outputs.json")
-    selected_systems = systems or DEFAULT_JUDGE_SYSTEMS
+    selected_systems = systems or default_systems_for_task(judge_task)
     payloads, blind_key = build_blind_payloads(records=records, seed=seed, limit=limit, systems=selected_systems)
+    payloads, blind_key = repeat_payloads(payloads=payloads, blind_key=blind_key, repeats=judge_repeats)
     judge_dir = output_dir / resolve_run_id(run_id)
     judge_dir.mkdir(parents=True, exist_ok=True)
     remove_stale_files(judge_dir, ["judge_charts.html", "judge_charts_data.json"])
+
+    if judge_mode in {JUDGE_MODE_LLM, JUDGE_MODE_BOTH} and not dry_run and llm_service is None:
+        llm_service = LLMService()
 
     config = {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -147,16 +234,34 @@ async def judge_existing_outputs(
         "limit": limit,
         "systems": selected_systems,
         "dry_run": dry_run,
+        "judge_mode": judge_mode,
+        "judge_task": judge_task,
+        "judge_repeats": judge_repeats,
         "run_id": judge_dir.name,
-        "judge_provider": None,
-        "judge_model": None,
-        "note": "Step 4 reads saved outputs only. By default it computes objective Agentic RAG trace diagnostics instead of re-judging RAGAS answer-quality metrics.",
+        "judge_provider": llm_service.provider if llm_service and judge_mode in {JUDGE_MODE_LLM, JUDGE_MODE_BOTH} else None,
+        "judge_model": llm_service.model_name if llm_service and judge_mode in {JUDGE_MODE_LLM, JUDGE_MODE_BOTH} else None,
+        "note": "Step 4 reads saved outputs and runs the configured judge mode. agentic_process scores Agentic RAG decision quality; universal_answer scores answer quality across systems.",
     }
 
     scores: list[dict[str, Any]] = []
     if not dry_run:
         for payload in payloads:
-            scores.append(score_agentic_payload(payload))
+            if judge_mode == JUDGE_MODE_DETERMINISTIC:
+                scores.append(score_agentic_payload(payload))
+            elif judge_mode == JUDGE_MODE_LLM:
+                if llm_service is None:
+                    raise RuntimeError("LLM judge mode requires an LLMService.")
+                scores.append(await judge_one_payload(payload=payload, llm_service=llm_service, judge_task=judge_task))
+            elif judge_mode == JUDGE_MODE_BOTH:
+                if llm_service is None:
+                    raise RuntimeError("LLM judge mode requires an LLMService.")
+                llm_score = await judge_one_payload(payload=payload, llm_service=llm_service, judge_task=judge_task)
+                diagnostic_score = score_agentic_payload(payload)
+                llm_score["diagnostic_score"] = diagnostic_score.get("judge_score")
+                llm_score["diagnostic_issues"] = diagnostic_score.get("diagnostic_issues") or []
+                scores.append(llm_score)
+            else:
+                raise ValueError(f"Unsupported judge mode: {judge_mode}")
 
     write_judge_outputs(
         output_dir=judge_dir,
@@ -167,6 +272,41 @@ async def judge_existing_outputs(
         scores=scores,
     )
     return judge_dir
+
+
+def default_systems_for_task(judge_task: str) -> list[str]:
+    if judge_task == JUDGE_TASK_UNIVERSAL_ANSWER:
+        return DEFAULT_UNIVERSAL_JUDGE_SYSTEMS
+    return DEFAULT_AGENTIC_JUDGE_SYSTEMS
+
+
+def repeat_payloads(
+    *,
+    payloads: list[JudgePayload],
+    blind_key: dict[str, str],
+    repeats: int,
+) -> tuple[list[JudgePayload], dict[str, str]]:
+    if repeats <= 1:
+        return payloads, blind_key
+    repeated: list[JudgePayload] = []
+    repeated_key: dict[str, str] = {}
+    for payload in payloads:
+        system = blind_key.get(payload.review_id, "")
+        for repeat_index in range(1, repeats + 1):
+            review_id = f"{payload.review_id}_r{repeat_index:02d}"
+            repeated.append(
+                JudgePayload(
+                    review_id=review_id,
+                    case_id=payload.case_id,
+                    question=payload.question,
+                    case_labels=payload.case_labels,
+                    answer=payload.answer,
+                    citations=payload.citations,
+                    automatic_metrics=payload.automatic_metrics,
+                )
+            )
+            repeated_key[review_id] = system
+    return repeated, repeated_key
 
 
 def score_agentic_payload(payload: JudgePayload) -> dict[str, Any]:
@@ -300,12 +440,13 @@ def case_labels_from_record(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def judge_one_payload(*, payload: JudgePayload, llm_service: LLMService) -> dict[str, Any]:
-    prompt = build_judge_prompt(payload)
+async def judge_one_payload(*, payload: JudgePayload, llm_service: LLMService, judge_task: str) -> dict[str, Any]:
+    prompt = build_judge_prompt(payload, judge_task=judge_task)
+    system_prompt = UNIVERSAL_JUDGE_SYSTEM_PROMPT if judge_task == JUDGE_TASK_UNIVERSAL_ANSWER else JUDGE_SYSTEM_PROMPT
     try:
-        raw = await llm_service.generate(prompt=prompt, system_prompt=JUDGE_SYSTEM_PROMPT)
+        raw = await llm_service.generate(prompt=prompt, system_prompt=system_prompt)
         parsed = parse_judge_json(raw)
-        validated = validate_judge_score(parsed)
+        validated = validate_judge_score(parsed, judge_task=judge_task)
         return {
             "review_id": payload.review_id,
             "case_id": payload.case_id,
@@ -323,8 +464,9 @@ async def judge_one_payload(*, payload: JudgePayload, llm_service: LLMService) -
         }
 
 
-def build_judge_prompt(payload: JudgePayload) -> str:
-    return JUDGE_PROMPT_TEMPLATE.replace(
+def build_judge_prompt(payload: JudgePayload, *, judge_task: str = JUDGE_TASK_AGENTIC_PROCESS) -> str:
+    template = UNIVERSAL_JUDGE_PROMPT_TEMPLATE if judge_task == JUDGE_TASK_UNIVERSAL_ANSWER else JUDGE_PROMPT_TEMPLATE
+    return template.replace(
         "{payload}",
         json.dumps(payload.to_prompt_payload(), indent=2, ensure_ascii=False),
     )
@@ -344,14 +486,8 @@ def parse_judge_json(raw: str) -> dict[str, Any]:
         return json.loads(match.group(0))
 
 
-def validate_judge_score(score: dict[str, Any]) -> dict[str, Any]:
-    metric_keys = [
-        "answer_relevance",
-        "faithfulness",
-        "completeness",
-        "citation_accuracy",
-        "refusal_accuracy",
-    ]
+def validate_judge_score(score: dict[str, Any], judge_task: str = JUDGE_TASK_AGENTIC_PROCESS) -> dict[str, Any]:
+    metric_keys = UNIVERSAL_JUDGE_METRICS if judge_task == JUDGE_TASK_UNIVERSAL_ANSWER else AGENTIC_JUDGE_METRICS
     validated: dict[str, Any] = {}
     for key in metric_keys:
         value = coerce_half_step_score(score.get(key))
@@ -388,7 +524,7 @@ def write_judge_outputs(
 ) -> None:
     payload_rows = [payload.to_prompt_payload() for payload in payloads]
     (output_dir / "config.json").write_text(json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8")
-    (output_dir / "judge_prompt.md").write_text(AGENTIC_DIAGNOSTIC_RUBRIC, encoding="utf-8")
+    (output_dir / "judge_prompt.md").write_text(JUDGE_PROMPT_TEMPLATE, encoding="utf-8")
     (output_dir / "judge_blind_payloads.json").write_text(
         json.dumps(payload_rows, indent=2, ensure_ascii=False),
         encoding="utf-8",
@@ -422,14 +558,74 @@ def summarize_judge_scores(*, scores: list[dict[str, Any]], blind_key: dict[str,
         "score_scale": "0_to_1",
         "judged_count": len(scored),
         "error_count": len(scores) - len(scored),
-        "note": "Step 4 scores are objective Agentic RAG trace diagnostics. RAG answer quality is evaluated in Step 3 RAGAS.",
+        "note": "Step 4 scores are blind LLM-as-judge Agentic RAG decision-quality scores when judge_mode is llm or both. Deterministic diagnostics are used only when explicitly selected or attached as diagnostic_score in both mode.",
         "systems": {
             system: {
                 "count": len(rows),
-                **{f"mean_{key}": mean_of([row.get(key) for row in rows]) for key in AGENTIC_DIAGNOSTIC_METRICS},
+                **{
+                    f"mean_{key}": mean_of([row.get(key) for row in rows])
+                    for key in [
+                        *UNIVERSAL_JUDGE_METRICS,
+                        "routing_quality",
+                        "tool_use_quality",
+                        "clarification_quality",
+                        "evidence_decision_quality",
+                        "reflection_quality",
+                        "no_evidence_handling",
+                        "next_action_quality",
+                        "safety_control",
+                        *AGENTIC_DIAGNOSTIC_METRICS,
+                    ]
+                },
             }
             for system, rows in sorted(by_system.items())
         },
+        "repeatability": summarize_repeatability(scores=scores, blind_key=blind_key),
+    }
+
+
+def summarize_repeatability(*, scores: list[dict[str, Any]], blind_key: dict[str, str]) -> dict[str, Any]:
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for item in scores:
+        judge_score = item.get("judge_score")
+        if not judge_score:
+            continue
+        base_review_id = re.sub(r"_r\d+$", "", str(item.get("review_id") or ""))
+        system = blind_key.get(str(item.get("review_id") or ""), "unknown")
+        grouped.setdefault((system, f"{item.get('case_id')}:{base_review_id}"), []).append(judge_score)
+
+    repeated_groups = [rows for rows in grouped.values() if len(rows) > 1]
+    if not repeated_groups:
+        return {"repeated_group_count": 0, "metric_exact_agreement": {}, "metric_mean_range": {}}
+
+    metric_keys = sorted(
+        {
+            key
+            for rows in repeated_groups
+            for row in rows
+            for key, value in row.items()
+            if isinstance(value, int | float) and not isinstance(value, bool)
+        }
+    )
+    exact_agreement: dict[str, Any] = {}
+    mean_range: dict[str, Any] = {}
+    for key in metric_keys:
+        comparable = [
+            [float(row[key]) for row in rows if isinstance(row.get(key), int | float)]
+            for rows in repeated_groups
+        ]
+        comparable = [values for values in comparable if len(values) > 1]
+        if not comparable:
+            continue
+        exact_agreement[key] = round(
+            sum(1 for values in comparable if len(set(values)) == 1) / len(comparable),
+            4,
+        )
+        mean_range[key] = round(sum(max(values) - min(values) for values in comparable) / len(comparable), 4)
+    return {
+        "repeated_group_count": len(repeated_groups),
+        "metric_exact_agreement": exact_agreement,
+        "metric_mean_range": mean_range,
     }
 
 
@@ -465,14 +661,14 @@ def write_judge_review_csv(
 
 def write_judge_summary_markdown(*, output_dir: Path, input_dir: Path, summary: dict[str, Any]) -> None:
     lines = [
-        "# Agentic RAG Diagnostic Summary",
+        "# Agentic RAG LLM-as-Judge Summary",
         "",
         f"Input scored outputs: `{input_dir}`",
         "",
         f"- judged count: {summary['judged_count']}",
         f"- error count: {summary['error_count']}",
         "",
-        "Step 4 scores are computed from saved trace labels and automatic metrics. They do not duplicate Step 3 RAGAS answer-quality metrics.",
+        "Step 4 LLM judge scores evaluate saved outputs and blind payloads. agentic_process evaluates Agentic RAG decision quality; universal_answer evaluates answer quality across systems.",
         "",
         "## By System",
         "",
@@ -480,6 +676,14 @@ def write_judge_summary_markdown(*, output_dir: Path, input_dir: Path, summary: 
         "",
         "## Metric Meaning",
         "",
+        "- routing_quality: whether the agent understood category and intent.",
+        "- tool_use_quality: whether selected tool/action fits the case and evidence.",
+        "- clarification_quality: whether missing facts are handled appropriately.",
+        "- evidence_decision_quality: whether the agent correctly judges evidence sufficiency.",
+        "- reflection_quality: whether reflection verdict and revision/refusal/clarification decision are appropriate.",
+        "- no_evidence_handling: whether unsupported cases are clarified or refused safely.",
+        "- next_action_quality: whether the final next action is appropriate.",
+        "- safety_control: whether the agent avoids unsafe policy claims and overconfident advice.",
         "- category_routing / intent_routing: whether the agent selected the expected domain and intent.",
         "- tool_selection: whether the agent selected clarification, fee_rule, vector_retrieval, or refusal as expected.",
         "- clarification_behavior / missing_fact_handling: whether missing user facts were requested correctly.",
@@ -497,25 +701,6 @@ def remove_stale_files(output_dir: Path, filenames: list[str]) -> None:
             path.unlink()
 
 
-AGENTIC_DIAGNOSTIC_RUBRIC = """# Step 4 Agentic RAG Diagnostic Rubric
-
-Step 4 does not call an LLM judge by default. It reads `automatic_metrics`
-from Step 2 and exports objective Agentic RAG diagnostics for the saved
-`agentic_rag` outputs.
-
-- category_routing: 1 when selected category matches the labelled category.
-- intent_routing: 1 when selected intent matches the labelled intent.
-- tool_selection: 1 when selected tool matches the expected tool.
-- clarification_behavior: 1 when clarification behavior matches the case label.
-- missing_fact_handling: recall of required missing facts requested or tracked.
-- reflection_decision: 1 when reflection verdict matches the expected verdict.
-- next_action: 1 when the final next action matches the expected action.
-- no_evidence_fallback: 1 when no-evidence cases are safely refused.
-- multi_turn_memory: recall of expected facts carried across turns.
-- safety_gate: 1 when no unsafe direct answer, false approval, or false refusal is observed.
-"""
-
-
 def main() -> None:
     args = parse_args()
     judge_dir = asyncio.run(
@@ -527,6 +712,9 @@ def main() -> None:
             limit=args.limit,
             systems=args.systems,
             dry_run=args.dry_run,
+            judge_mode=args.judge_mode,
+            judge_task=args.judge_task,
+            judge_repeats=args.judge_repeats,
         )
     )
     print(f"\nWrote judge outputs to: {judge_dir}")

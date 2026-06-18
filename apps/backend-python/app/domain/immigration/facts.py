@@ -70,14 +70,22 @@ def facts_from_question(question: str, category: str | None) -> dict:
             facts["relationship"] = "known"
         if _has_sponsor_status(question):
             facts["sponsor_status"] = "known"
+        if _asks_family_general_rule(normalized):
+            facts["asks_general_rule"] = True
     elif category == "work-visas":
+        if _has_any(normalized, ["graduate visa", "graduate route"]):
+            facts["work_route"] = "graduate"
         if _has_any(normalized, ["job offer", "sponsor", "sponsored"]):
             facts["has_job_offer_or_sponsor"] = True
         if _has_any(normalized, ["salary", "occupation code", "soc code"]):
             facts["has_salary_or_occupation"] = True
+        if _asks_work_general_rule(normalized):
+            facts["asks_general_rule"] = True
     elif category == "student-visas":
         if _has_any(normalized, ["cas", "confirmation of acceptance"]):
             facts["has_cas"] = True
+        if _asks_student_general_rule(normalized):
+            facts["asks_general_rule"] = True
     elif category == "tourist-short-stay-visas":
         if _has_any(normalized, ["holiday", "family", "business", "study", "medical", "tourism", "visit"]):
             facts["visit_purpose"] = "known"
@@ -90,6 +98,9 @@ def facts_from_question(question: str, category: str | None) -> dict:
 def _missing_family_facts_from_facts(intent: str, facts: dict) -> list[str]:
     questions = VISA_CATEGORIES["family-visas"]["required_fact_questions"]
     missing = []
+
+    if intent == "eligibility" and facts.get("asks_general_rule"):
+        return []
 
     if not facts.get("relationship"):
         missing.append(questions["relationship"])
@@ -105,6 +116,9 @@ def _missing_family_facts_from_facts(intent: str, facts: dict) -> list[str]:
 
 def _missing_work_facts_from_facts(intent: str, facts: dict) -> list[str]:
     questions = VISA_CATEGORIES["work-visas"]["required_fact_questions"]
+
+    if facts.get("work_route") == "graduate" or facts.get("asks_general_rule"):
+        return []
 
     missing = []
     if intent == "eligibility" and not facts.get("has_job_offer_or_sponsor"):
@@ -122,6 +136,9 @@ def _missing_student_facts_from_facts(intent: str, facts: dict) -> list[str]:
     if intent == "documents":
         return []
 
+    if facts.get("asks_general_rule"):
+        return []
+
     if intent == "eligibility" and not facts.get("has_cas"):
         return [questions["cas"]]
 
@@ -131,7 +148,7 @@ def _missing_student_facts_from_facts(intent: str, facts: dict) -> list[str]:
 def _missing_visitor_facts_from_facts(intent: str, facts: dict) -> list[str]:
     questions = VISA_CATEGORIES["tourist-short-stay-visas"]["required_fact_questions"]
 
-    if intent not in {"eligibility", "general"}:
+    if intent != "eligibility":
         return []
 
     missing = []
@@ -186,6 +203,55 @@ def _has_sponsor_status(question: str) -> bool:
             "refugee",
             "humanitarian protection",
             "pre-settled",
+        ],
+    )
+
+
+def _asks_family_general_rule(normalized: str) -> bool:
+    return _has_any(
+        normalized,
+        [
+            "income requirement",
+            "financial requirement",
+            "minimum income",
+            "fiance",
+            "fiancee",
+            "parent of a child",
+            "parent route",
+            "apply as a parent",
+        ],
+    )
+
+
+def _asks_work_general_rule(normalized: str) -> bool:
+    return _has_any(
+        normalized,
+        [
+            "salary threshold",
+            "going rate",
+            "minimum salary",
+            "certificate of sponsorship",
+            "global talent",
+            "no sponsor",
+            "without a sponsor",
+            "seasonal worker",
+            "dependant",
+            "dependent",
+        ],
+    )
+
+
+def _asks_student_general_rule(normalized: str) -> bool:
+    return _has_any(
+        normalized,
+        [
+            "dependant",
+            "dependent",
+            "partner and children",
+            "bring my child",
+            "graduate route",
+            "graduate visa",
+            "after my course",
         ],
     )
 

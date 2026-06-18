@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     llm_model: str = "qwen2.5:14b"
     llm_base_url: str = "http://localhost:11434"
     llm_api_key: str = ""
+    llm_temperature: float = 0.1
     
     # Embedding
     embedding_provider: str = "ollama"
@@ -27,7 +28,9 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 768
 
     # RAG defaults
-    default_top_k: int = 5
+    default_top_k: int = 10
+    llm_context_top_k: int = 6
+    public_citation_top_k: int = 5
     default_chunk_size: int = 1000
     default_chunk_overlap: int = 200
     

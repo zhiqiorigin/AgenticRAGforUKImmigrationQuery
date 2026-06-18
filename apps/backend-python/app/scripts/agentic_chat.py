@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.core.agent.service import get_agent_service
 from app.schemas.chat import RAGQueryResponse
 
@@ -20,7 +21,7 @@ def parse_args() -> argparse.Namespace:
         )
     )
     parser.add_argument("--question", "-q", help="Run one question and exit.")
-    parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument("--top-k", type=int, default=settings.default_top_k)
     parser.add_argument("--knowledge-base-id", default=None)
     parser.add_argument("--category", default=None)
     parser.add_argument("--prior-intent", default=None)

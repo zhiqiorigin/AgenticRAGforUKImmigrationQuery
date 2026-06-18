@@ -130,3 +130,37 @@ def test_agent_router_merges_visitor_purpose_and_duration_for_multi_turn_general
     }
     assert route.missing_facts == []
     assert route.selected_tool == VECTOR_RETRIEVAL_TOOL
+
+
+def test_agent_router_does_not_clarify_standard_visitor_rule_summary():
+    route = AgentRouter().route("Can I study a recreational course on a Standard Visitor visa?")
+
+    assert route.category == "tourist-short-stay-visas"
+    assert route.intent == "general"
+    assert route.missing_facts == []
+    assert route.selected_tool == VECTOR_RETRIEVAL_TOOL
+
+
+def test_agent_router_prioritizes_settlement_for_skilled_worker_ilr_timing():
+    route = AgentRouter().route("When can a Skilled Worker apply for indefinite leave to remain?")
+
+    assert route.category == "settle-in-the-uk"
+    assert route.selected_namespace == "settle-in-the-uk"
+    assert route.alternate_categories == ["work-visas"]
+    assert route.alternate_namespaces == ["work-visas"]
+    assert route.missing_facts == []
+    assert route.selected_tool == VECTOR_RETRIEVAL_TOOL
+
+
+def test_agent_router_retrieves_for_route_rule_questions_without_clarifying():
+    questions = [
+        "What is the Skilled Worker salary threshold?",
+        "Can I apply for Global Talent without a sponsor?",
+        "Can I bring my child as a Student dependant?",
+        "What is the family visa income requirement for a partner?",
+    ]
+
+    for question in questions:
+        route = AgentRouter().route(question)
+        assert route.missing_facts == []
+        assert route.selected_tool == VECTOR_RETRIEVAL_TOOL

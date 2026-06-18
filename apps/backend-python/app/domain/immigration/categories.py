@@ -13,6 +13,7 @@ from app.domain.immigration.taxonomy import (
     VECTOR_NAMESPACES,
     VISA_CATEGORIES,
     detect_category,
+    ranked_category_candidates,
     topic_name_for_slug,
     vector_namespace_for_category,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "missing_fact_key_for_question",
     "missing_required_facts",
     "missing_required_facts_from_facts",
+    "ranked_category_candidates",
     "topic_name_for_slug",
     "vector_namespace_for_category",
 ]

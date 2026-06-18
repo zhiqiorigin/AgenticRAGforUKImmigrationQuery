@@ -16,6 +16,8 @@ def extract_user_facts(question: str, category: str | None) -> dict[str, Any]:
         _add_if_present(facts, "relationship", _extract_family_relationship(normalized))
         _add_if_present(facts, "sponsor_status", _extract_sponsor_status(normalized))
     elif category == "work-visas":
+        if _has_any(normalized, ["graduate visa", "graduate route"]):
+            facts["work_route"] = "graduate"
         if _has_any(normalized, ["job offer", "sponsored", "licensed sponsor", "certificate of sponsorship"]):
             facts["has_job_offer_or_sponsor"] = True
         if "salary" in normalized:

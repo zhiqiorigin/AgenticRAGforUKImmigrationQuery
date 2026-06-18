@@ -10,6 +10,7 @@ from app.domain.immigration.categories import (
     detect_intent,
     missing_required_facts,
     missing_required_facts_from_facts,
+    ranked_category_candidates,
     topic_name_for_slug,
     vector_namespace_for_category,
 )
@@ -25,6 +26,7 @@ class AgentRoute:
     extracted_facts: dict[str, Any]
     missing_facts: list[str]
     selected_tool: str
+    alternate_categories: list[str]
 
     @property
     def needs_clarification(self) -> bool:
@@ -37,6 +39,15 @@ class AgentRoute:
     @property
     def selected_topics(self) -> list[str]:
         return [self.topic_slug] if self.topic_slug else []
+
+    @property
+    def alternate_namespaces(self) -> list[str]:
+        namespaces = []
+        for category in self.alternate_categories:
+            namespace = vector_namespace_for_category(category)
+            if namespace and namespace not in namespaces:
+                namespaces.append(namespace)
+        return namespaces
 
 
 class AgentRouter:
@@ -53,6 +64,12 @@ class AgentRouter:
         # Routing is deterministic: classify the question, merge any remembered
         # facts, identify what is still missing, then choose the first tool.
         selected_category = category or detect_category(question)
+        ranked_categories = ranked_category_candidates(question, limit=3)
+        alternate_categories = [
+            item
+            for item in ranked_categories
+            if item != selected_category
+        ][:2]
         selected_topic_slug = selected_category
         selected_topic_name = topic_name_for_slug(selected_topic_slug)
         selected_namespace = vector_namespace_for_category(selected_category)
@@ -87,4 +104,5 @@ class AgentRouter:
             extracted_facts=extracted_facts,
             missing_facts=missing_facts,
             selected_tool=selected_tool,
+            alternate_categories=alternate_categories,
         )

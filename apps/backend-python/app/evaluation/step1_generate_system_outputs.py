@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from pathlib import Path
 
+from app.config import settings
 from app.evaluation.pipelines.system_outputs import (
     DEFAULT_CASES_PATH,
     DEFAULT_GENERATION_OUTPUT_DIR,
@@ -28,7 +29,7 @@ def parse_args() -> argparse.Namespace:
         help="Alias for --run-id. Use this to name the output folder, for example 'short_15'.",
     )
     parser.add_argument("--systems", default=",".join(SYSTEMS), help="Comma-separated system names.")
-    parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument("--top-k", type=int, default=settings.default_top_k)
     parser.add_argument("--knowledge-base-id", default=None)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument(

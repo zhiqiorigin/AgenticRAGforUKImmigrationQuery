@@ -8,7 +8,7 @@
       "application_location": "outside_uk"
     },
     "amount": "GBP 2,064",
-    "answer_template": "The current GOV.UK application fee for joining your {relationship_label} on a family visa from outside the UK is {amount}. Check the official GOV.UK family visa fee page before applying, because fees can change.",
+    "answer_template": "The current GOV.UK application fee for joining your {relationship_label} on a family visa from outside the UK is {amount}. This uses the Route to Settlement fee row for partner, parent or child applications made outside the UK. Check the official GOV.UK family visa fee page before applying, because fees can change.",
     "route_label": "family visa",
     "source_title": "Home Office immigration and nationality fees, 8 April 2026",
     "source_url": "https://www.gov.uk/government/publications/visa-regulations-revised-table/home-office-immigration-and-nationality-fees-8-april-2026",
@@ -24,7 +24,7 @@
       "application_location": "inside_uk"
     },
     "amount": "GBP 1,407",
-    "answer_template": "The current GOV.UK application fee for joining your {relationship_label} on a family visa from inside the UK is {amount}. Check the official GOV.UK family visa fee page before applying, because fees can change.",
+    "answer_template": "The current GOV.UK application fee for joining your {relationship_label} on a family visa from inside the UK is {amount}. This uses the Route to Settlement fee row for partner, parent or child applications made inside the UK. Check the official GOV.UK family visa fee page before applying, because fees can change.",
     "route_label": "family visa",
     "source_title": "Home Office immigration and nationality fees, 8 April 2026",
     "source_url": "https://www.gov.uk/government/publications/visa-regulations-revised-table/home-office-immigration-and-nationality-fees-8-april-2026",

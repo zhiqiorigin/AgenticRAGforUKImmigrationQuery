@@ -2,9 +2,11 @@ from functools import lru_cache
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.rag.evidence_guard import RAGEvidenceGuard
 from app.core.llm.service import get_llm_service
 from app.core.rag.citation_builder import CitationBuilder
 from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
+from app.core.rag.route_hints import RAGRouteHintResolver
 from app.core.retrieval.grounding import RetrievalGroundingAdvisor
 from app.core.retrieval.service import RetrievalService
 from app.domain.immigration.categories import topic_name_for_slug
@@ -17,6 +19,8 @@ class RAGService:
         self.llm_service = get_llm_service()
         self.citation_builder = CitationBuilder()
         self.grounding_advisor = RetrievalGroundingAdvisor()
+        self.evidence_guard = RAGEvidenceGuard()
+        self.route_hint_resolver = RAGRouteHintResolver()
 
     async def query(
         self,
@@ -30,16 +34,19 @@ class RAGService:
         prior_intent: str | None = None,
         system_prompt: str | None = None,
     ) -> RAGQueryResponse:
+        route_hint_resolver = getattr(self, "route_hint_resolver", RAGRouteHintResolver())
+        route_hint = route_hint_resolver.resolve(question)
+        effective_category = category or route_hint.category
+        effective_namespace = namespace or route_hint.namespace
         results = await self.retrieval_service.search(
             db=db,
             query=question,
             top_k=top_k or settings.default_top_k,
             knowledge_base_id=knowledge_base_id,
-            category=category,
-            namespace=namespace,
+            category=effective_category,
+            namespace=effective_namespace,
         )
 
-        citations = self.citation_builder.build(results)
         if not results:
             return RAGQueryResponse(
                 question=question,
@@ -48,11 +55,16 @@ class RAGService:
                 retrieval_count=0,
                 agent_state=AgentState(
                     mode="rag",
-                    selected_topic_slug=category,
-                    selected_topic_name=topic_name_for_slug(category),
-                    selected_topics=[category] if category else [],
+                    selected_topic_slug=effective_namespace or effective_category,
+                    selected_topic_name=topic_name_for_slug(effective_category),
+                    selected_topics=[effective_category] if effective_category else [],
+                    selected_namespace=effective_namespace,
                 ),
             )
+
+        guarded = self.evidence_guard.filter(question=question, results=results)
+        results = guarded.results
+        citations = self.citation_builder.build(results)
 
         context = "\n\n".join(
             f"[{idx}] {result.title} - {result.section_title or 'Source'}\n"
@@ -62,9 +74,17 @@ class RAGService:
             f"URL: {result.url}\n{result.content}"
             for idx, result in enumerate(results, start=1)
         )
-        grounding_hint = self.grounding_advisor.build_hint(question=question, results=results)
-        if grounding_hint:
-            context = f"{grounding_hint}\n\n{context}"
+        grounding_hints = [
+            hint
+            for hint in [
+                guarded.hint,
+                self.grounding_advisor.build_hint(question=question, results=results),
+            ]
+            if hint
+        ]
+        if grounding_hints:
+            grounding_hint_text = "\n".join(grounding_hints)
+            context = f"{grounding_hint_text}\n\n{context}"
         prompt = build_rag_prompt(question=question, context=context)
         answer = await self.llm_service.generate(
             prompt=prompt,
@@ -79,11 +99,11 @@ class RAGService:
             agent_state=AgentState(
                 mode="rag",
                 needs_clarification=False,
-                selected_categories=[category] if category else [],
-                selected_topic_slug=category,
-                selected_topic_name=topic_name_for_slug(category),
-                selected_topics=[category] if category else [],
-                selected_namespace=namespace,
+                selected_categories=[effective_category] if effective_category else [],
+                selected_topic_slug=effective_namespace or effective_category,
+                selected_topic_name=topic_name_for_slug(effective_category),
+                selected_topics=[effective_category] if effective_category else [],
+                selected_namespace=effective_namespace,
             ),
         )
 

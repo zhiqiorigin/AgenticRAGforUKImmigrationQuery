@@ -158,5 +158,5 @@ Candidate answer contracts, evidence packaging, reflection, and finalization.
 Deferred Query Understanding / Query Rewrite is tracked in:
 
 ```text
-docs/tasks/stage-02-backend-rebuild/gaps/README.md
+docs/tasks/stage-02-backend-rebuild/tasks.md
 ```

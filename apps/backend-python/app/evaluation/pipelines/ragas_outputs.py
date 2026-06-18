@@ -4,6 +4,7 @@ import argparse
 import copy
 import csv
 import json
+import math
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +28,16 @@ DEFAULT_RAGAS_METRICS = [
     "answer_relevancy",
 ]
 DEFAULT_RAGAS_SYSTEMS = ["rag_baseline", "agentic_rag"]
+RAGAS_TIMEOUT_SECONDS = 180
+RAGAS_MAX_RETRIES = 1
+RAGAS_MAX_WORKERS = 2
+RAGAS_RESULT_KEY_ALIASES = {
+    "noise_sensitivity": [
+        "noise_sensitivity",
+        "noise_sensitivity(mode=relevant)",
+        "noise_sensitivity(mode=irrelevant)",
+    ],
+}
 
 
 def parse_args() -> argparse.Namespace:
@@ -80,10 +91,12 @@ def run_ragas_scores(
     ragas_dir.mkdir(parents=True, exist_ok=True)
 
     scores: list[dict[str, Any]] = []
+    scorable_rows, skipped_scores = split_scorable_ragas_rows(rows, selected_metrics)
     if not dry_run:
         score_runner = evaluator or evaluate_with_ragas
-        scores = score_runner(rows, selected_metrics)
+        scores = score_runner(scorable_rows, selected_metrics) if scorable_rows else []
         scores = [normalize_ragas_score_row(row) for row in scores]
+        scores.extend(skipped_scores)
 
     config = {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -143,11 +156,91 @@ def evaluate_with_ragas(rows: list[dict[str, Any]], metrics: list[str]) -> list[
             "python -m pip install ragas datasets"
         ) from exc
 
+    if not rows:
+        return []
+
     dataset = Dataset.from_list([to_ragas_record(row) for row in rows])
     llm, embeddings = build_ragas_runtime()
     ragas_metrics = load_ragas_metrics(metrics, llm=llm, embeddings=embeddings)
-    result = evaluate(dataset, metrics=ragas_metrics, llm=llm, embeddings=embeddings)
-    return rows_from_ragas_result(rows=rows, result=result, metric_names=metrics)
+    result = evaluate(
+        dataset,
+        metrics=ragas_metrics,
+        llm=llm,
+        embeddings=embeddings,
+        run_config=build_ragas_run_config(),
+        raise_exceptions=False,
+        batch_size=4,
+    )
+    score_rows = rows_from_ragas_result(rows=rows, result=result, metric_names=metrics)
+    if "noise_sensitivity" in metrics and not metric_has_any_value(score_rows, "noise_sensitivity"):
+        # RAGAS 0.4.x can return the legacy noise metric under a mode-specific
+        # result column, and in some mixed-metric runs the whole column is NaN.
+        # Running it by itself preserves the rest of the Step 3 output while
+        # still exposing the thesis noise-sensitivity chart.
+        noise_result = evaluate(
+            dataset,
+            metrics=load_ragas_metrics(["noise_sensitivity"], llm=llm, embeddings=embeddings),
+            llm=llm,
+            embeddings=embeddings,
+            run_config=build_ragas_run_config(),
+            raise_exceptions=False,
+            batch_size=4,
+        )
+        score_rows = merge_metric_score_rows(
+            base_rows=score_rows,
+            metric_rows=rows_from_ragas_result(
+                rows=rows,
+                result=noise_result,
+                metric_names=["noise_sensitivity"],
+            ),
+            metric_name="noise_sensitivity",
+        )
+    return score_rows
+
+
+def build_ragas_run_config() -> Any:
+    from ragas.run_config import RunConfig
+
+    return RunConfig(
+        timeout=RAGAS_TIMEOUT_SECONDS,
+        max_retries=RAGAS_MAX_RETRIES,
+        max_workers=RAGAS_MAX_WORKERS,
+    )
+
+
+def split_scorable_ragas_rows(
+    rows: list[dict[str, Any]],
+    metrics: list[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    scorable_rows: list[dict[str, Any]] = []
+    skipped_scores: list[dict[str, Any]] = []
+    for row in rows:
+        reason = ragas_skip_reason(row)
+        if reason is None:
+            scorable_rows.append(row)
+            continue
+        metadata = dict(row.get("metadata") or {})
+        metadata["ragas_skipped"] = True
+        metadata["ragas_skip_reason"] = reason
+        skipped_scores.append(
+            {
+                "case_id": row.get("case_id"),
+                "system": row.get("system"),
+                "ragas_scores": {metric_name: None for metric_name in metrics},
+                "metadata": metadata,
+            }
+        )
+    return scorable_rows, skipped_scores
+
+
+def ragas_skip_reason(row: dict[str, Any]) -> str | None:
+    if not str(row.get("response") or "").strip():
+        return "missing_response"
+    if not str(row.get("reference") or "").strip():
+        return "missing_reference"
+    if not list(row.get("retrieved_contexts") or []):
+        return "missing_retrieved_contexts"
+    return None
 
 
 def build_ragas_runtime() -> tuple[Any | None, Any | None]:
@@ -233,6 +326,7 @@ def load_ragas_metrics(metric_names: list[str], *, llm: Any | None = None, embed
         "context_recall": lambda: instantiate_metric(getattr(ragas_metrics, "context_recall"), llm=llm, embeddings=embeddings),
         "faithfulness": lambda: instantiate_metric(getattr(ragas_metrics, "faithfulness"), llm=llm, embeddings=embeddings),
         "answer_relevancy": lambda: instantiate_metric(getattr(ragas_metrics, "answer_relevancy"), llm=llm, embeddings=embeddings),
+        "noise_sensitivity": lambda: instantiate_metric(load_noise_sensitivity_metric(ragas_metrics), llm=llm, embeddings=embeddings),
     }
 
     loaded: list[Any] = []
@@ -241,6 +335,16 @@ def load_ragas_metrics(metric_names: list[str], *, llm: Any | None = None, embed
             raise ValueError(f"Unsupported or unavailable RAGAS metric: {metric_name}")
         loaded.append(factories[metric_name]())
     return loaded
+
+
+def load_noise_sensitivity_metric(ragas_metrics: Any) -> Any:
+    metric = getattr(ragas_metrics, "noise_sensitivity", None)
+    if metric is not None:
+        return metric
+    metric_module = getattr(ragas_metrics, "_noise_sensitivity", None)
+    if metric_module is not None and hasattr(metric_module, "NoiseSensitivity"):
+        return metric_module.NoiseSensitivity
+    raise ValueError("Unsupported or unavailable RAGAS metric: noise_sensitivity")
 
 
 def instantiate_metric(metric: Any, *, llm: Any | None, embeddings: Any | None) -> Any:
@@ -278,7 +382,7 @@ def rows_from_ragas_result(
     for index, row in enumerate(rows):
         raw_score = raw_rows[index] if index < len(raw_rows) else {}
         score = {
-            metric_name: raw_score.get(metric_name)
+            metric_name: extract_ragas_metric_value(raw_score, metric_name)
             for metric_name in metric_names
         }
         output.append(
@@ -290,6 +394,42 @@ def rows_from_ragas_result(
             }
         )
     return output
+
+
+def extract_ragas_metric_value(raw_score: dict[str, Any], metric_name: str) -> Any:
+    for key in RAGAS_RESULT_KEY_ALIASES.get(metric_name, [metric_name]):
+        if key in raw_score:
+            return raw_score.get(key)
+    return None
+
+
+def metric_has_any_value(rows: list[dict[str, Any]], metric_name: str) -> bool:
+    return any(
+        normalize_score(dict(row.get("ragas_scores") or {}).get(metric_name)) is not None
+        for row in rows
+    )
+
+
+def merge_metric_score_rows(
+    *,
+    base_rows: list[dict[str, Any]],
+    metric_rows: list[dict[str, Any]],
+    metric_name: str,
+) -> list[dict[str, Any]]:
+    metric_by_key = {
+        (str(row.get("case_id") or ""), str(row.get("system") or "")): dict(row.get("ragas_scores") or {}).get(metric_name)
+        for row in metric_rows
+    }
+    merged: list[dict[str, Any]] = []
+    for row in base_rows:
+        updated = dict(row)
+        scores = dict(updated.get("ragas_scores") or {})
+        key = (str(updated.get("case_id") or ""), str(updated.get("system") or ""))
+        if key in metric_by_key:
+            scores[metric_name] = metric_by_key[key]
+        updated["ragas_scores"] = scores
+        merged.append(updated)
+    return merged
 
 
 def normalize_ragas_score_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -307,6 +447,8 @@ def normalize_score(value: Any) -> float | None:
     if isinstance(value, bool):
         return 1.0 if value else 0.0
     if isinstance(value, int | float):
+        if math.isnan(float(value)):
+            return None
         return round(max(0.0, min(1.0, float(value))), 4)
     if hasattr(value, "value"):
         return normalize_score(value.value)

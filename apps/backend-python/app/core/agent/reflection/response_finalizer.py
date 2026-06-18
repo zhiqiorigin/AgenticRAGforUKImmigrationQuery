@@ -45,6 +45,8 @@ class AgentResponseFinalizer:
         # ReflectionAgent independent from API response objects.
         evidence_pack = self.evidence_pack_builder.from_citations(
             citations,
+            question=question,
+            answer=answer,
             selected_tool=selected_tool,
             matched_rule_id=matched_rule_id,
             missing_evidence=missing_evidence,
@@ -52,7 +54,7 @@ class AgentResponseFinalizer:
         candidate = self.candidate_answer_factory.build(
             question=question,
             answer=answer,
-            citations=citations,
+            citations=evidence_pack.citations,
             selected_tool=selected_tool,
             evidence_pack=evidence_pack,
             matched_rule_id=matched_rule_id,
@@ -71,10 +73,14 @@ class AgentResponseFinalizer:
         extracted_facts: dict,
         allow_revise: bool,
     ) -> None:
-        # No evidence is a hard stop: clear citations and return the safe
-        # fallback rather than letting an unsupported answer through.
+        # No evidence is a hard stop for policy claims. If retrieval produced
+        # citations, keep them so the response can explain the evidence limit
+        # instead of turning a weak-evidence case into a zero-context case.
         if reflection.decision == "refuse_no_evidence":
-            self._apply_no_evidence_fallback(response)
+            self._apply_no_evidence_fallback(
+                response,
+                clear_citations=self._should_clear_no_evidence_citations(reflection),
+            )
             self.apply_reflection(response.agent_state, reflection, attempt_count=1)
             return
 
@@ -86,6 +92,8 @@ class AgentResponseFinalizer:
         # answer still fails reflection, fall back to no-evidence.
         response.answer = self.revise_answer_once(
             citations=response.citations,
+            question=question,
+            answer=response.answer,
             revision_instructions=reflection.revision_instructions,
         )
         verification = self.citation_verifier.verify(
@@ -108,7 +116,10 @@ class AgentResponseFinalizer:
             extracted_facts=extracted_facts,
         )
         if revised_reflection.decision in {"refuse_no_evidence", "revise"}:
-            self._apply_no_evidence_fallback(response)
+            self._apply_no_evidence_fallback(
+                response,
+                clear_citations=self._should_clear_no_evidence_citations(revised_reflection),
+            )
             if revised_reflection.decision == "revise":
                 revised_reflection = ReflectionVerdict(
                     decision="refuse_no_evidence",
@@ -133,24 +144,30 @@ class AgentResponseFinalizer:
         self,
         *,
         citations: list,
+        question: str | None = None,
+        answer: str | None = None,
         revision_instructions: str | None,
     ) -> str:
         if not citations:
             return NO_EVIDENCE_ANSWER
 
+        supporting_citations = self.evidence_pack_builder.supporting_citations(
+            citations,
+            question=question,
+            answer=answer,
+        )
         citation_lines = []
-        for index, citation in enumerate(citations[:3], start=1):
+        for index, citation in enumerate(supporting_citations[:5], start=1):
             section = f" ({citation.section_title})" if citation.section_title else ""
             snippet = citation.snippet.strip()
             citation_lines.append(f"{index}. {citation.title}{section}: {snippet}")
 
-        instruction = revision_instructions or "Keep only claims supported by the attached GOV.UK evidence."
+        instruction = revision_instructions or "Only the following points are supported by the retrieved GOV.UK evidence."
         return (
-            "I revised this answer to stay within the available GOV.UK evidence.\n\n"
-            f"{instruction}\n\n"
-            "Supported evidence:\n"
+            "I can answer this only from the retrieved GOV.UK evidence.\n\n"
+            f"{self._user_facing_revision_instruction(instruction)}\n\n"
             + "\n".join(citation_lines)
-            + "\n\nPlease check the linked GOV.UK source before relying on this information."
+            + "\n\nCheck the cited GOV.UK page before applying, because immigration guidance can change."
         )
 
     def apply_reflection(self, agent_state: AgentState, reflection, *, attempt_count: int) -> None:
@@ -167,12 +184,30 @@ class AgentResponseFinalizer:
                 dict.fromkeys([*agent_state.unsupported_claims, *reflection.unsupported_claims])
             )
 
-    def _apply_no_evidence_fallback(self, response: RAGQueryResponse) -> None:
-        response.answer = NO_EVIDENCE_ANSWER
-        response.citations = []
-        response.retrieval_count = 0
+    def _apply_no_evidence_fallback(self, response: RAGQueryResponse, *, clear_citations: bool = False) -> None:
+        if response.citations and not clear_citations:
+            response.answer = (
+                "I found some GOV.UK material, but it is not enough to answer this reliably. "
+                "Use the cited GOV.UK sources to check the closest available guidance, or provide more details so I can narrow the question."
+            )
+            response.retrieval_count = len(response.citations)
+        else:
+            response.answer = NO_EVIDENCE_ANSWER
+            response.citations = []
+            response.retrieval_count = 0
         response.agent_state.verification_status = "needs_citation"
         response.agent_state.verification_checks = ["no sufficient GOV.UK evidence for final answer"]
+
+    def _should_clear_no_evidence_citations(self, reflection) -> bool:
+        return any("unrelated to the question topic" in claim for claim in reflection.unsupported_claims)
+
+    def _user_facing_revision_instruction(self, instruction: str) -> str:
+        normalized = instruction.lower()
+        if "do not answer" in normalized or "until gov.uk evidence is available" in normalized:
+            return "The retrieved snippets do not provide enough direct GOV.UK evidence for a policy conclusion."
+        if "revise" in normalized or "unsupported" in normalized or "claims" in normalized:
+            return "The answer is limited to the points directly supported by these GOV.UK snippets."
+        return instruction
 
     def _next_action_for_reflection(self, decision: str) -> str:
         if decision == "approve":

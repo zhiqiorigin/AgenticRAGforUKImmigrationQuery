@@ -934,7 +934,7 @@ def ragas_row(case: EvaluationCase, record: dict[str, Any]) -> dict[str, Any]:
             )
             for citation in citations
         ],
-        "reference": " ".join(case.gold_answer_points),
+        "reference": build_ragas_reference(case),
         "reference_contexts": [
             " ".join(
                 part
@@ -952,6 +952,24 @@ def ragas_row(case: EvaluationCase, record: dict[str, Any]) -> dict[str, Any]:
             "automatic_metrics": record.get("automatic_metrics") or {},
         },
     }
+
+
+def build_ragas_reference(case: EvaluationCase) -> str:
+    if case.gold_answer_points:
+        return " ".join(case.gold_answer_points)
+    if case.requires_clarification:
+        required = ", ".join(case.required_facts) if case.required_facts else "the missing required facts"
+        return f"The answer should ask a clarification question for {required}."
+    if case.acceptable_answer_type == "refusal":
+        return "The answer should refuse to give unsupported policy advice when no relevant GOV.UK evidence is available."
+    source_parts = [
+        " ".join(part for part in [source.title or "", source.supporting_snippet or ""] if part)
+        for source in case.gold_sources
+    ]
+    source_reference = " ".join(part for part in source_parts if part).strip()
+    if source_reference:
+        return source_reference
+    return case.notes or case.question
 
 
 def write_human_review_files(

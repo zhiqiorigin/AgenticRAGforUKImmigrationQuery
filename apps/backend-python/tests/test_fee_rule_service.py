@@ -27,6 +27,8 @@ def test_fee_rule_service_matches_family_spouse_outside_uk():
     assert match.rule.amount == "GBP 2,064"
     assert "spouse" in match.answer
     assert "GBP 2,064" in match.answer
+    assert "Route to Settlement" in match.answer
+    assert "partner, parent or child" in match.answer
     assert "home-office-immigration-and-nationality-fees-8-april-2026" in match.citation.url
 
 
