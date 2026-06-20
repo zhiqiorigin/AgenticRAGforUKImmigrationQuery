@@ -7,10 +7,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.core.agent.service import get_agent_service
+from app.config import settings
+from app.core.agent_v2.service import get_agent_v2_service
 from app.core.llm.service import get_llm_service
 from app.core.rag.service import get_rag_service
 from app.database import SessionLocal
+from app.evaluation.run_artifacts import prepare_run_directory
+from app.evaluation.thesis_config import runtime_provenance
 
 SYSTEM_LLM_BASELINE = "llm_baseline"
 SYSTEM_RAG_BASELINE = "rag_baseline"
@@ -187,7 +190,7 @@ async def generate_system_outputs(
 ) -> list[dict[str, Any]]:
     llm_service = get_llm_service() if SYSTEM_LLM_BASELINE in systems else None
     rag_service = get_rag_service() if SYSTEM_RAG_BASELINE in systems else None
-    agent_service = get_agent_service() if SYSTEM_AGENTIC_RAG in systems else None
+    agent_service = get_agent_v2_service() if SYSTEM_AGENTIC_RAG in systems else None
     records: list[dict[str, Any]] = []
 
     db = SessionLocal()
@@ -240,6 +243,7 @@ async def generate_and_write_outputs(
 ) -> Path:
     cases = load_cases(cases_path, limit=limit)
     run_dir = output_dir / resolve_run_id(run_id)
+    prepare_run_directory(run_dir)
     records = await generate_system_outputs(
         cases=cases,
         systems=systems,
@@ -260,6 +264,7 @@ async def generate_and_write_outputs(
             "agent_category_mode": agent_category_mode,
             "systems": systems,
             "run_id": run_dir.name,
+            "provenance": runtime_provenance(),
         },
     )
     return run_dir
@@ -424,6 +429,9 @@ def base_record(
     agent_state: dict[str, Any],
     error: str | None,
 ) -> dict[str, Any]:
+    token_usage = dict(agent_state.get("token_usage") or {})
+    retrieval_trace = list(agent_state.get("retrieval_trace") or [])
+    retrieved_contexts = accepted_citation_contexts(citations)
     return sanitize_for_export(
         {
             "case_id": case.id,
@@ -442,14 +450,35 @@ def base_record(
             "citations": citations,
             "citation_count": len(citations),
             "retrieval_count": retrieval_count,
+            "retrieval_trace": retrieval_trace,
+            "retrieved_contexts": retrieved_contexts,
             "agent_state": agent_state,
             "latency_ms": latency_ms,
-            "input_tokens": None,
-            "output_tokens": approximate_tokens(answer),
+            "input_tokens": token_usage.get("input_tokens"),
+            "output_tokens": token_usage.get("output_tokens") or approximate_tokens(answer),
+            "total_tokens": token_usage.get("total_tokens"),
             "estimated_cost": None,
+            "generator_provider": settings.llm_provider,
+            "generator_model": settings.llm_model,
+            "embedding_provider": settings.embedding_provider,
+            "embedding_model": settings.embedding_model,
             "error": error,
         }
     )
+
+
+def accepted_citation_contexts(citations: list[dict[str, Any]]) -> list[str]:
+    """Return only evidence exposed as final citations, in citation order."""
+
+    contexts: list[str] = []
+    seen: set[str] = set()
+    for citation in citations:
+        snippet = str(citation.get("snippet") or "").strip()
+        if not snippet or snippet in seen:
+            continue
+        contexts.append(snippet)
+        seen.add(snippet)
+    return contexts
 
 
 def error_record(*, case: EvaluationCase, system: str, started: float, error: Exception) -> dict[str, Any]:
@@ -487,7 +516,7 @@ def write_generation_outputs(
         "systems": sorted({record["system"] for record in records}),
         "case_count": len(cases),
         "stage": "system_output_generation",
-        "note": "This directory stores expensive system outputs only. Re-run Step 2 scoring to change metrics without regenerating answers.",
+        "note": "Frozen system answers. Re-run the evaluation phase to change metrics without regenerating answers.",
     }
 
     (output_dir / "config.json").write_text(json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -496,9 +525,6 @@ def write_generation_outputs(
         encoding="utf-8",
     )
     (output_dir / "raw_outputs.json").write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
-    with (output_dir / "raw_outputs.jsonl").open("w", encoding="utf-8") as file:
-        for record in records:
-            file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def sanitize_for_export(value: Any) -> Any:

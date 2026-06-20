@@ -6,7 +6,7 @@ RAG components.
 
 ## Public Entry Points
 
-- `app.core.agent.service.get_agent_service`
+- `app.core.agent_v2.service.get_agent_v2_service`
   - Agentic RAG service for API, scripts, and evaluation.
 - `app.core.rag.service.get_rag_service`
   - Standard RAG service for retrieval-grounded answer generation.
@@ -19,10 +19,10 @@ RAG components.
 
 ## Package Responsibilities
 
-- `agent/`
-  - Agentic RAG orchestration.
-  - Selects tools, manages clarification/rule/retrieval flow, applies
-    reflection and no-evidence fallback.
+- `agent_v2/`
+  - LangGraph Agentic RAG orchestration.
+  - Owns typed graph state, tools, policies, prompts, tracing, clarification,
+    rule/retrieval flow, critic checks, and no-evidence fallback.
 
 - `memory/`
   - Reusable conversation memory persistence for multi-turn flows.
@@ -56,7 +56,7 @@ RAG components.
 ## Current Agentic RAG Dependency Direction
 
 ```text
-agent
+agent_v2
   -> memory
   -> rules
   -> verification

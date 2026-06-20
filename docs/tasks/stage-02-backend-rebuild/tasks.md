@@ -16,7 +16,7 @@ Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse / return
 ```
 
 - Agent 模块已拆分为状态构建、规划、工具策略、候选答案、证据包、反思验证、policy evidence 和编排边界。
-- `AgentService` 继续作为面向 API 的兼容层。
+- `AgentV2Service` 已成为 API、CLI 和 evaluation 的唯一 Agentic RAG 入口。
 - 已加入 Reflection Agent verdict：`approve`、`revise`、`ask_clarification`、`refuse_no_evidence`。
 - revise loop 已限制为最多一次，避免开放式多代理争论。
 - 确定性 fee/rule 答案在规则精确且引用通过时走 no-revise 路径。
@@ -89,3 +89,23 @@ Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse / return
 - [x] revise loop 有边界且有测试覆盖。
 - [x] Python API notes 已可用于 Stage 03 Python-BFF 集成。
 - [x] 剩余风险已记录在当前保留的任务文件中。
+# LangChain architecture migration (2026-06-20)
+
+- [x] Inspect the current agent, provider, tool, memory, and test contracts.
+- [x] Record migration requirements, analysis, implementation plan, and risks.
+- [x] Add a rich LangChain message/tool invocation API without breaking `generate()` callers.
+- [x] Wrap retrieval and deterministic rule services as typed LangChain tools.
+- [x] Replace direct supervisor orchestration with a compiled bounded LangGraph.
+- [x] Preserve API, `AgentState`, citation, trace, and conversation-memory contracts.
+- [x] Add focused function-calling and graph-route tests.
+- [x] Run the backend Python test suite after legacy Agent removal (`159 passed`).
+- [x] Modularize agent_v2 into graph, nodes, tools, policies, contracts, and runtime layers.
+- [x] Replace manual function execution with LangGraph `ToolNode`, `ToolRuntime`, and `Command` updates.
+- [x] Make LangGraph `add_messages` the single owner of inter-node message history.
+- [x] Add per-Agent start/end/duration traces and provider-reported token usage for evaluation.
+- [x] Trace executed tools and preserve complete retrieved candidate content for retrieval evaluation.
+- [x] Isolate and harden the Evidence Answer prompt around accepted GOV.UK evidence only.
+- [x] Remove all Agent V2 implementation imports from the legacy `app.core.agent` package.
+- [x] Add an architecture test preventing legacy Agent imports from returning.
+- [x] Remove the legacy `app/core/agent` package and switch API, CLI, and evaluation entrypoints to Agent V2.
+- [ ] Run Agentic RAG smoke evaluation, or record unavailable external dependencies.

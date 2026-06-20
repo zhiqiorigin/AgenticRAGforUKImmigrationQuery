@@ -46,11 +46,11 @@ Stage 级任务记录放在 `docs/tasks/`，长期架构只保留在本目录。
 ```text
 apps/backend-python/app/
   api/chat.py                         chat, rag, agentic endpoints
-  core/agent/service.py               Agentic RAG workflow
-  core/agent/router.py                route/category/intent/fact handling
-  core/agent/tool_selector.py         clarification / fee_rule / retrieval
-  core/agent/fee_rule_service.py      structured fee/rule lookup
-  core/agent/citation_verifier.py     verification seed
+  core/agent_v2/service.py            Agentic RAG API service
+  core/agent_v2/graph/                LangGraph state, routes, and nodes
+  core/agent_v2/tools/                typed retrieval and rule tools
+  core/agent_v2/policies/             routing, evidence, retry, and fact policies
+  core/agent_v2/runtime/              runtime context and trace collection
   core/rag/service.py                 retrieval-grounded answer generation
   core/retrieval/service.py           pgvector retrieval + title boost
   ingestion/govuk/                    GOV.UK extraction/import pipeline

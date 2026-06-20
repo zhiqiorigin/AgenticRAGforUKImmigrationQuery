@@ -27,7 +27,11 @@ class AgentV2SearchTools:
         knowledge_base_id: str | None,
         namespace: str | None,
     ) -> tuple[list[RetrievalResult], list[Citation], ToolCallTrace]:
-        results = await self.retrieval_service.search(
+        if namespace is None:
+            raise ValueError(
+                "AgentV2 hybrid_search requires a validated namespace; use govuk_section_lookup for global fallback."
+            )
+        results, pipeline_trace = await self._search(
             db=db,
             query=query,
             top_k=top_k,
@@ -41,6 +45,7 @@ class AgentV2SearchTools:
             query=query,
             namespace=namespace,
             result_count=len(results),
+            metadata={"retrieval_pipeline": pipeline_trace} if pipeline_trace else {},
         )
 
     async def vector_search(
@@ -95,8 +100,9 @@ class AgentV2SearchTools:
         top_k: int,
         knowledge_base_id: str | None,
         namespace: str | None,
+        fallback_reason: str | None = None,
     ) -> tuple[list[RetrievalResult], list[Citation], ToolCallTrace]:
-        results = await self.retrieval_service.search(
+        results, pipeline_trace = await self._search(
             db=db,
             query=query,
             top_k=top_k,
@@ -110,7 +116,19 @@ class AgentV2SearchTools:
             query=query,
             namespace=namespace,
             result_count=len(results),
+            metadata={
+                "scope": "global",
+                "fallback_reason": fallback_reason or "scoped_evidence_insufficient",
+                "retrieval_pipeline": pipeline_trace,
+            },
         )
+
+    async def _search(self, **kwargs) -> tuple[list[RetrievalResult], dict]:
+        search_with_trace = getattr(self.retrieval_service, "search_with_trace", None)
+        if search_with_trace is not None:
+            response = await search_with_trace(**kwargs)
+            return response.results, response.trace
+        return await self.retrieval_service.search(**kwargs), {}
 
     def citation_deduplicate(self, citations: list[Citation]) -> list[Citation]:
         deduplicated: list[Citation] = []

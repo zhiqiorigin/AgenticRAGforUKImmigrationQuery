@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.core.retrieval.service import RetrievalResult
+from app.core.retrieval.support_registry import RouteIntentSupportRegistry
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,9 @@ class RAGEvidenceGuard:
     cause unsupported claims.
     """
 
+    def __init__(self, support_registry: RouteIntentSupportRegistry | None = None):
+        self.support_registry = support_registry or RouteIntentSupportRegistry()
+
     def filter(self, *, question: str, results: list[RetrievalResult]) -> RAGEvidenceGuardResult:
         if not results:
             return RAGEvidenceGuardResult(results=[])
@@ -29,9 +33,29 @@ class RAGEvidenceGuard:
         if profile is None:
             return RAGEvidenceGuardResult(results=results)
 
-        scored = [(self._support_score(profile, result), result) for result in results]
-        positive = [(score, result) for score, result in scored if score > 0]
-        strong_negative_count = sum(1 for score, _ in scored if score <= -2)
+        scored = [
+            (
+                self._support_score(profile, result),
+                self.support_registry.classify(
+                    category=result.category,
+                    question=question,
+                    answer_point=question,
+                    citation=result,
+                ),
+                result,
+            )
+            for result in results
+        ]
+        positive = [
+            (score, result)
+            for score, status, result in scored
+            if score > 0 and status == "supported"
+        ]
+        strong_negative_count = sum(
+            1
+            for score, status, _ in scored
+            if score <= -2 or status in {"adjacent", "conflicting"}
+        )
 
         if positive:
             positive.sort(key=lambda item: (item[0], item[1].score), reverse=True)
@@ -40,7 +64,7 @@ class RAGEvidenceGuard:
             return RAGEvidenceGuardResult(results=filtered, hint=hint)
 
         hint = self._grounding_hint(profile, has_direct_support=False, strong_negative_count=strong_negative_count)
-        return RAGEvidenceGuardResult(results=results, hint=hint)
+        return RAGEvidenceGuardResult(results=[], hint=hint)
 
     def _profile(self, question: str) -> str | None:
         q = question.lower()
@@ -50,10 +74,15 @@ class RAGEvidenceGuard:
             ):
                 return "family_fee_specific"
             return "family_fee_ambiguous"
-        if "standard visitor" in q and any(term in q for term in ["study", "course", "student visa"]):
-            return "standard_visitor_study"
         if "student visa" in q and any(term in q for term in ["document", "documents", "cas"]):
             return "student_documents"
+        if (
+            "standard visitor" in q
+            and "not standard visitor" not in q
+            and "not a standard visitor" not in q
+            and any(term in q for term in ["study", "course", "student visa"])
+        ):
+            return "standard_visitor_study"
         if "skilled worker" in q and any(term in q for term in ["document", "documents", "certificate of sponsorship"]):
             return "skilled_worker_documents"
         if "seasonal worker" in q and any(term in q for term in ["horticulture", "what can i do", "work"]):

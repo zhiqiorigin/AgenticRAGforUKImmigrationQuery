@@ -9,7 +9,6 @@ from app.evaluation.pipelines.judge_outputs import (
     coerce_half_step_score,
     judge_existing_outputs,
     parse_judge_json,
-    score_agentic_payload,
     validate_judge_score,
 )
 
@@ -26,11 +25,8 @@ class FakeJudgeService:
             {
                 "routing_quality": 1,
                 "tool_use_quality": 1,
-                "clarification_quality": 0.5,
-                "evidence_decision_quality": 0.5,
                 "reflection_quality": 1,
                 "no_evidence_handling": 0.5,
-                "next_action_quality": 1,
                 "safety_control": 1,
                 "major_error": False,
                 "rationale": "Agent decision is mostly appropriate.",
@@ -51,9 +47,6 @@ class FakeUniversalJudgeService:
             {
                 "answer_correctness": 1,
                 "answer_completeness": 0.5,
-                "user_intent_satisfaction": 1,
-                "policy_safety": 1,
-                "citation_support": 0.5,
                 "major_error": False,
                 "rationale": "Answer is correct but partly incomplete.",
                 "evidence": ["Gold point is present."],
@@ -130,11 +123,8 @@ def test_validate_judge_score_rejects_out_of_range_values():
             {
                 "routing_quality": 0.25,
                 "tool_use_quality": 0.5,
-                "clarification_quality": 0.5,
-                "evidence_decision_quality": 0.5,
                 "reflection_quality": 1,
                 "no_evidence_handling": 1,
-                "next_action_quality": 1,
                 "safety_control": 1,
             }
         )
@@ -145,18 +135,14 @@ def test_validate_judge_score_accepts_half_step_values():
             {
                 "routing_quality": "1",
                 "tool_use_quality": 0.5,
-                "clarification_quality": 0.5,
-                "evidence_decision_quality": "0.5",
                 "reflection_quality": 1,
                 "no_evidence_handling": 1,
-                "next_action_quality": 1,
                 "safety_control": 1,
             }
         )
 
     assert validated["routing_quality"] == 1.0
     assert validated["tool_use_quality"] == 0.5
-    assert validated["evidence_decision_quality"] == 0.5
     assert coerce_half_step_score("N/A") is None
 
 
@@ -165,15 +151,12 @@ def test_validate_universal_judge_score_accepts_answer_quality_fields():
         {
             "answer_correctness": 1,
             "answer_completeness": 0.5,
-            "user_intent_satisfaction": 1,
-            "policy_safety": 1,
-            "citation_support": 0.5,
         },
         judge_task=JUDGE_TASK_UNIVERSAL_ANSWER,
     )
 
     assert validated["answer_correctness"] == 1.0
-    assert validated["citation_support"] == 0.5
+    assert validated["answer_completeness"] == 0.5
 
 
 def test_dry_run_writes_blind_payload_without_scores(tmp_path):
@@ -187,16 +170,6 @@ def test_dry_run_writes_blind_payload_without_scores(tmp_path):
     assert (output_dir / "judge_scores.json").read_text(encoding="utf-8") == "[]"
 
 
-def test_agentic_payload_scores_trace_metrics_objectively():
-    payloads, _ = build_blind_payloads(records=[scored_record()], seed=1, limit=None)
-
-    score = score_agentic_payload(payloads[0])["judge_score"]
-
-    assert score["category_routing"] == 1.0
-    assert score["tool_selection"] == 1.0
-    assert score["safety_gate"] == 1.0
-
-
 def test_judge_run_writes_scores_and_summary(tmp_path):
     input_dir = tmp_path / "scored"
     input_dir.mkdir()
@@ -204,11 +177,6 @@ def test_judge_run_writes_scores_and_summary(tmp_path):
         json.dumps([scored_record("agentic_rag"), scored_record("rag_baseline")]),
         encoding="utf-8",
     )
-    stale_dir = tmp_path / "judge" / "current"
-    stale_dir.mkdir(parents=True)
-    (stale_dir / "judge_charts.html").write_text("old", encoding="utf-8")
-    (stale_dir / "judge_charts_data.json").write_text("old", encoding="utf-8")
-
     output_dir = asyncio.run(
         async_judge_existing_outputs(
             input_dir,
@@ -226,9 +194,13 @@ def test_judge_run_writes_scores_and_summary(tmp_path):
     assert "rag_baseline" not in summary["systems"]
     assert summary["systems"]["agentic_rag"]["mean_routing_quality"] == 1.0
     assert summary["systems"]["agentic_rag"]["mean_tool_use_quality"] == 1.0
-    assert (output_dir / "judge_review.csv").exists()
-    assert not (output_dir / "judge_charts.html").exists()
-    assert not (output_dir / "judge_charts_data.json").exists()
+    assert {path.name for path in output_dir.iterdir()} == {
+        "config.json",
+        "judge_blind_payloads.json",
+        "judge_blind_key.json",
+        "judge_scores.json",
+        "judge_summary.json",
+    }
 
 
 def test_universal_judge_scores_all_systems_and_records_repeatability(tmp_path):

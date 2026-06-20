@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     
     # LLM
     llm_provider: str = "ollama"
-    llm_model: str = "qwen2.5:14b"
+    llm_model: str = "llama3.1:8b"
     llm_base_url: str = "http://localhost:11434"
     llm_api_key: str = ""
     llm_temperature: float = 0.1
@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     default_top_k: int = 10
     llm_context_top_k: int = 6
     public_citation_top_k: int = 5
+    retrieval_vector_candidate_limit: int = 30
+    retrieval_bm25_candidate_limit: int = 40
+    retrieval_rerank_limit: int = 8
+    retrieval_evidence_limit: int = 5
+    retrieval_max_evidence_per_url: int = 2
     default_chunk_size: int = 1000
     default_chunk_overlap: int = 200
     

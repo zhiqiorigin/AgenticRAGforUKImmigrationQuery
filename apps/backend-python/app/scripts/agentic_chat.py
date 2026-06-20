@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.core.agent.service import get_agent_service
+from app.core.agent_v2.service import get_agent_v2_service
 from app.schemas.chat import RAGQueryResponse
 
 
@@ -166,7 +166,7 @@ async def run_question(
     known_facts: dict[str, Any],
     prior_intent: str | None,
 ) -> RAGQueryResponse:
-    return await get_agent_service().query(
+    return await get_agent_v2_service().query(
         db=db,
         question=question,
         top_k=top_k,

@@ -1,6 +1,5 @@
-from app.core.agent.reflection.response_finalizer import AgentResponseFinalizer
+from app.core.agent_v2.prompts import EVIDENCE_ANSWER_SYSTEM_PROMPT, build_evidence_answer_prompt
 from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
-from app.schemas.citation import Citation
 
 
 def test_rag_system_prompt_requires_direct_evidence_and_hides_internal_labels():
@@ -31,25 +30,17 @@ def test_build_rag_prompt_keeps_context_and_question_separate():
     assert "Answer only from the snippets above" in prompt
 
 
-def test_revision_template_sanitizes_internal_revision_instructions():
-    finalizer = AgentResponseFinalizer()
-    answer = finalizer.revise_answer_once(
-        question="What documents do I need?",
-        answer="Unsupported draft answer.",
-        revision_instructions="Revise the answer so every policy claim is supported by the evidence pack.",
-        citations=[
-            Citation(
-                source_id="chunk-1",
-                title="Student visa",
-                url="https://www.gov.uk/student-visa",
-                section_title="Documents you must provide",
-                snippet="You must provide a current passport and a Confirmation of Acceptance for Studies.",
-                score=0.9,
-            )
-        ],
+def test_evidence_answer_prompt_enforces_accepted_evidence_only():
+    prompt = build_evidence_answer_prompt(
+        question="Can I apply?",
+        accepted_evidence="Applicants must provide document A.",
     )
 
-    assert answer.startswith("I can answer this only from the retrieved GOV.UK evidence")
-    assert "revision" not in answer.lower()
-    assert "unsupported" not in answer.lower()
-    assert "Check the cited GOV.UK page before applying" in answer
+    assert "complete and exclusive evidence set" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Do not rely on model memory" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "<accepted_evidence>" in prompt
+    assert "Applicants must provide document A." in prompt
+    assert "delete every claim that is not explicitly supported" in prompt
+    assert "natural, direct, user-facing style" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "respond as a knowledgeable assistant" in prompt
+    assert "omit commentary about the internal answering process" in prompt

@@ -1,111 +1,155 @@
-# UKVisaCompass 评估流程
+# UKVisaCompass 论文评估
 
-本目录用于比较三类系统：
+评估比较三套系统：`llm_baseline`、`rag_baseline` 和 `agentic_rag`。
 
-- `llm_baseline`：只用通用 LLM。
-- `rag_baseline`：使用 GOV.UK RAG 和 citations。
-- `agentic_rag`：使用 routing、clarification、fee rule、RAG tool、citation verification 和 reflection。
+本文档是当前评估流程的唯一执行说明。论文指标与章节结构见 [THESIS_EVALUATION_OUTLINE.zh-CN.md](THESIS_EVALUATION_OUTLINE.zh-CN.md)。
 
-先进入后端目录：
+## 两阶段执行
+
+进入 Python 后端：
 
 ```powershell
 cd apps/backend-python
 ```
 
-## 快速评估 15 题
+以下命令均假设当前目录是 `apps/backend-python`。
 
-以下命令使用 `short_15` 作为输出名，不会覆盖其他结果。
-
-```powershell
-python -m app.evaluation.step1_generate_system_outputs --cases app/evaluation/cases/agentic_rag_final_short_15.jsonl --output-name short_15
-```
+### 阶段一：生成并冻结回答
 
 ```powershell
-python -m app.evaluation.step2_score_outputs --input-dir app/evaluation/results/system_outputs/short_15 --output-name short_15
+python -m app.evaluation.generate_thesis_answers --cases app/evaluation/cases/agentic_rag_final_short_15.jsonl --run-id short_15 --generator-model llama3.1:8b
 ```
 
-```powershell
-python -m app.evaluation.step3_run_ragas_scores --input-dir app/evaluation/results/scored_outputs/short_15 --output-name short_15
-```
-
-```powershell
-python -m app.evaluation.step4_judge_agentic_rag --input-dir app/evaluation/results/scored_outputs/short_15 --output-name short_15
-```
-
-```powershell
-python -m app.evaluation.step5_build_evaluation_report --scored-dir app/evaluation/results/scored_outputs/short_15 --ragas-dir app/evaluation/results/ragas_outputs/short_15 --judge-dir app/evaluation/results/judge_outputs/short_15 --output-name short_15
-```
- 
-## 完整评估 104 题
-
-完整集耗时更长，只需要把 Step 1 的 case 和输出名改掉，后续 Step 2-5 同样使用 `expanded_104`。
-
-```powershell
-python -m app.evaluation.step1_generate_system_outputs --cases app/evaluation/cases/agentic_rag_final_expanded.jsonl --output-name expanded_104
-```
-```
-python -m app.evaluation.step2_score_outputs --input-dir app/evaluation/results/system_outputs/expanded_104 --output-name expanded_104
-```
-```
-python -m app.evaluation.step3_run_ragas_scores --input-dir app/evaluation/results/scored_outputs/expanded_104 --output-name expanded_104
-```
-
-```
-python -m app.evaluation.step4_judge_agentic_rag --input-dir app/evaluation/results/scored_outputs/expanded_104 --output-name expanded_104
-```
-
-```
-python -m app.evaluation.step5_build_evaluation_report --scored-dir app/evaluation/results/scored_outputs/expanded_104 --ragas-dir app/evaluation/results/ragas_outputs/expanded_104 --judge-dir app/evaluation/results/judge_outputs/expanded_104 --output-name expanded_104
-```
-## Step 含义
-
-- Step 1：运行 `llm_baseline`、`rag_baseline`、`agentic_rag`，保存原始回答。
-- Step 2：计算自动指标，并导出 RAGAS 输入。
-- Step 3：用 RAGAS 评估 `rag_baseline` 和 `agentic_rag`。
-- Step 4：生成 Agentic RAG 专项 diagnostics。
-- Step 5：汇总 Step 2/3/4，生成最终报告。
-
-## 输出位置
+该阶段只运行 `llm_baseline`、`rag_baseline` 和 `agentic_rag`，结果保存到：
 
 ```text
-app/evaluation/results/system_outputs/<output-name>/
-app/evaluation/results/scored_outputs/<output-name>/
-app/evaluation/results/ragas_outputs/<output-name>/
-app/evaluation/results/judge_outputs/<output-name>/
-app/evaluation/results/reports/<output-name>/
+app/evaluation/results/system_outputs/short_15/
 ```
 
-最终优先查看：
+目录中的 `raw_outputs.json` 是后续评估的冻结输入。评分失败或调整指标时不需要重新生成。
 
-```text
-app/evaluation/results/reports/<output-name>/evaluation_report.md
-app/evaluation/results/reports/<output-name>/charts.html
-```
-
-## Case Sets
-
-```text
-agentic_rag_smoke.jsonl                 最小冒烟测试
-agentic_rag_dev.jsonl                   开发调试集
-agentic_rag_final.jsonl                 小型最终集
-agentic_rag_final_short_15.jsonl        15 题快速终极集，覆盖 12 个 topic 和关键 gate
-agentic_rag_final_expanded.jsonl        104 题完整终极集，每个 topic 至少 5 条
-```
-
-## 运行要求
-
-- Step 1 需要数据库、向量库、embedding provider、LLM provider。
-- Step 2 不调用模型。
-- Step 3 需要 RAGAS 运行环境。
-- Step 4 不重新运行三套系统，只读取 Step 2 输出。
-- 默认 LLM provider 是 Ollama，运行前确认本地服务可用。
+### 阶段二：评估冻结回答
 
 ```powershell
-ollama serve
+python -m app.evaluation.evaluate_thesis_answers --system-outputs app/evaluation/results/system_outputs/short_15 --run-id short_15 --evaluator-provider ollama --evaluator-model llama3.1:8b --judge-repeats 2
 ```
 
-## 验证评估代码
+该阶段执行确定性 scoring、RAGAS、两个 judge 任务和最终报告。若只调整评估指标，可以复用冻结回答并再次使用同一 `run-id`。
+
+两个阶段遇到已有 run 目录时，会在计算开始前自动清理该阶段对应的完整受管目录后重新生成，避免新旧结果混用。`judge-repeats >= 1` 均可执行；少于 3 次的报告标记为 `diagnostic`，至少 3 次且其他正式条件满足时才标记为 `formal`。
+
+正式 104-case 运行只需要在阶段一更换数据集和 run-id：
 
 ```powershell
-python -m pytest tests/test_research_evaluation.py tests/test_judge_outputs.py tests/test_ragas_outputs.py tests/test_report_outputs.py
+python -m app.evaluation.generate_thesis_answers `
+  --cases app/evaluation/cases/agentic_rag_final_expanded.jsonl `
+  --run-id llama31_8b `
+  --generator-model llama3.1:8b
 ```
+
+之后对 `system_outputs/llama31_8b` 单独运行阶段二。
+
+`evaluate_thesis_answers --dry-run-external` 会生成 RAGAS/judge 输入和配置，但不调用外部评估模型。
+
+## 内部阶段
+
+两阶段入口内部仍保留职责清晰的模块：
+
+1. 生成三个系统的不可变原始输出。
+2. 计算确定性指标并导出 RAGAS 数据。
+3. 对可回答的 RAG case 运行 RAGAS。
+4. 分别运行 universal answer judge 与 Agentic process judge。
+5. 汇总统计、失败诊断、论文表格和图表。
+
+第一项属于回答生成阶段，其余项目属于评估阶段。正式实验应分别执行，避免长任务失败后全部重跑。
+
+## 指标适用范围
+
+- 所有系统：answer-point recall、high-risk proxy rate、答案 judge 指标。
+- Standard/Agentic RAG 的可回答 case：answer relevancy、faithfulness、context precision、context recall。RAGAS 的 `retrieved_contexts` 只包含最终答案采用的 citation snippets；完整 retrieval trace 仅用于过程诊断，不参与 grounding 评分。
+- clarification：单独报告 clarification correctness。
+- no-evidence/refusal：单独报告 no-evidence correctness，不纳入普通 RAGAS 均值。
+- latency、token 和 Agent process 指标作为论文 supporting/efficiency 指标。
+
+## 最终输出
+
+重点查看：
+
+```text
+app/evaluation/results/reports/<run-id>/evaluation_summary.json
+app/evaluation/results/reports/<run-id>/manifest.json
+app/evaluation/results/reports/<run-id>/thesis_tables.md
+app/evaluation/results/reports/<run-id>/thesis_report_outline.md
+app/evaluation/results/reports/<run-id>/charts.html
+```
+
+论文 CSV：
+
+```text
+thesis_table_1_system_performance.csv
+thesis_table_2_rag_grounding.csv
+thesis_table_3_agentic_process.csv
+thesis_table_4_paired_effects.csv
+```
+
+## 多模型比较
+
+先对不同 generator model 使用不同 run-id 完整运行，再汇总：
+
+```powershell
+python -m app.evaluation.compare_thesis_runs `
+  app/evaluation/results/reports/llama31_8b `
+  app/evaluation/results/reports/qwen25_14b `
+  --output app/evaluation/results/model_comparison.csv
+```
+
+比较模型时必须保持 case set、知识库快照、embedding、top-k、prompt 版本和 evaluator model 固定。
+
+## 验证
+
+```powershell
+python -m pytest tests/test_evaluation_run_artifacts.py tests/test_research_evaluation.py tests/test_judge_outputs.py tests/test_ragas_outputs.py tests/test_report_outputs.py tests/test_thesis_evaluation.py
+```
+
+## 参数和执行检查
+
+阶段一常用参数：
+
+| 参数 | 含义 |
+| --- | --- |
+| `--cases` | JSONL 测试集路径 |
+| `--run-id` | 唯一实验目录名 |
+| `--systems` | 逗号分隔的系统，默认运行三套系统 |
+| `--top-k` | Retrieval top-k |
+| `--knowledge-base-id` | 可选知识库 ID |
+| `--limit` | 只执行前 N 个 case |
+| `--generator-provider/model` | 生成回答使用的 provider/model |
+| `--results-root` | 自定义结果根目录 |
+
+阶段二常用参数：
+
+| 参数 | 含义 |
+| --- | --- |
+| `--system-outputs` | 必填，阶段一输出目录 |
+| `--run-id` | 建议与阶段一保持一致 |
+| `--evaluator-provider/model` | RAGAS 和 judge 使用的 provider/model |
+| `--judge-repeats` | 至少 1，默认 3；少于 3 时报告标记为 diagnostic |
+| `--skip-ragas` | 调试时跳过 RAGAS |
+| `--skip-judge` | 调试时跳过 judge |
+| `--dry-run-external` | 不调用评估模型，只验证数据和报告流程 |
+
+阶段一成功后应存在 `config.json`、`dataset.json` 和 `raw_outputs.json`，并确认 `error` 字段没有失败记录。阶段二成功后应存在两个 judge 目录、RAGAS 结果、`evaluation_summary.json` 和四个 `thesis_table_*.csv`。
+
+精简后的中间文件契约：
+
+```text
+system_outputs/<run-id>/  config.json, dataset.json, raw_outputs.json
+scored_outputs/<run-id>/  config.json, scored_outputs.json, ragas_dataset.jsonl
+ragas_outputs/<run-id>/   config.json, ragas_scores.json, ragas_summary.json
+judge_outputs/<run-id>*/  config.json, blind payload/key, judge_scores.json, judge_summary.json
+reports/<run-id>/         config.json, manifest.json, evaluation_summary.json, charts.html, thesis tables and outline
+```
+
+CSV、Markdown summary 和 JSONL 不再在每个中间阶段重复生成；HTML 只在最终 report 阶段生成。
+
+`manifest.json` 记录 schema version、输入文件 SHA-256、各阶段 run-id、模型、judge 重复次数、运行模式以及最终受管文件清单。只有同时完成 RAGAS、两个 judge 任务且 judge 重复不少于 3 次的非 dry-run 报告会标记为 `formal`。

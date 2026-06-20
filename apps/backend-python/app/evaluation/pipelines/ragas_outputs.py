@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import argparse
 import copy
-import csv
 import json
 import math
 from collections import defaultdict
@@ -12,15 +10,13 @@ from typing import Any, Callable
 
 from app.config import settings
 from app.evaluation.pipelines.score_outputs import mean_of
+from app.evaluation.run_artifacts import prepare_run_directory
 from app.evaluation.pipelines.system_outputs import (
     DEFAULT_RUN_ID,
-    EVALUATION_DIR,
-    default_run_id_from_path,
     resolve_run_id,
     sanitize_for_export,
 )
 
-DEFAULT_RAGAS_OUTPUT_DIR = EVALUATION_DIR / "results" / "ragas_outputs"
 DEFAULT_RAGAS_METRICS = [
     "context_precision",
     "context_recall",
@@ -31,48 +27,6 @@ DEFAULT_RAGAS_SYSTEMS = ["rag_baseline", "agentic_rag"]
 RAGAS_TIMEOUT_SECONDS = 180
 RAGAS_MAX_RETRIES = 1
 RAGAS_MAX_WORKERS = 2
-RAGAS_RESULT_KEY_ALIASES = {
-    "noise_sensitivity": [
-        "noise_sensitivity",
-        "noise_sensitivity(mode=relevant)",
-        "noise_sensitivity(mode=irrelevant)",
-    ],
-}
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Step 3: run RAGAS over Step 2 RAGAS-compatible exports for RAG-capable systems."
-    )
-    parser.add_argument("--input-dir", type=Path, required=True, help="A scored_outputs/<run_id> directory.")
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_RAGAS_OUTPUT_DIR)
-    parser.add_argument(
-        "--run-id",
-        default=None,
-        help="Output subdirectory name. Defaults to the input directory name. Use 'timestamp' to keep a historical run.",
-    )
-    parser.add_argument(
-        "--output-name",
-        default=None,
-        help="Alias for --run-id. Use this to name the output folder, for example 'short_15'.",
-    )
-    parser.add_argument("--limit", type=int, default=None)
-    parser.add_argument(
-        "--systems",
-        nargs="+",
-        default=DEFAULT_RAGAS_SYSTEMS,
-        help="System names to score with RAGAS. Defaults to rag_baseline and agentic_rag.",
-    )
-    parser.add_argument(
-        "--metrics",
-        nargs="+",
-        default=DEFAULT_RAGAS_METRICS,
-        help="RAGAS metric names to run. Defaults to context_precision context_recall faithfulness answer_relevancy.",
-    )
-    parser.add_argument("--dry-run", action="store_true", help="Write dataset/config without importing or calling RAGAS.")
-    return parser.parse_args()
-
-
 def run_ragas_scores(
     *,
     input_dir: Path,
@@ -88,7 +42,7 @@ def run_ragas_scores(
     rows = read_ragas_dataset(input_dir / "ragas_dataset.jsonl", limit=limit, systems=selected_systems)
     selected_metrics = metrics or DEFAULT_RAGAS_METRICS
     ragas_dir = output_dir / resolve_run_id(run_id)
-    ragas_dir.mkdir(parents=True, exist_ok=True)
+    prepare_run_directory(ragas_dir)
 
     scores: list[dict[str, Any]] = []
     scorable_rows, skipped_scores = split_scorable_ragas_rows(rows, selected_metrics)
@@ -119,7 +73,6 @@ def run_ragas_scores(
     write_ragas_outputs(
         output_dir=ragas_dir,
         config=config,
-        rows=rows,
         scores=scores,
     )
     return ragas_dir
@@ -171,31 +124,7 @@ def evaluate_with_ragas(rows: list[dict[str, Any]], metrics: list[str]) -> list[
         raise_exceptions=False,
         batch_size=4,
     )
-    score_rows = rows_from_ragas_result(rows=rows, result=result, metric_names=metrics)
-    if "noise_sensitivity" in metrics and not metric_has_any_value(score_rows, "noise_sensitivity"):
-        # RAGAS 0.4.x can return the legacy noise metric under a mode-specific
-        # result column, and in some mixed-metric runs the whole column is NaN.
-        # Running it by itself preserves the rest of the Step 3 output while
-        # still exposing the thesis noise-sensitivity chart.
-        noise_result = evaluate(
-            dataset,
-            metrics=load_ragas_metrics(["noise_sensitivity"], llm=llm, embeddings=embeddings),
-            llm=llm,
-            embeddings=embeddings,
-            run_config=build_ragas_run_config(),
-            raise_exceptions=False,
-            batch_size=4,
-        )
-        score_rows = merge_metric_score_rows(
-            base_rows=score_rows,
-            metric_rows=rows_from_ragas_result(
-                rows=rows,
-                result=noise_result,
-                metric_names=["noise_sensitivity"],
-            ),
-            metric_name="noise_sensitivity",
-        )
-    return score_rows
+    return rows_from_ragas_result(rows=rows, result=result, metric_names=metrics)
 
 
 def build_ragas_run_config() -> Any:
@@ -234,6 +163,11 @@ def split_scorable_ragas_rows(
 
 
 def ragas_skip_reason(row: dict[str, Any]) -> str | None:
+    metadata = dict(row.get("metadata") or {})
+    if metadata.get("requires_clarification"):
+        return "expected_clarification_case"
+    if metadata.get("acceptable_answer_type") in {"refusal", "no_evidence"}:
+        return "expected_no_evidence_case"
     if not str(row.get("response") or "").strip():
         return "missing_response"
     if not str(row.get("reference") or "").strip():
@@ -318,7 +252,7 @@ def load_ragas_metrics(metric_names: list[str], *, llm: Any | None = None, embed
     # RAGAS 0.4 collections metrics require the new InstructorLLM stack and do
     # not accept LangChain/Ollama wrappers. The legacy metric objects are still
     # supported by evaluate(..., llm=..., embeddings=...) and work with local
-    # Ollama, so Step 4 intentionally uses them for this project.
+    # Ollama, so the thesis evaluator intentionally uses them for this project.
     import ragas.metrics as ragas_metrics
 
     factories = {
@@ -326,7 +260,6 @@ def load_ragas_metrics(metric_names: list[str], *, llm: Any | None = None, embed
         "context_recall": lambda: instantiate_metric(getattr(ragas_metrics, "context_recall"), llm=llm, embeddings=embeddings),
         "faithfulness": lambda: instantiate_metric(getattr(ragas_metrics, "faithfulness"), llm=llm, embeddings=embeddings),
         "answer_relevancy": lambda: instantiate_metric(getattr(ragas_metrics, "answer_relevancy"), llm=llm, embeddings=embeddings),
-        "noise_sensitivity": lambda: instantiate_metric(load_noise_sensitivity_metric(ragas_metrics), llm=llm, embeddings=embeddings),
     }
 
     loaded: list[Any] = []
@@ -335,16 +268,6 @@ def load_ragas_metrics(metric_names: list[str], *, llm: Any | None = None, embed
             raise ValueError(f"Unsupported or unavailable RAGAS metric: {metric_name}")
         loaded.append(factories[metric_name]())
     return loaded
-
-
-def load_noise_sensitivity_metric(ragas_metrics: Any) -> Any:
-    metric = getattr(ragas_metrics, "noise_sensitivity", None)
-    if metric is not None:
-        return metric
-    metric_module = getattr(ragas_metrics, "_noise_sensitivity", None)
-    if metric_module is not None and hasattr(metric_module, "NoiseSensitivity"):
-        return metric_module.NoiseSensitivity
-    raise ValueError("Unsupported or unavailable RAGAS metric: noise_sensitivity")
 
 
 def instantiate_metric(metric: Any, *, llm: Any | None, embeddings: Any | None) -> Any:
@@ -397,39 +320,7 @@ def rows_from_ragas_result(
 
 
 def extract_ragas_metric_value(raw_score: dict[str, Any], metric_name: str) -> Any:
-    for key in RAGAS_RESULT_KEY_ALIASES.get(metric_name, [metric_name]):
-        if key in raw_score:
-            return raw_score.get(key)
-    return None
-
-
-def metric_has_any_value(rows: list[dict[str, Any]], metric_name: str) -> bool:
-    return any(
-        normalize_score(dict(row.get("ragas_scores") or {}).get(metric_name)) is not None
-        for row in rows
-    )
-
-
-def merge_metric_score_rows(
-    *,
-    base_rows: list[dict[str, Any]],
-    metric_rows: list[dict[str, Any]],
-    metric_name: str,
-) -> list[dict[str, Any]]:
-    metric_by_key = {
-        (str(row.get("case_id") or ""), str(row.get("system") or "")): dict(row.get("ragas_scores") or {}).get(metric_name)
-        for row in metric_rows
-    }
-    merged: list[dict[str, Any]] = []
-    for row in base_rows:
-        updated = dict(row)
-        scores = dict(updated.get("ragas_scores") or {})
-        key = (str(updated.get("case_id") or ""), str(updated.get("system") or ""))
-        if key in metric_by_key:
-            scores[metric_name] = metric_by_key[key]
-        updated["ragas_scores"] = scores
-        merged.append(updated)
-    return merged
+    return raw_score.get(metric_name)
 
 
 def normalize_ragas_score_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -462,19 +353,12 @@ def write_ragas_outputs(
     *,
     output_dir: Path,
     config: dict[str, Any],
-    rows: list[dict[str, Any]],
     scores: list[dict[str, Any]],
 ) -> None:
     summary = summarize_ragas_scores(scores)
     (output_dir / "config.json").write_text(json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8")
-    (output_dir / "ragas_input_dataset.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
     (output_dir / "ragas_scores.json").write_text(json.dumps(scores, indent=2, ensure_ascii=False), encoding="utf-8")
-    with (output_dir / "ragas_scores.jsonl").open("w", encoding="utf-8") as file:
-        for score in scores:
-            file.write(json.dumps(score, ensure_ascii=False) + "\n")
     (output_dir / "ragas_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
-    write_ragas_review_csv(output_dir=output_dir, scores=scores)
-    write_ragas_summary_markdown(output_dir=output_dir, summary=summary)
 
 
 def summarize_ragas_scores(scores: list[dict[str, Any]]) -> dict[str, Any]:
@@ -496,52 +380,3 @@ def summarize_ragas_scores(scores: list[dict[str, Any]]) -> dict[str, Any]:
             for system, rows in sorted(by_system.items())
         },
     }
-
-
-def write_ragas_review_csv(*, output_dir: Path, scores: list[dict[str, Any]]) -> None:
-    metric_names = sorted({metric for item in scores for metric in dict(item.get("ragas_scores") or {})})
-    fields = ["case_id", "system", *metric_names]
-    with (output_dir / "ragas_review.csv").open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=fields)
-        writer.writeheader()
-        for item in scores:
-            writer.writerow(
-                {
-                    "case_id": item.get("case_id"),
-                    "system": item.get("system"),
-                    **dict(item.get("ragas_scores") or {}),
-                }
-            )
-
-
-def write_ragas_summary_markdown(*, output_dir: Path, summary: dict[str, Any]) -> None:
-    lines = [
-        "# RAGAS Evaluation Summary",
-        "",
-        "All metric values are normalized to the 0-1 range.",
-        "",
-        f"- scored count: {summary['scored_count']}",
-        "",
-        "## By System",
-        "",
-        json.dumps(summary["systems"], indent=2, ensure_ascii=False),
-    ]
-    (output_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
-
-
-def main() -> None:
-    args = parse_args()
-    ragas_dir = run_ragas_scores(
-        input_dir=args.input_dir,
-        output_dir=args.output_dir,
-        run_id=args.output_name or args.run_id or default_run_id_from_path(args.input_dir),
-        metrics=args.metrics,
-        systems=args.systems,
-        limit=args.limit,
-        dry_run=args.dry_run,
-    )
-    print(f"\nWrote RAGAS outputs to: {ragas_dir}")
-
-
-if __name__ == "__main__":
-    main()

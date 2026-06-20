@@ -97,7 +97,7 @@ def test_evidence_guard_does_not_treat_generic_share_code_as_right_to_rent_suppo
         ],
     )
 
-    assert len(guarded.results) == 1
+    assert guarded.results == []
     assert guarded.hint and "does not contain direct support" in guarded.hint
 
 
@@ -345,7 +345,10 @@ def test_evidence_guard_prefers_student_documents_over_standard_visitor_study():
     guard = RAGEvidenceGuard()
 
     guarded = guard.filter(
-        question="I have a CAS for a full-time degree. Which Student visa documents do I need?",
+        question=(
+            "I have a CAS for a full-time degree. Which Student visa documents do I need, "
+            "not Standard Visitor documents?"
+        ),
         results=[
             result(
                 title="Standard Visitor visa",
@@ -472,5 +475,5 @@ def test_evidence_guard_warns_when_no_direct_support_is_available():
         ],
     )
 
-    assert len(guarded.results) == 1
+    assert guarded.results == []
     assert guarded.hint and "does not contain direct support" in guarded.hint

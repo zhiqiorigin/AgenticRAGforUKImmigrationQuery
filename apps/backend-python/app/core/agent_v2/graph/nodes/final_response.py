@@ -1,0 +1,216 @@
+from app.core.agent_v2.graph.nodes.evidence_answer import NO_EVIDENCE_ANSWER
+from app.core.agent_v2.contracts import DraftAnswer
+from app.core.agent_v2.graph.state import AgentV2GraphState
+from app.domain.immigration.categories import missing_fact_key_for_question, topic_name_for_slug
+from app.schemas.chat import AgentState, RAGQueryResponse
+
+
+class FinalResponseNode:
+    def __call__(self, state: AgentV2GraphState) -> dict:
+        bundle = state["bundle"]
+        evidence_pack = state["evidence_pack"]
+        decision = state["decision"]
+        draft = state["draft"]
+        if decision.verdict == "refuse_no_evidence":
+            draft = DraftAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_ANSWER)
+
+        selected_tool = self._selected_tool(bundle=bundle, draft=draft)
+        citations = evidence_pack.accepted_citations
+        if draft.answer_type == "clarification" and decision.verdict != "approve":
+            citations = []
+        next_question = bundle.query_plan.missing_facts[0] if bundle.query_plan.missing_facts else None
+        asked_facts = list(state.get("asked_missing_facts", []))
+        asked_keys = list(state.get("asked_missing_fact_keys", []))
+        if draft.answer_type == "clarification" and next_question and next_question not in asked_facts:
+            asked_facts.append(next_question)
+            fact_key = missing_fact_key_for_question(bundle.query_plan.category, next_question)
+            if fact_key and fact_key not in asked_keys:
+                asked_keys.append(fact_key)
+
+        response = RAGQueryResponse(
+            question=state["question"],
+            answer=draft.answer,
+            citations=citations,
+            retrieval_count=len(citations),
+            agent_state=AgentState(
+                mode="agentic_v2",
+                needs_clarification=draft.answer_type == "clarification",
+                intent=bundle.query_plan.intent,
+                selected_categories=[bundle.query_plan.category] if bundle.query_plan.category else [],
+                alternate_categories=bundle.query_plan.alternate_categories,
+                selected_topic_slug=bundle.query_plan.category,
+                selected_topic_name=topic_name_for_slug(bundle.query_plan.category),
+                selected_topics=[bundle.query_plan.category] if bundle.query_plan.category else [],
+                selected_namespace=bundle.retrieval_plan.primary_namespace,
+                alternate_namespaces=bundle.retrieval_plan.alternate_namespaces,
+                selected_tool=selected_tool,
+                matched_rule_id=bundle.rule_evidence.rule_id if bundle.rule_evidence else None,
+                extracted_facts=bundle.query_plan.facts,
+                missing_facts=bundle.query_plan.missing_facts,
+                asked_missing_facts=asked_facts,
+                asked_missing_fact_keys=asked_keys,
+                next_question=next_question,
+                verification_status="approved" if decision.verdict == "approve" else decision.verdict,
+                verification_checks=[key for key, value in decision.checks.items() if value],
+                unsupported_claims=decision.unsupported_claims,
+                reflection_verdict=decision.verdict,
+                reflection_checks=decision.checks,
+                revision_instructions=decision.revision_instruction,
+                reflection_attempt_count=1 + state.get("revision_count", 0),
+                evidence_sufficiency=evidence_pack.evidence_sufficiency,
+                next_action=self._next_action(decision.verdict),
+                query_plan=self._query_plan_trace(bundle),
+                retrieval_plan=self._retrieval_plan_trace(bundle),
+                tool_calls=self._tool_call_traces(state),
+                retrieval_trace=self._retrieval_trace(state, evidence_pack),
+                evidence_pack_summary=self._evidence_pack_trace(evidence_pack),
+                critic_verdict=decision.verdict,
+                failure_stage=self._failure_stage(decision.verdict),
+                retry_count=state.get("retry_count", 0),
+                revision_count=state.get("revision_count", 0),
+            ),
+        )
+        return {"draft": draft, "response": response}
+
+    def _selected_tool(self, *, bundle, draft: DraftAnswer) -> str:
+        if draft.answer_type == "clarification":
+            return "clarification"
+        if draft.answer_type == "rule_answer":
+            return "fee_rule"
+        return "vector_retrieval"
+
+    def _next_action(self, verdict: str) -> str:
+        return {
+            "approve": "return",
+            "clarify": "ask_clarification",
+            "retry_retrieval": "retry_retrieval",
+            "revise_once": "revise",
+        }.get(verdict, "refuse_no_evidence")
+
+    def _failure_stage(self, verdict: str) -> str:
+        return {
+            "approve": "none",
+            "retry_retrieval": "retrieval",
+            "revise_once": "generation",
+            "clarify": "agent",
+        }.get(verdict, "reflection")
+
+    def _query_plan_trace(self, bundle) -> dict:
+        plan = bundle.query_plan
+        return {
+            "category": plan.category,
+            "intent": plan.intent,
+            "route": plan.route,
+            "route_namespace": plan.route_namespace,
+            "facts": plan.facts,
+            "missing_facts": plan.missing_facts,
+            "requires_clarification": plan.requires_clarification,
+            "risk_level": plan.risk_level,
+            "avoid_topics": plan.avoid_topics,
+            "required_facts": plan.required_facts,
+            "answer_points": [
+                {
+                    "id": point.id,
+                    "kind": point.kind,
+                    "text": point.text,
+                    "requires_user_fact": point.requires_user_fact,
+                }
+                for point in plan.answer_points
+            ],
+            "route_confidence": plan.route_confidence,
+            "decision_source": plan.decision_source,
+        }
+
+    def _retrieval_plan_trace(self, bundle) -> dict:
+        plan = bundle.retrieval_plan
+        return {
+            "primary_namespace": plan.primary_namespace,
+            "alternate_namespaces": plan.alternate_namespaces,
+            "semantic_queries": plan.semantic_queries,
+            "lexical_queries": plan.lexical_queries,
+            "fallback_used": plan.fallback_used,
+            "allow_global_fallback": plan.allow_global_fallback,
+            "fallback_reason": plan.fallback_reason,
+        }
+
+    def _evidence_pack_trace(self, evidence_pack) -> dict:
+        return {
+            "accepted_count": len(evidence_pack.accepted_citations),
+            "rejected_count": len(evidence_pack.rejected_citations),
+            "matched_rule_id": evidence_pack.matched_rule.rule_id if evidence_pack.matched_rule else None,
+            "topic_match": evidence_pack.topic_match,
+            "evidence_sufficiency": evidence_pack.evidence_sufficiency,
+            "missing_evidence": evidence_pack.missing_evidence,
+            "coverage_by_answer_point": evidence_pack.coverage_by_answer_point,
+            "uncovered_answer_points": evidence_pack.uncovered_answer_points,
+            "evidence_status_by_citation": evidence_pack.evidence_status_by_citation,
+        }
+
+    def _tool_call_traces(self, state: AgentV2GraphState) -> list[dict]:
+        calls = []
+        for result in state.get("tool_results", []):
+            trace = result.trace
+            calls.append(
+                {
+                    "tool_call_id": result.tool_call_id,
+                    "tool": trace.tool if trace else None,
+                    "query": trace.query if trace else None,
+                    "namespace": trace.namespace if trace else None,
+                    "result_count": trace.result_count if trace else len(result.candidates),
+                    "metadata": trace.metadata if trace else {},
+                    "rule_id": result.rule_evidence.rule_id if result.rule_evidence else None,
+                }
+            )
+        return calls
+
+    def _retrieval_trace(self, state: AgentV2GraphState, evidence_pack) -> list[dict]:
+        accepted_ids = {citation.source_id for citation in evidence_pack.accepted_citations}
+        rejected_ids = {citation.source_id for citation in evidence_pack.rejected_citations}
+        retrievals = []
+        for result in state.get("tool_results", []):
+            if not result.candidates:
+                continue
+            trace = result.trace
+            retrievals.append(
+                {
+                    "tool_call_id": result.tool_call_id,
+                    "tool": trace.tool if trace else None,
+                    "query": trace.query if trace else None,
+                    "namespace": trace.namespace if trace else None,
+                    "result_count": len(result.candidates),
+                    "candidates": [
+                        {
+                            "chunk_id": candidate.chunk_id,
+                            "document_id": candidate.document_id,
+                            "title": candidate.title,
+                            "url": candidate.url,
+                            "category": candidate.category,
+                            "topic_name": candidate.topic_name,
+                            "topic_slug": candidate.topic_slug,
+                            "section_path": candidate.section_path,
+                            "section_title": candidate.section_title,
+                            "content": candidate.content,
+                            "score": candidate.score,
+                            "vector_rank": candidate.vector_rank,
+                            "bm25_rank": candidate.bm25_rank,
+                            "bm25_score": candidate.bm25_score,
+                            "evidence_status": (
+                                "accepted"
+                                if candidate.chunk_id in accepted_ids
+                                else "rejected"
+                                if candidate.chunk_id in rejected_ids
+                                else "unselected"
+                            ),
+                            "evidence_rejection_reason": (
+                                None
+                                if candidate.chunk_id in accepted_ids
+                                else "evidence_guard_or_budget_rejected"
+                                if candidate.chunk_id in rejected_ids
+                                else "not_selected_for_answer"
+                            ),
+                        }
+                        for candidate in result.candidates
+                    ],
+                }
+            )
+        return retrievals

@@ -1,4 +1,8 @@
-from langchain_core.messages import HumanMessage, SystemMessage
+from collections.abc import Sequence
+from typing import Any
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.tools import BaseTool
 from langchain_ollama import ChatOllama
 
 
@@ -14,5 +18,21 @@ class OllamaProvider:
         if system_prompt:
             messages.append(SystemMessage(content=system_prompt))
         messages.append(HumanMessage(content=prompt))
-        response = self._client.invoke(messages)
+        response = await self.ainvoke(messages)
         return str(response.content)
+
+    async def ainvoke(
+        self,
+        messages: Sequence[BaseMessage],
+        *,
+        tools: Sequence[BaseTool] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+    ) -> AIMessage:
+        model = self._client
+        if tools:
+            bind_kwargs = {"tool_choice": tool_choice} if tool_choice is not None else {}
+            model = model.bind_tools(list(tools), **bind_kwargs)
+        response = await model.ainvoke(list(messages))
+        if not isinstance(response, AIMessage):
+            raise TypeError(f"Expected AIMessage, received {type(response).__name__}")
+        return response

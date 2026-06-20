@@ -209,7 +209,7 @@ flowchart TD
 
 ```text
 POST /api/chat/agentic
-  -> AgentService
+  -> AgentV2Service
   -> ConversationMemoryService
   -> AgentRouter
   -> ToolSelector
@@ -222,14 +222,14 @@ POST /api/chat/agentic
 
 | 职责 | 当前代码 |
 | --- | --- |
-| Policy Evidence workflow | `app/core/agent/service.py` |
-| route/category/intent | `app/core/agent/router.py` |
-| fact extraction | `app/core/agent/fact_extractor.py` |
-| tool selection | `app/core/agent/tool_selector.py` |
-| structured fee rules | `app/core/agent/fee_rule_service.py` |
+| Agentic workflow | `app/core/agent_v2/service.py` |
+| route/category/intent | `app/core/agent_v2/graph/nodes/query_understanding.py` |
+| fact extraction | `app/core/agent_v2/policies/fact_extraction.py` |
+| tool selection | `app/core/agent_v2/graph/nodes/tool_planning.py` |
+| structured fee rules | `app/core/rules/fee_rule_service.py` |
 | GOV.UK retrieval fallback | `app/core/rag/service.py`, `app/core/retrieval/service.py` |
-| verification seed | `app/core/agent/citation_verifier.py` |
-| conversation memory | `app/core/agent/conversation_memory.py` |
+| verification seed | `app/core/verification/citation_verifier.py` |
+| conversation memory | `app/core/memory/conversation_memory.py` |
 
 ## 论文阶段架构
 

@@ -9,7 +9,10 @@ from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
 from app.core.rag.route_hints import RAGRouteHintResolver
 from app.core.retrieval.grounding import RetrievalGroundingAdvisor
 from app.core.retrieval.service import RetrievalService
+from app.core.retrieval.pipeline import RetrievalEvidenceSelector
+from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
 from app.domain.immigration.categories import topic_name_for_slug
+from app.domain.immigration.categories import vector_namespace_for_category
 from app.schemas.chat import AgentState, RAGQueryResponse
 
 
@@ -21,6 +24,8 @@ class RAGService:
         self.grounding_advisor = RetrievalGroundingAdvisor()
         self.evidence_guard = RAGEvidenceGuard()
         self.route_hint_resolver = RAGRouteHintResolver()
+        self.evidence_selector = RetrievalEvidenceSelector()
+        self.namespace_registry = RetrievalNamespaceRegistry()
 
     async def query(
         self,
@@ -37,7 +42,11 @@ class RAGService:
         route_hint_resolver = getattr(self, "route_hint_resolver", RAGRouteHintResolver())
         route_hint = route_hint_resolver.resolve(question)
         effective_category = category or route_hint.category
-        effective_namespace = namespace or route_hint.namespace
+        namespace_registry = getattr(self, "namespace_registry", RetrievalNamespaceRegistry())
+        effective_namespace = namespace_registry.primary(
+            route_namespace=namespace or route_hint.namespace,
+            category_namespace=vector_namespace_for_category(effective_category),
+        )
         results = await self.retrieval_service.search(
             db=db,
             query=question,
@@ -48,22 +57,21 @@ class RAGService:
         )
 
         if not results:
-            return RAGQueryResponse(
+            return self._no_evidence_response(
                 question=question,
-                answer="I could not find enough relevant GOV.UK evidence to answer this reliably.",
-                citations=[],
-                retrieval_count=0,
-                agent_state=AgentState(
-                    mode="rag",
-                    selected_topic_slug=effective_namespace or effective_category,
-                    selected_topic_name=topic_name_for_slug(effective_category),
-                    selected_topics=[effective_category] if effective_category else [],
-                    selected_namespace=effective_namespace,
-                ),
+                category=effective_category,
+                namespace=effective_namespace,
             )
 
         guarded = self.evidence_guard.filter(question=question, results=results)
-        results = guarded.results
+        evidence_selector = getattr(self, "evidence_selector", RetrievalEvidenceSelector())
+        results = evidence_selector.select(question=question, results=guarded.results)
+        if not results:
+            return self._no_evidence_response(
+                question=question,
+                category=effective_category,
+                namespace=effective_namespace,
+            )
         citations = self.citation_builder.build(results)
 
         context = "\n\n".join(
@@ -109,6 +117,27 @@ class RAGService:
 
     def _format_category_path(self, category_path: list[str]) -> str:
         return " > ".join(category_path) if category_path else "unknown"
+
+    def _no_evidence_response(
+        self,
+        *,
+        question: str,
+        category: str | None,
+        namespace: str | None,
+    ) -> RAGQueryResponse:
+        return RAGQueryResponse(
+            question=question,
+            answer="I could not find enough relevant GOV.UK evidence to answer this reliably.",
+            citations=[],
+            retrieval_count=0,
+            agent_state=AgentState(
+                mode="rag",
+                selected_topic_slug=namespace or category,
+                selected_topic_name=topic_name_for_slug(category),
+                selected_topics=[category] if category else [],
+                selected_namespace=namespace,
+            ),
+        )
 
 @lru_cache()
 def get_rag_service() -> RAGService:

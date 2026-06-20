@@ -94,12 +94,12 @@ async def test_rag_service_applies_route_hint_to_standard_rag_retrieval(anyio_ba
     response = await service.query(db=None, question="Do I need an employer sponsor for a Global Talent visa?", top_k=10)
 
     assert retrieval_service.kwargs["category"] == "work-visas"
-    assert retrieval_service.kwargs["namespace"] == "global-talent"
-    assert response.agent_state.selected_namespace == "global-talent"
+    assert retrieval_service.kwargs["namespace"] == "work-visas"
+    assert response.agent_state.selected_namespace == "work-visas"
 
 
 @pytest.mark.anyio
-async def test_rag_service_keeps_full_retrieval_context_for_prompt(anyio_backend):
+async def test_rag_service_applies_final_evidence_budget_for_prompt(anyio_backend):
     assert anyio_backend == "asyncio"
     llm_service = CapturingLLMService()
     service = RAGService.__new__(RAGService)
@@ -111,11 +111,10 @@ async def test_rag_service_keeps_full_retrieval_context_for_prompt(anyio_backend
 
     response = await service.query(db=None, question="What does the evidence say?", top_k=10)
 
-    assert response.retrieval_count == 10
-    assert len(response.citations) == 10
-    assert "Evidence 6" in llm_service.prompt
-    assert "Evidence 7" in llm_service.prompt
-    assert "Evidence 10" in llm_service.prompt
+    assert response.retrieval_count == 5
+    assert len(response.citations) == 5
+    assert "Evidence 5" in llm_service.prompt
+    assert "Evidence 6" not in llm_service.prompt
 
 
 class RouteMixedRetrievalService:
@@ -155,7 +154,7 @@ class RouteMixedRetrievalService:
 
 
 @pytest.mark.anyio
-async def test_rag_service_full_context_includes_lower_ranked_direct_evidence(anyio_backend):
+async def test_rag_service_budget_includes_lower_ranked_direct_evidence(anyio_backend):
     assert anyio_backend == "asyncio"
     llm_service = CapturingLLMService()
     service = RAGService.__new__(RAGService)
@@ -167,7 +166,7 @@ async def test_rag_service_full_context_includes_lower_ranked_direct_evidence(an
 
     response = await service.query(db=None, question="Can I apply for the Graduate visa outside the UK?", top_k=10)
 
-    assert response.retrieval_count == 7
+    assert response.retrieval_count == 5
     assert "Graduate visa" in llm_service.prompt
     assert "You must be in the UK" in llm_service.prompt
 

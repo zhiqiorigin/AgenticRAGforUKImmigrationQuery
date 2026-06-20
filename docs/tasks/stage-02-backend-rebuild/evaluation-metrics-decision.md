@@ -42,12 +42,6 @@ Use these metrics in the main thesis results tables and charts.
    - Purpose: measures whether retrieved contexts contain the needed evidence.
    - Thesis role: retrieval completeness metric.
 
-7. RAGAS `noise_sensitivity`
-   - Scope: `rag_baseline`, `agentic_rag`.
-   - Purpose: measures whether the answer is robust when irrelevant or noisy
-     retrieved context is present.
-   - Thesis role: grounding robustness metric. Lower is better.
-
 ## Reporting Method
 
 The thesis should report:
@@ -136,9 +130,6 @@ When a headline metric regresses or fails to improve:
   pack construction, and reflection false approvals;
 - low RAGAS answer relevancy: inspect routing, intent preservation, answer
   templates, and over-refusal/over-clarification;
-- high RAGAS noise sensitivity: inspect noisy retrieval results, reranker
-  penalties, context selection, and whether final generation overuses weak
-  or adjacent-topic chunks;
 - low answer-point recall: inspect missing labelled points in the final answer;
 - high high-risk proxy rate: inspect unsafe direct answers, unnecessary
   refusal, missing clarification, and no-evidence fallback.

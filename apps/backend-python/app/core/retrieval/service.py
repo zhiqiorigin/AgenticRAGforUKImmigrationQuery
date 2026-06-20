@@ -6,6 +6,7 @@ from app.core.embedding.service import get_embedding_service
 from app.core.retrieval.bm25 import BM25Document, BM25Scorer, tokenize
 from app.core.retrieval.query_expansion import expand_retrieval_query
 from app.core.retrieval.reranker import RetrievalReranker
+from app.core.retrieval.pipeline import RetrievalPipelineConfig
 from app.models.document_chunk import DocumentChunk
 from app.models.source_document import SourceDocument
 
@@ -29,11 +30,18 @@ class RetrievalResult:
     bm25_score: float = 0.0
 
 
+@dataclass(frozen=True)
+class RetrievalSearchResponse:
+    results: list[RetrievalResult]
+    trace: dict
+
+
 class RetrievalService:
-    def __init__(self):
+    def __init__(self, *, pipeline_config: RetrievalPipelineConfig | None = None):
         self.embedding_service = get_embedding_service()
         self.reranker = RetrievalReranker()
         self.bm25 = BM25Scorer()
+        self.pipeline_config = pipeline_config or RetrievalPipelineConfig()
 
     async def search(
         self,
@@ -44,6 +52,25 @@ class RetrievalService:
         category: str | None = None,
         namespace: str | None = None,
     ) -> list[RetrievalResult]:
+        response = await self.search_with_trace(
+            db=db,
+            query=query,
+            top_k=top_k,
+            knowledge_base_id=knowledge_base_id,
+            category=category,
+            namespace=namespace,
+        )
+        return response.results
+
+    async def search_with_trace(
+        self,
+        db: Session,
+        query: str,
+        top_k: int,
+        knowledge_base_id: str | None = None,
+        category: str | None = None,
+        namespace: str | None = None,
+    ) -> RetrievalSearchResponse:
         retrieval_query = expand_retrieval_query(query)
         query_embedding = await self.embedding_service.embed_query(retrieval_query)
 
@@ -72,8 +99,8 @@ class RetrievalService:
                 | (DocumentChunk.metadata_json["topic_slug"].as_string() == retrieval_category)
             )
 
-        candidate_limit = max(top_k * 20, 100)
-        vector_rows = query_obj.order_by(text("distance")).limit(candidate_limit).all()
+        vector_limit = self.pipeline_config.vector_candidate_limit
+        vector_rows = query_obj.order_by(text("distance")).limit(vector_limit).all()
         vector_ranks = {str(row.id): index for index, row in enumerate(vector_rows, start=1)}
 
         lexical_rows = []
@@ -84,12 +111,10 @@ class RetrievalService:
                     query=retrieval_query,
                     knowledge_base_id=knowledge_base_id,
                     retrieval_category=lexical_category,
-                    limit=max(candidate_limit * 5, 500) if lexical_category else max(candidate_limit * 2, 200),
+                    limit=self.pipeline_config.bm25_candidate_limit,
                 )
             )
-        rows_by_id = {str(row.id): row for row in vector_rows}
-        for row in lexical_rows:
-            rows_by_id.setdefault(str(row.id), row)
+        rows_by_id = self._merge_candidate_rows(vector_rows=vector_rows, lexical_rows=lexical_rows)
         rows = list(rows_by_id.values())
 
         bm25_scores = self.bm25.score(
@@ -148,7 +173,69 @@ class RetrievalService:
             for row in rows
         ]
         reranked.sort(key=lambda item: item.score, reverse=True)
-        return reranked[:top_k]
+        result_limit = min(top_k, self.pipeline_config.rerank_limit)
+        selected = reranked[:result_limit]
+        selected_ids = {result.chunk_id for result in selected}
+        trace = {
+            "query": retrieval_query,
+            "namespace": retrieval_category,
+            "limits": {
+                "requested_top_k": top_k,
+                "vector_candidate_limit": vector_limit,
+                "bm25_candidate_limit": self.pipeline_config.bm25_candidate_limit,
+                "rerank_limit": self.pipeline_config.rerank_limit,
+                "result_limit": result_limit,
+            },
+            "vector_candidates": [
+                self._candidate_trace(row, stage="vector", rank=vector_ranks[str(row.id)])
+                for row in vector_rows
+            ],
+            "bm25_candidates": [
+                {
+                    **self._candidate_trace(rows_by_id[chunk_id], stage="bm25", rank=rank),
+                    "bm25_score": bm25_scores.get(chunk_id, 0.0),
+                }
+                for chunk_id, rank in sorted(bm25_ranks.items(), key=lambda item: item[1])
+                if bm25_scores.get(chunk_id, 0.0) > 0
+            ],
+            "merged_candidate_ids": list(rows_by_id),
+            "reranked_candidates": [
+                {
+                    "chunk_id": result.chunk_id,
+                    "title": result.title,
+                    "url": result.url,
+                    "content": result.content,
+                    "score": result.score,
+                    "vector_rank": result.vector_rank,
+                    "bm25_rank": result.bm25_rank,
+                    "bm25_score": result.bm25_score,
+                    "status": "selected" if result.chunk_id in selected_ids else "rejected",
+                    "reason": None if result.chunk_id in selected_ids else "outside_rerank_limit",
+                }
+                for result in reranked
+            ],
+            "selected_candidate_ids": [result.chunk_id for result in selected],
+        }
+        return RetrievalSearchResponse(results=selected, trace=trace)
+
+    def _candidate_trace(self, row, *, stage: str, rank: int) -> dict:
+        return {
+            "chunk_id": str(row.id),
+            "stage": stage,
+            "rank": rank,
+            "title": row.title,
+            "url": row.url,
+            "category": row.category,
+            "topic_slug": (row.metadata_json or {}).get("topic_slug"),
+            "section_title": row.section_title,
+            "content": row.content,
+        }
+
+    def _merge_candidate_rows(self, *, vector_rows: list, lexical_rows: list) -> dict[str, object]:
+        rows_by_id = {str(row.id): row for row in vector_rows}
+        for row in lexical_rows:
+            rows_by_id.setdefault(str(row.id), row)
+        return rows_by_id
 
     def _lexical_candidate_rows(
         self,
@@ -200,7 +287,7 @@ class RetrievalService:
     def _lexical_candidate_categories(self, retrieval_category: str | None) -> list[str | None]:
         if not retrieval_category:
             return [None]
-        return [retrieval_category, None]
+        return [retrieval_category]
 
     def _build_lexical_text(
         self,

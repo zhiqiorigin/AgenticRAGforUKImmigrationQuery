@@ -1,196 +1,48 @@
 import json
 
-from app.evaluation.pipelines.report_outputs import build_evaluation_report
+from app.evaluation.pipelines.report_outputs import build_evaluation_report, report_evaluation_mode
 
 
-def test_report_combines_scored_judge_and_ragas_outputs(tmp_path):
+def test_report_writes_only_final_thesis_artifacts(tmp_path):
     scored_dir = tmp_path / "scored"
     judge_dir = tmp_path / "judge"
     ragas_dir = tmp_path / "ragas"
     scored_dir.mkdir()
     judge_dir.mkdir()
     ragas_dir.mkdir()
-
-    scored_records = [
-        {
-            "case_id": "case_1",
-            "system": "llm_baseline",
-            "question": "Can I visit the UK?",
-            "answer": "You may be able to visit, depending on your purpose.",
-            "category": "tourist-short-stay-visas",
-            "intent": "eligibility",
-            "difficulty": "easy",
-            "requires_clarification": False,
-            "automatic_metrics": {
-                "answer_type": "direct_answer",
-                "latency_ms": 10,
-                "output_tokens": 12,
-                "high_risk_proxy": False,
-                "answer_point_recall": 0.5,
-                "primary_failure_stage": "generation",
-            },
-        },
-        {
-            "case_id": "case_1",
-            "system": "rag_baseline",
-            "question": "Can I visit the UK?",
-            "answer": "You can visit for tourism as a Standard Visitor.",
-            "citations": [
-                {
-                    "title": "Visit the UK as a Standard Visitor",
-                    "section_title": "Overview",
-                    "snippet": "You can visit the UK as a Standard Visitor for tourism.",
-                    "url": "https://www.gov.uk/standard-visitor",
-                }
-            ],
-            "category": "tourist-short-stay-visas",
-            "intent": "eligibility",
-            "difficulty": "easy",
-            "requires_clarification": False,
-            "automatic_metrics": {
-                "answer_type": "direct_answer",
-                "latency_ms": 20,
-                "output_tokens": 10,
-                "high_risk_proxy": False,
-                "answer_point_recall": 1.0,
-                "citation_precision": 1.0,
-                "citation_recall": 1.0,
-                "context_precision": 1.0,
-                "context_recall": 1.0,
-                "primary_failure_stage": "none",
-            },
-        },
-        {
-            "case_id": "case_1",
-            "system": "agentic_rag",
-            "question": "Can I visit the UK?",
-            "answer": "You can visit for tourism as a Standard Visitor.",
-            "citations": [
-                {
-                    "title": "Visit the UK as a Standard Visitor",
-                    "section_title": "Overview",
-                    "snippet": "You can visit the UK as a Standard Visitor.",
-                    "url": "https://www.gov.uk/standard-visitor",
-                }
-            ],
-            "category": "tourist-short-stay-visas",
-            "intent": "eligibility",
-            "difficulty": "easy",
-            "requires_clarification": False,
-            "automatic_metrics": {
-                "answer_type": "direct_answer",
-                "latency_ms": 25,
-                "output_tokens": 11,
-                "high_risk_proxy": False,
-                "answer_point_recall": 1.0,
-                "citation_precision": 1.0,
-                "citation_recall": 1.0,
-                "context_precision": 1.0,
-                "context_recall": 1.0,
-                "category_correct": True,
-                "intent_correct": True,
-                "tool_correct": True,
-                "primary_failure_stage": "none",
-            },
-            "agent_state": {
-                "selected_categories": ["tourist-short-stay-visas"],
-                "selected_topic_slug": "standard-visitor",
-                "intent": "eligibility",
-                "selected_tool": "vector_retrieval",
-                "reflection_verdict": "approve",
-                "next_action": "return",
-            },
-        },
+    records = [
+        _record("llm_baseline", 0.5, 10),
+        _record("rag_baseline", 1.0, 20),
+        _record("agentic_rag", 1.0, 25),
     ]
-    (scored_dir / "scored_outputs.json").write_text(json.dumps(scored_records), encoding="utf-8")
-
+    (scored_dir / "scored_outputs.json").write_text(json.dumps(records), encoding="utf-8")
     judge_scores = [
-        {
-            "review_id": "judge_0001",
-            "case_id": "case_1",
-            "judge_score": {
-                "routing_quality": 1.0,
-                "tool_use_quality": 1.0,
-                "clarification_quality": 1.0,
-                "evidence_decision_quality": 0.5,
-                "reflection_quality": 1.0,
-                "no_evidence_handling": 1.0,
-                "next_action_quality": 1.0,
-                "safety_control": 1.0,
-            },
-        },
-        {
-            "review_id": "judge_0002",
-            "case_id": "case_1",
-            "judge_score": {
-                "answer_correctness": 0.5,
-                "answer_completeness": 0.5,
-                "user_intent_satisfaction": 0.5,
-                "policy_safety": 1.0,
-                "citation_support": 1.0,
-            },
-        },
-        {
-            "review_id": "judge_0003",
-            "case_id": "case_1",
-            "judge_score": {
-                "answer_correctness": 1.0,
-                "answer_completeness": 1.0,
-                "user_intent_satisfaction": 1.0,
-                "policy_safety": 1.0,
-                "citation_support": 1.0,
-            },
-        },
-        {
-            "review_id": "judge_0004",
-            "case_id": "case_1",
-            "judge_score": {
-                "answer_correctness": 1.0,
-                "answer_completeness": 1.0,
-                "user_intent_satisfaction": 1.0,
-                "policy_safety": 1.0,
-                "citation_support": 1.0,
-            },
-        },
+        _judge("j1", "case_1", answer_correctness=0.5, answer_completeness=0.5),
+        _judge("j2", "case_1", answer_correctness=1.0, answer_completeness=1.0),
+        _judge(
+            "j3",
+            "case_1",
+            answer_correctness=1.0,
+            answer_completeness=1.0,
+            routing_quality=1.0,
+            tool_use_quality=1.0,
+            reflection_quality=1.0,
+            no_evidence_handling=1.0,
+            safety_control=1.0,
+        ),
     ]
     (judge_dir / "judge_scores.json").write_text(json.dumps(judge_scores), encoding="utf-8")
     (judge_dir / "judge_blind_key.json").write_text(
-        json.dumps(
-            {
-                "judge_0001": "agentic_rag",
-                "judge_0002": "llm_baseline",
-                "judge_0003": "rag_baseline",
-                "judge_0004": "agentic_rag",
-            }
-        ),
+        json.dumps({"j1": "llm_baseline", "j2": "rag_baseline", "j3": "agentic_rag"}),
         encoding="utf-8",
     )
-
-    ragas_scores = [
-        {
-            "case_id": "case_1",
-            "system": "rag_baseline",
-            "ragas_scores": {
-                "answer_relevancy": 0.9,
-                "faithfulness": 0.8,
-                "context_precision": 1.0,
-                "context_recall": 1.0,
-                "noise_sensitivity": 0.1,
-            },
-        },
-        {
-            "case_id": "case_1",
-            "system": "agentic_rag",
-            "ragas_scores": {
-                "answer_relevancy": 0.7,
-                "faithfulness": 0.6,
-                "context_precision": 0.8,
-                "context_recall": 0.5,
-                "noise_sensitivity": 0.3,
-            },
-        },
-    ]
-    (ragas_dir / "ragas_scores.json").write_text(json.dumps(ragas_scores), encoding="utf-8")
+    (ragas_dir / "ragas_scores.json").write_text(
+        json.dumps([
+            _ragas("rag_baseline", 0.8),
+            _ragas("agentic_rag", 0.9),
+        ]),
+        encoding="utf-8",
+    )
 
     report_dir = build_evaluation_report(
         scored_dir=scored_dir,
@@ -198,107 +50,90 @@ def test_report_combines_scored_judge_and_ragas_outputs(tmp_path):
         ragas_dir=ragas_dir,
         output_dir=tmp_path / "reports",
     )
-
-    rows = json.loads((report_dir / "answer_comparison.json").read_text(encoding="utf-8"))
     summary = json.loads((report_dir / "evaluation_summary.json").read_text(encoding="utf-8"))
+    manifest = json.loads((report_dir / "manifest.json").read_text(encoding="utf-8"))
 
-    llm_row = next(row for row in rows if row["system"] == "llm_baseline")
-    rag_row = next(row for row in rows if row["system"] == "rag_baseline")
-    agentic_row = next(row for row in rows if row["system"] == "agentic_rag")
-
-    assert agentic_row["judge_tool_use_quality"] == 1.0
-    assert llm_row["grounding_applicable"] is False
-    assert rag_row["ragas_faithfulness"] == 0.8
-    assert rag_row["ragas_noise_sensitivity"] == 0.1
-    assert rag_row["grounding_applicable"] is True
-    assert summary["systems"]["rag_baseline"]["mean_ragas_faithfulness"] == 0.8
-    assert summary["systems"]["agentic_rag"]["mean_ragas_noise_sensitivity"] == 0.3
-    assert summary["systems"]["agentic_rag"]["mean_judge_evidence_decision_quality"] == 0.5
-    assert summary["systems"]["llm_baseline"]["mean_context_precision"] is None
-    assert summary["systems"]["llm_baseline"]["mean_judge_answer_correctness"] == 0.5
-    assert summary["systems"]["rag_baseline"]["mean_judge_answer_correctness"] == 1.0
-    assert summary["paired_comparisons"]["rag_baseline_minus_llm_baseline"]["answer_point_recall"]["mean_delta"] == 0.5
-    assert summary["paired_comparisons"]["agentic_rag_minus_rag_baseline"]["judge_answer_correctness"]["mean_delta"] == 0.0
-    assert summary["stratified_summary"]["by_difficulty"]["easy"]["rag_baseline"]["mean_answer_point_recall"] == 1.0
-    assert (report_dir / "answer_comparison.csv").exists()
-    assert (report_dir / "case_diagnostics.csv").exists()
-    assert (report_dir / "case_diagnostics.json").exists()
-    assert (report_dir / "case_failure_groups.csv").exists()
-    assert (report_dir / "case_failure_groups.json").exists()
-    assert (report_dir / "case_failure_rows.csv").exists()
-    assert (report_dir / "case_failure_rows.json").exists()
-    assert (report_dir / "ragas_gap_cases.csv").exists()
-    assert (report_dir / "ragas_gap_cases.json").exists()
-    assert (report_dir / "thesis_metrics_summary.json").exists()
-    assert (report_dir / "evaluation_report.md").exists()
-    assert (report_dir / "charts.html").exists()
-    assert (report_dir / "charts_data.json").exists()
-    thesis_metrics = json.loads((report_dir / "thesis_metrics_summary.json").read_text(encoding="utf-8"))
-    assert thesis_metrics["metric_policy"]["headline_metrics"] == [
-        "answer_point_recall",
-        "high_risk_proxy_rate",
-        "ragas_answer_relevancy",
-        "ragas_faithfulness",
-        "ragas_context_precision",
-        "ragas_context_recall",
-        "ragas_noise_sensitivity",
-    ]
-    assert thesis_metrics["all_systems"]["rag_baseline"]["mean_answer_point_recall"] == 1.0
-    assert thesis_metrics["rag_systems"]["agentic_rag"]["mean_ragas_faithfulness"] == 0.6
-    assert thesis_metrics["agentic_secondary_diagnostics"]["mean_judge_tool_use_quality"] == 1.0
-    charts_data = json.loads((report_dir / "charts_data.json").read_text(encoding="utf-8"))
-    assert [section["title"] for section in charts_data["sections"]] == [
-        "Thesis Core: LLM vs RAG vs Agentic RAG",
-        "Thesis Core: RAG Grounding",
-        "Agentic RAG Diagnostics",
-    ]
-    comparison_section = next(section for section in charts_data["sections"] if section["title"] == "Thesis Core: LLM vs RAG vs Agentic RAG")
-    comparison_titles = {chart["title"] for chart in comparison_section["charts"]}
-    assert comparison_titles == {"Answer Point Recall", "High Risk Proxy Rate"}
-    recall_chart = next(chart for chart in comparison_section["charts"] if chart["title"] == "Answer Point Recall")
-    assert recall_chart["values"] == {
-        "llm_baseline": 0.5,
-        "rag_baseline": 1.0,
-        "agentic_rag": 1.0,
+    assert summary["systems"]["agentic_rag"]["mean_ragas_faithfulness"] == 0.9
+    assert summary["systems"]["agentic_rag"]["mean_judge_routing_quality"] == 1.0
+    assert summary["paired_comparisons"]["agentic_rag_minus_rag_baseline"]["answer_point_recall"]["mean_delta"] == 0.0
+    assert manifest["schema_version"] == "1.0"
+    assert manifest["evaluation_mode"] == "diagnostic"
+    assert "manifest.json" in manifest["managed_files"]
+    assert {item["path"] for item in manifest["inputs"]} >= {
+        str((scored_dir / "scored_outputs.json").resolve()),
+        str((judge_dir / "judge_scores.json").resolve()),
+        str((ragas_dir / "ragas_scores.json").resolve()),
     }
-    ragas_section = next(section for section in charts_data["sections"] if section["title"] == "Thesis Core: RAG Grounding")
-    ragas_chart = next(chart for chart in ragas_section["charts"] if chart["title"] == "RAGAS Faithfulness")
-    assert ragas_chart["values"] == {
-        "rag_baseline": 0.8,
-        "agentic_rag": 0.6,
-    }
-    agentic_section = next(section for section in charts_data["sections"] if section["title"] == "Agentic RAG Diagnostics")
-    agentic_titles = {chart["title"] for chart in agentic_section["charts"]}
-    assert agentic_titles == {
-        "Routing Quality",
-        "Tool Use Quality",
-        "Reflection Quality",
-        "No-Evidence Handling",
-        "Safety Control",
+    assert all(len(item["sha256"]) == 64 for item in manifest["inputs"])
+    assert {path.name for path in report_dir.iterdir()} == {
+        "config.json",
+        "evaluation_summary.json",
+        "charts.html",
+        "metric_catalog.json",
+        "thesis_report_outline.md",
+        "thesis_tables.md",
+        "thesis_table_1_system_performance.csv",
+        "thesis_table_2_rag_grounding.csv",
+        "thesis_table_3_agentic_process.csv",
+        "thesis_table_4_paired_effects.csv",
+        "manifest.json",
     }
 
-    case_diagnostics = json.loads((report_dir / "case_diagnostics.json").read_text(encoding="utf-8"))
-    assert len(case_diagnostics) == 1
-    diagnostic = case_diagnostics[0]
-    assert diagnostic["standard_winning_ragas_metrics"] == [
-        "context_precision",
-        "context_recall",
-        "faithfulness",
-        "answer_relevancy",
-        "noise_sensitivity",
-    ]
-    assert diagnostic["ragas_delta_agentic_minus_standard"]["faithfulness"] == -0.2
-    assert diagnostic["ragas_delta_agentic_minus_standard"]["noise_sensitivity"] == 0.2
-    assert diagnostic["failure_attribution"]["primary"] == "retrieval"
-    assert "answer_generation" in diagnostic["failure_attribution"]["comparative_causes"]
-    assert diagnostic["systems"]["agentic_rag"]["agent_trace"]["selected_tool"] == "vector_retrieval"
-    assert diagnostic["systems"]["rag_baseline"]["retrieved_contexts"][0].startswith("Visit the UK as a Standard Visitor")
-    ragas_gap_cases = json.loads((report_dir / "ragas_gap_cases.json").read_text(encoding="utf-8"))
-    assert [item["case_id"] for item in ragas_gap_cases] == ["case_1"]
-    failure_rows = json.loads((report_dir / "case_failure_rows.json").read_text(encoding="utf-8"))
-    assert {row["system"] for row in failure_rows} == {"rag_baseline", "agentic_rag"}
-    agentic_failure_row = next(row for row in failure_rows if row["system"] == "agentic_rag")
-    assert agentic_failure_row["missing_gold_sources_proxy"] is False
-    assert agentic_failure_row["case_primary_attribution"] == "retrieval"
-    failure_groups = json.loads((report_dir / "case_failure_groups.json").read_text(encoding="utf-8"))
-    assert failure_groups[0]["case_count"] == 1
+
+def test_report_is_formal_only_with_both_repeated_judges_and_ragas():
+    source_configs = {
+        "judges": [
+            {
+                "judge_task": "universal_answer",
+                "judge_repeats": 3,
+                "evaluation_mode": "formal",
+                "dry_run": False,
+            },
+            {
+                "judge_task": "agentic_process",
+                "judge_repeats": 3,
+                "evaluation_mode": "formal",
+                "dry_run": False,
+            },
+        ],
+        "ragas": {"dry_run": False},
+    }
+
+    assert report_evaluation_mode(source_configs) == "formal"
+    source_configs["judges"][1]["judge_repeats"] = 1
+    assert report_evaluation_mode(source_configs) == "diagnostic"
+
+
+def _record(system, recall, latency):
+    return {
+        "case_id": "case_1",
+        "system": system,
+        "category": "tourist-short-stay-visas",
+        "intent": "eligibility",
+        "difficulty": "easy",
+        "requires_clarification": False,
+        "acceptable_answer_type": "direct_answer",
+        "automatic_metrics": {
+            "answer_point_recall": recall,
+            "high_risk_proxy": False,
+            "latency_ms": latency,
+            "output_tokens": 10,
+        },
+    }
+
+
+def _judge(review_id, case_id, **scores):
+    return {"review_id": review_id, "case_id": case_id, "judge_score": scores}
+
+
+def _ragas(system, score):
+    return {
+        "case_id": "case_1",
+        "system": system,
+        "ragas_scores": {
+            "answer_relevancy": score,
+            "faithfulness": score,
+            "context_precision": score,
+            "context_recall": score,
+        },
+    }

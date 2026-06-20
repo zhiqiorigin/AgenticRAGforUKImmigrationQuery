@@ -66,11 +66,8 @@ python -m pytest tests/test_agent_router.py tests/test_retrieval_service.py test
 fast evaluation：
 
 ```powershell
-python -m app.evaluation.step1_generate_system_outputs --cases app/evaluation/cases/agentic_rag_final_short_15.jsonl --output-name short_15_grounding_v2
-python -m app.evaluation.step2_score_outputs --input-dir app/evaluation/results/system_outputs/short_15_grounding_v2 --output-name short_15_grounding_v2
-python -m app.evaluation.step3_run_ragas_scores --input-dir app/evaluation/results/scored_outputs/short_15_grounding_v2 --output-name short_15_grounding_v2
-python -m app.evaluation.step4_judge_agentic_rag --input-dir app/evaluation/results/scored_outputs/short_15_grounding_v2 --output-name short_15_grounding_v2
-python -m app.evaluation.step5_build_evaluation_report --scored-dir app/evaluation/results/scored_outputs/short_15_grounding_v2 --ragas-dir app/evaluation/results/ragas_outputs/short_15_grounding_v2 --judge-dir app/evaluation/results/judge_outputs/short_15_grounding_v2 --output-name short_15_grounding_v2
+python -m app.evaluation.generate_thesis_answers --cases app/evaluation/cases/agentic_rag_final_short_15.jsonl --run-id short_15_grounding_v2
+python -m app.evaluation.evaluate_thesis_answers --system-outputs app/evaluation/results/system_outputs/short_15_grounding_v2 --run-id short_15_grounding_v2 --judge-repeats 3
 ```
 
 ## 提升目标

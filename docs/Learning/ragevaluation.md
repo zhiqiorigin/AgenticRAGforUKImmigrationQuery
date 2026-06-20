@@ -312,7 +312,7 @@ RAGAS，全称是 **Retrieval Augmented Generation Assessment**。它的目标�
 | ground_truth / reference | 标准答案 | 部分指标需要 |
 | reference_contexts | 标准上下文 | 部分指标需要 |
 
-RAGAS 官方文档列出了多个面向 RAG 的指标，包括 Context Precision、Context Recall、Response Relevancy、Faithfulness、Noise Sensitivity 等。在实际测试中，我们可以选用我们需要的指标进行评估。
+本项目选用 Context Precision、Context Recall、Response Relevancy 和 Faithfulness 作为 RAGAS 评估指标。
 
 | 指标 | 对应层级 | 评估问题 | 解释 |
 | --- | --- | --- | --- |

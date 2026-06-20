@@ -6,10 +6,6 @@ from app.evaluation.pipelines.ragas_outputs import (
     RAGAS_MAX_WORKERS,
     RAGAS_TIMEOUT_SECONDS,
     build_ragas_runtime,
-    extract_ragas_metric_value,
-    load_ragas_metrics,
-    merge_metric_score_rows,
-    metric_has_any_value,
     normalize_score,
     run_ragas_scores,
     split_scorable_ragas_rows,
@@ -26,7 +22,7 @@ def test_normalize_score_clamps_to_zero_one():
     assert normalize_score(float("nan")) is None
 
 
-def test_default_ragas_metrics_match_v1_fast_path():
+def test_default_ragas_metrics_match_final_thesis_metrics():
     assert DEFAULT_RAGAS_METRICS == [
         "context_precision",
         "context_recall",
@@ -36,48 +32,6 @@ def test_default_ragas_metrics_match_v1_fast_path():
     assert RAGAS_TIMEOUT_SECONDS == 180
     assert RAGAS_MAX_RETRIES == 1
     assert RAGAS_MAX_WORKERS == 2
-
-
-def test_load_ragas_metrics_supports_noise_sensitivity():
-    metrics = load_ragas_metrics(["noise_sensitivity"])
-
-    assert getattr(metrics[0], "name", None) == "noise_sensitivity"
-
-
-def test_extract_ragas_metric_value_supports_noise_sensitivity_result_name():
-    raw_score = {"noise_sensitivity(mode=relevant)": 0.25}
-
-    assert extract_ragas_metric_value(raw_score, "noise_sensitivity") == 0.25
-
-
-def test_metric_has_any_value_treats_nan_as_missing():
-    rows = [
-        {"ragas_scores": {"noise_sensitivity": None}},
-        {"ragas_scores": {"noise_sensitivity": float("nan")}},
-        {"ragas_scores": {"noise_sensitivity": 0.0}},
-    ]
-
-    assert metric_has_any_value(rows, "noise_sensitivity") is True
-
-
-def test_merge_metric_score_rows_fills_noise_sensitivity_by_case_and_system():
-    base_rows = [
-        {"case_id": "case_1", "system": "rag_baseline", "ragas_scores": {"faithfulness": 0.8, "noise_sensitivity": None}},
-        {"case_id": "case_1", "system": "agentic_rag", "ragas_scores": {"faithfulness": 0.6, "noise_sensitivity": None}},
-    ]
-    metric_rows = [
-        {"case_id": "case_1", "system": "rag_baseline", "ragas_scores": {"noise_sensitivity": 0.1}},
-        {"case_id": "case_1", "system": "agentic_rag", "ragas_scores": {"noise_sensitivity": 0.3}},
-    ]
-
-    merged = merge_metric_score_rows(
-        base_rows=base_rows,
-        metric_rows=metric_rows,
-        metric_name="noise_sensitivity",
-    )
-
-    assert merged[0]["ragas_scores"] == {"faithfulness": 0.8, "noise_sensitivity": 0.1}
-    assert merged[1]["ragas_scores"] == {"faithfulness": 0.6, "noise_sensitivity": 0.3}
 
 
 def test_ragas_step_writes_normalized_scores(tmp_path):
@@ -136,7 +90,11 @@ def test_ragas_step_writes_normalized_scores(tmp_path):
     assert scores[0]["ragas_scores"]["faithfulness"] == 1.0
     assert summary["score_scale"] == "0_to_1"
     assert summary["systems"]["agentic_rag"]["mean_faithfulness"] == 1.0
-    assert (output_dir / "ragas_review.csv").exists()
+    assert {path.name for path in output_dir.iterdir()} == {
+        "config.json",
+        "ragas_scores.json",
+        "ragas_summary.json",
+    }
 
 
 def test_ragas_step_skips_rows_without_required_fields(tmp_path):

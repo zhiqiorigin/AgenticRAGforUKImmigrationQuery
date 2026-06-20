@@ -26,7 +26,7 @@ Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse / return
 - 完成 Stage 02 范围收敛：只做 Python 后端 Agentic RAG，BFF 和前端集成后移。
 - 完成两代理架构落地：Policy Evidence Agent 负责状态、规划、工具策略和证据准备；Reflection Agent 负责结构化验证。
 - 完成 bounded revise loop：最多 revise 一次，避免开放式 agent debate。
-- 保持 `AgentService` 作为 API-facing compatibility layer，内部行为拆到组件化 agent modules。
+- 使用 `AgentV2Service` 作为唯一 API-facing Agentic RAG 服务，旧 Agent 包和兼容入口已删除。
 - 完成 `AgentState`、`CandidateAnswer`、`EvidencePack` 和 reflection verdict 等内部契约。
 - 完成 fee/rule、retrieval、citation、reflection、no-evidence fallback 等关键路径的测试补强。
 - 完成 `POST /api/chat/agentic` 的轻量 API notes，供 Stage 03 Python-BFF 集成使用。

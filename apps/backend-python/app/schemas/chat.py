@@ -56,11 +56,15 @@ class AgentState(BaseModel):
     query_plan: dict[str, Any] = Field(default_factory=dict)
     retrieval_plan: dict[str, Any] = Field(default_factory=dict)
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    retrieval_trace: list[dict[str, Any]] = Field(default_factory=list)
     evidence_pack_summary: dict[str, Any] = Field(default_factory=dict)
     critic_verdict: str | None = None
     failure_stage: str | None = None
     retry_count: int = 0
     revision_count: int = 0
+    run_trace: dict[str, Any] = Field(default_factory=dict)
+    node_traces: list[dict[str, Any]] = Field(default_factory=list)
+    token_usage: dict[str, int] = Field(default_factory=dict)
 
 
 class RAGQueryResponse(BaseModel):

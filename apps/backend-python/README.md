@@ -21,8 +21,8 @@ app/
     import_runs.py                GOV.UK import run read APIs
     health.py                     Health endpoint
   core/
-    agent/                        Agent router, tool selection, fee rules,
-                                   citation verification, conversation memory
+    agent_v2/                     LangGraph agents, tools, policies, prompts,
+                                   contracts, runtime context, and tracing
     rag/                          Retrieval-augmented answer generation
     retrieval/                    Vector retrieval service
     embedding/                    OpenAI/Ollama embedding providers
@@ -38,14 +38,14 @@ app/
 Agentic requests flow through:
 
 1. `app.api.chat.agentic_query`
-2. `AgentService`
+2. `AgentV2Service`
 3. `ConversationMemoryService`
-4. `AgentRouter`, fact extraction, and `ToolSelector`
+4. LangGraph query understanding and typed tool planning
 5. One of:
    - clarification response when required facts are missing;
    - deterministic fee/rule lookup via `FeeRuleService`;
    - vector retrieval and answer generation via `RAGService`;
-6. `CitationVerifier`
+6. Evidence Answer and Critic nodes
 7. persisted conversation state and a `RAGQueryResponse`.
 
 Policy-answer behavior should stay in `apps/backend-python`. The NestJS BFF

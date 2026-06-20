@@ -1,7 +1,13 @@
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.retrieval.pipeline import RetrievalEvidenceSelector, RetrievalPipelineConfig
 from app.core.retrieval.reranker import RetrievalReranker
+from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
 from app.core.retrieval.route_support import RouteEvidenceMatcher
-from app.core.retrieval.service import RetrievalService
-from app.evaluation.step1_generate_system_outputs import parse_args
+from app.core.retrieval.service import RetrievalResult, RetrievalService
+from app.evaluation.generate_thesis_answers import parse_args
 from app.schemas.citation import Citation
 from app.schemas.chat import RAGQueryRequest
 
@@ -101,11 +107,88 @@ def test_section_path_boost_prefers_specific_route_section():
     assert skilled_score > seasonal_score
 
 
-def test_retrieval_service_adds_unfiltered_lexical_candidates_when_filter_is_used():
+@pytest.mark.parametrize(
+    "namespace",
+    [
+        "work-visas",
+        "student-visas",
+        "tourist-short-stay-visas",
+        "what-you-need-to-do",
+        "commonwealth-british-nationals-overseas",
+    ],
+)
+def test_retrieval_service_never_adds_global_lexical_candidates_to_scoped_search(namespace):
     service = RetrievalService.__new__(RetrievalService)
 
-    assert service._lexical_candidate_categories("work-visas") == ["work-visas", None]
+    assert service._lexical_candidate_categories(namespace) == [namespace]
     assert service._lexical_candidate_categories(None) == [None]
+
+
+def test_namespace_registry_rejects_unknown_values_without_converting_them_to_global():
+    registry = RetrievalNamespaceRegistry()
+
+    assert registry.normalize("global-talent") is None
+    assert registry.normalize("student-visas") == "student-visas"
+    assert registry.normalize("invented-route") is None
+    assert registry.primary(route_namespace="invented-route", category_namespace="work-visas") == "work-visas"
+
+
+def test_retrieval_pipeline_uses_explicit_bounded_stage_limits():
+    config = RetrievalPipelineConfig()
+
+    assert config.vector_candidate_limit == 30
+    assert config.bm25_candidate_limit == 40
+    assert config.rerank_limit == 8
+    assert config.evidence_limit == 5
+
+
+def test_retrieval_candidate_merge_deduplicates_vector_and_bm25_rows():
+    service = RetrievalService.__new__(RetrievalService)
+    vector = SimpleNamespace(id="shared", source="vector")
+    lexical_duplicate = SimpleNamespace(id="shared", source="bm25")
+    lexical_only = SimpleNamespace(id="lexical", source="bm25")
+
+    merged = service._merge_candidate_rows(
+        vector_rows=[vector],
+        lexical_rows=[lexical_duplicate, lexical_only],
+    )
+
+    assert list(merged) == ["shared", "lexical"]
+    assert merged["shared"].source == "vector"
+
+
+def test_evidence_selector_enforces_budget_and_source_diversity():
+    selector = RetrievalEvidenceSelector(
+        RetrievalPipelineConfig(evidence_limit=3, max_evidence_per_url=1)
+    )
+    results = [
+        _retrieval_result("one", "https://www.gov.uk/a"),
+        _retrieval_result("two", "https://www.gov.uk/a"),
+        _retrieval_result("three", "https://www.gov.uk/b"),
+        _retrieval_result("four", "https://www.gov.uk/c"),
+    ]
+
+    assert [
+        result.chunk_id
+        for result in selector.select(question="work guidance", results=results)
+    ] == ["one", "three", "four"]
+
+
+def _retrieval_result(chunk_id: str, url: str) -> RetrievalResult:
+    return RetrievalResult(
+        chunk_id=chunk_id,
+        document_id=f"doc-{chunk_id}",
+        title=chunk_id,
+        url=url,
+        category="work-visas",
+        topic_name="Work in the UK",
+        topic_slug="work-visas",
+        category_path=["work-visas"],
+        section_path=[chunk_id],
+        section_title=chunk_id,
+        content=chunk_id,
+        score=1.0,
+    )
 
 
 def test_default_rag_top_k_is_ten():
@@ -114,8 +197,8 @@ def test_default_rag_top_k_is_ten():
     assert request.top_k == 10
 
 
-def test_step1_default_top_k_follows_system_default(monkeypatch):
-    monkeypatch.setattr("sys.argv", ["step1_generate_system_outputs"])
+def test_answer_generation_default_top_k_follows_system_default(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["generate_thesis_answers"])
 
     args = parse_args()
 
