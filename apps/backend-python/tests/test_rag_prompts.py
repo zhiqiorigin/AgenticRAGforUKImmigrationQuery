@@ -44,3 +44,11 @@ def test_evidence_answer_prompt_enforces_accepted_evidence_only():
     assert "natural, direct, user-facing style" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "respond as a knowledgeable assistant" in prompt
     assert "omit commentary about the internal answering process" in prompt
+    assert "Direct conclusion" in prompt
+    assert "Conditions" in prompt
+    assert "Key requirements" in prompt
+    assert "GOV.UK basis" in prompt
+    assert prompt.index("Direct conclusion") < prompt.index("Conditions")
+    assert prompt.index("Conditions") < prompt.index("Key requirements")
+    assert prompt.index("Key requirements") < prompt.index("GOV.UK basis")
+    assert "Omit a section when the accepted evidence contains nothing relevant" in prompt

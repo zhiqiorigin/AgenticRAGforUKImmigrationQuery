@@ -20,7 +20,7 @@
 
 ## 4. 正文指标
 
-所有系统报告 answer-point recall 和 high-risk proxy rate。仅对可回答的 RAG case 报告 RAGAS answer relevancy、faithfulness、context precision 和 context recall。Clarification 和 no-evidence case 使用各自的正确性指标，不混入普通 RAGAS 均值。
+预期直接回答的案例报告 answer-point coverage、answer correctness、answer completeness 和 conditional accuracy；所有系统报告 response-type accuracy 和 high-risk proxy rate。仅对可回答的 RAG case 报告 RAGAS answer relevancy、faithfulness、context precision 和 context recall。Clarification 和 refusal/no-evidence case 使用各自的正确性与质量指标，不混入普通答案质量或 RAGAS 均值。
 
 ## 5. 主结果表
 

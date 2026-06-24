@@ -127,7 +127,7 @@ def finalize_run_trace(
         "global_fallback_count": sum(
             1
             for call in tool_calls
-            if call.get("tool") == "govuk_section_lookup" and call.get("namespace") is None
+            if call.get("namespace") is None and call.get("tool") == "section_lookup"
         ),
         "retrieved_candidate_count": len(candidate_ids),
         "duplicate_chunk_count": len(candidate_ids) - len(set(candidate_ids)),

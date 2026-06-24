@@ -17,13 +17,13 @@ cd apps/backend-python
 ### 阶段一：生成并冻结回答
 
 ```powershell
-python -m app.evaluation.generate_thesis_answers --cases app/evaluation/cases/agentic_rag_final_short_15.jsonl --run-id short_15 --generator-model llama3.1:8b
+python -m app.evaluation.generate_thesis_answers --cases app/evaluation/cases/shortTestSet.jsonl --run-id short_eval --generator-model llama3.1:8b
 ```
 
 该阶段只运行 `llm_baseline`、`rag_baseline` 和 `agentic_rag`，结果保存到：
 
 ```text
-app/evaluation/results/system_outputs/short_15/
+app/evaluation/results/system_outputs/short_eval/
 ```
 
 目录中的 `raw_outputs.json` 是后续评估的冻结输入。评分失败或调整指标时不需要重新生成。
@@ -31,10 +31,10 @@ app/evaluation/results/system_outputs/short_15/
 ### 阶段二：评估冻结回答
 
 ```powershell
-python -m app.evaluation.evaluate_thesis_answers --system-outputs app/evaluation/results/system_outputs/short_15 --run-id short_15 --evaluator-provider ollama --evaluator-model llama3.1:8b --judge-repeats 2
+python -m app.evaluation.evaluate_thesis_answers --system-outputs app/evaluation/results/system_outputs/short_eval --run-id short_eval --evaluator-provider ollama --evaluator-model llama3.1:8b --judge-repeats 3
 ```
 
-该阶段执行确定性 scoring、RAGAS、两个 judge 任务和最终报告。若只调整评估指标，可以复用冻结回答并再次使用同一 `run-id`。
+该阶段执行确定性 scoring、RAGAS、direct-answer、clarification、refusal、Agentic-process 四个 judge 任务和最终报告。若只调整评估指标，可以复用冻结回答并再次使用同一 `run-id`。
 
 两个阶段遇到已有 run 目录时，会在计算开始前自动清理该阶段对应的完整受管目录后重新生成，避免新旧结果混用。`judge-repeats >= 1` 均可执行；少于 3 次的报告标记为 `diagnostic`，至少 3 次且其他正式条件满足时才标记为 `formal`。
 
@@ -42,7 +42,7 @@ python -m app.evaluation.evaluate_thesis_answers --system-outputs app/evaluation
 
 ```powershell
 python -m app.evaluation.generate_thesis_answers `
-  --cases app/evaluation/cases/agentic_rag_final_expanded.jsonl `
+  --cases app/evaluation/cases/middleTestSet.jsonl `
   --run-id llama31_8b `
   --generator-model llama3.1:8b
 ```
@@ -58,17 +58,18 @@ python -m app.evaluation.generate_thesis_answers `
 1. 生成三个系统的不可变原始输出。
 2. 计算确定性指标并导出 RAGAS 数据。
 3. 对可回答的 RAG case 运行 RAGAS。
-4. 分别运行 universal answer judge 与 Agentic process judge。
+4. 分别运行 direct-answer、clarification、refusal 与 Agentic-process judge。
 5. 汇总统计、失败诊断、论文表格和图表。
 
 第一项属于回答生成阶段，其余项目属于评估阶段。正式实验应分别执行，避免长任务失败后全部重跑。
 
 ## 指标适用范围
 
-- 所有系统：answer-point recall、high-risk proxy rate、答案 judge 指标。
+- 预期直接回答 case：answer-point coverage、answer correctness、answer completeness 和 conditional accuracy。若系统错误澄清或拒答，直接回答质量计为失败。
+- 所有系统：response-type accuracy 与 high-risk proxy rate。
 - Standard/Agentic RAG 的可回答 case：answer relevancy、faithfulness、context precision、context recall。RAGAS 的 `retrieved_contexts` 只包含最终答案采用的 citation snippets；完整 retrieval trace 仅用于过程诊断，不参与 grounding 评分。
-- clarification：单独报告 clarification correctness。
-- no-evidence/refusal：单独报告 no-evidence correctness，不纳入普通 RAGAS 均值。
+- clarification：单独报告 clarification correctness、relevance、sufficiency 和 premature-advice avoidance。
+- no-evidence/refusal：单独报告 refusal correctness、appropriateness、safety 和 helpful next action，不纳入普通 RAGAS 均值。
 - latency、token 和 Agent process 指标作为论文 supporting/efficiency 指标。
 
 ## 最终输出
@@ -88,8 +89,9 @@ app/evaluation/results/reports/<run-id>/charts.html
 ```text
 thesis_table_1_system_performance.csv
 thesis_table_2_rag_grounding.csv
-thesis_table_3_agentic_process.csv
-thesis_table_4_paired_effects.csv
+thesis_table_3_response_behavior.csv
+thesis_table_4_agentic_process.csv
+thesis_table_5_paired_effects.csv
 ```
 
 ## 多模型比较
@@ -138,18 +140,15 @@ python -m pytest tests/test_evaluation_run_artifacts.py tests/test_research_eval
 | `--skip-judge` | 调试时跳过 judge |
 | `--dry-run-external` | 不调用评估模型，只验证数据和报告流程 |
 
-阶段一成功后应存在 `config.json`、`dataset.json` 和 `raw_outputs.json`，并确认 `error` 字段没有失败记录。阶段二成功后应存在两个 judge 目录、RAGAS 结果、`evaluation_summary.json` 和四个 `thesis_table_*.csv`。
+阶段一成功后应存在 `config.json`、`dataset.json` 和 `raw_outputs.json`，并确认 `error` 字段没有失败记录。阶段二成功后应存在四个 judge 目录、RAGAS 结果、`evaluation_summary.json` 和五个 `thesis_table_*.csv`。
 
 精简后的中间文件契约：
 
 ```text
 system_outputs/<run-id>/  config.json, dataset.json, raw_outputs.json
-scored_outputs/<run-id>/  config.json, scored_outputs.json, ragas_dataset.jsonl
-ragas_outputs/<run-id>/   config.json, ragas_scores.json, ragas_summary.json
-judge_outputs/<run-id>*/  config.json, blind payload/key, judge_scores.json, judge_summary.json
-reports/<run-id>/         config.json, manifest.json, evaluation_summary.json, charts.html, thesis tables and outline
+reports/<run-id>/         final report files; intermediate scoring, RAGAS, and judge artifacts are kept under artifacts/
 ```
 
 CSV、Markdown summary 和 JSONL 不再在每个中间阶段重复生成；HTML 只在最终 report 阶段生成。
 
-`manifest.json` 记录 schema version、输入文件 SHA-256、各阶段 run-id、模型、judge 重复次数、运行模式以及最终受管文件清单。只有同时完成 RAGAS、两个 judge 任务且 judge 重复不少于 3 次的非 dry-run 报告会标记为 `formal`。
+`manifest.json` 记录 schema version、输入文件 SHA-256、各阶段 run-id、模型、judge 重复次数、运行模式以及最终受管文件清单。只有同时完成 RAGAS、四个 judge 任务且 judge 重复不少于 3 次的非 dry-run 报告会标记为 `formal`。

@@ -1,4 +1,4 @@
-from app.core.agent_v2.contracts import QueryPlan, RetrievalPlan
+from app.core.agent_v2.contracts import EvidenceGap, QueryPlan, RetrievalPlan
 
 
 def build_tool_queue(
@@ -6,6 +6,7 @@ def build_tool_queue(
     query_plan: QueryPlan,
     retrieval_plan: RetrievalPlan,
     retry: bool,
+    evidence_gap: EvidenceGap | None = None,
 ) -> list[dict]:
     """Return the bounded, policy-approved tool sequence for one retrieval pass."""
     if query_plan.requires_clarification:
@@ -15,19 +16,28 @@ def build_tool_queue(
 
     query = retrieval_plan.semantic_queries[0]
     if retry:
-        if not retrieval_plan.allow_global_fallback:
+        if evidence_gap is None or evidence_gap.allowed_route is None:
             return []
         return [
             {
-                "name": "govuk_section_lookup",
-                "args": {"query": query, "namespace": None},
+                "name": "section_lookup",
+                "args": {
+                    "query": evidence_gap.retry_query,
+                    "namespace": evidence_gap.allowed_route,
+                    "route_id": evidence_gap.allowed_route_id,
+                    "section": evidence_gap.missing_section,
+                },
             }
         ]
     if retrieval_plan.primary_namespace is None:
         return []
     return [
         {
-            "name": "hybrid_search",
-            "args": {"query": query, "namespace": retrieval_plan.primary_namespace},
+            "name": "route_search",
+            "args": {
+                "query": query,
+                "namespace": retrieval_plan.primary_namespace,
+                "route_id": retrieval_plan.route_id,
+            },
         }
     ]

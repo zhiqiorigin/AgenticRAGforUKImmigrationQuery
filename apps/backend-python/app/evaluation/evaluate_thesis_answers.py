@@ -8,7 +8,9 @@ from app.core.llm.service import LLMService
 from app.evaluation.model_runtime import model_settings
 from app.evaluation.pipelines.judge_outputs import (
     JUDGE_TASK_AGENTIC_PROCESS,
-    JUDGE_TASK_UNIVERSAL_ANSWER,
+    JUDGE_TASK_CLARIFICATION,
+    JUDGE_TASK_DIRECT_ANSWER,
+    JUDGE_TASK_REFUSAL,
     judge_existing_outputs,
 )
 from app.evaluation.pipelines.ragas_outputs import run_ragas_scores
@@ -49,24 +51,14 @@ async def evaluate_thesis_answers(args: argparse.Namespace) -> Path:
         judge_repeats=args.judge_repeats,
         skip_judge=args.skip_judge,
     )
-    phase_targets = [
-        args.results_root / "scored_outputs" / run_id,
-        args.results_root / "reports" / run_id,
-    ]
-    if not args.skip_ragas:
-        phase_targets.append(args.results_root / "ragas_outputs" / run_id)
-    if not args.skip_judge:
-        phase_targets.extend(
-            [
-                args.results_root / "judge_outputs" / f"{run_id}_universal",
-                args.results_root / "judge_outputs" / f"{run_id}_agentic",
-            ]
-        )
-    reset_run_targets(phase_targets)
+    report_dir = args.results_root / "reports" / run_id
+    reset_run_targets([report_dir])
+    report_dir.mkdir(parents=True, exist_ok=False)
+    artifacts_root = report_dir / "artifacts"
 
     score_dir = score_existing_outputs(
         input_dir=args.system_outputs,
-        output_dir=args.results_root / "scored_outputs",
+        output_dir=artifacts_root / "scored_outputs",
         run_id=run_id,
         seed=args.seed,
     )
@@ -77,24 +69,32 @@ async def evaluate_thesis_answers(args: argparse.Namespace) -> Path:
         if not args.skip_ragas:
             ragas_dir = run_ragas_scores(
                 input_dir=score_dir,
-                output_dir=args.results_root / "ragas_outputs",
+                output_dir=artifacts_root / "ragas_outputs",
                 run_id=run_id,
                 metrics=THESIS_RAGAS_METRICS,
                 dry_run=args.dry_run_external,
             )
         if not args.skip_judge:
             judge_service = None if args.dry_run_external else LLMService()
-            judge_root = args.results_root / "judge_outputs"
-            universal_dir = await judge_existing_outputs(
-                input_dir=score_dir,
-                output_dir=judge_root,
-                run_id=f"{run_id}_universal",
-                seed=args.seed,
-                dry_run=args.dry_run_external,
-                judge_task=JUDGE_TASK_UNIVERSAL_ANSWER,
-                judge_repeats=args.judge_repeats,
-                llm_service=judge_service,
-            )
+            judge_root = artifacts_root / "judge_outputs"
+            answer_type_dirs = []
+            for suffix, judge_task in [
+                ("direct", JUDGE_TASK_DIRECT_ANSWER),
+                ("clarification", JUDGE_TASK_CLARIFICATION),
+                ("refusal", JUDGE_TASK_REFUSAL),
+            ]:
+                answer_type_dirs.append(
+                    await judge_existing_outputs(
+                        input_dir=score_dir,
+                        output_dir=judge_root,
+                        run_id=f"{run_id}_{suffix}",
+                        seed=args.seed,
+                        dry_run=args.dry_run_external,
+                        judge_task=judge_task,
+                        judge_repeats=args.judge_repeats,
+                        llm_service=judge_service,
+                    )
+                )
             agentic_dir = await judge_existing_outputs(
                 input_dir=score_dir,
                 output_dir=judge_root,
@@ -105,7 +105,7 @@ async def evaluate_thesis_answers(args: argparse.Namespace) -> Path:
                 judge_repeats=args.judge_repeats,
                 llm_service=judge_service,
             )
-            judge_dirs = [universal_dir, agentic_dir]
+            judge_dirs = [*answer_type_dirs, agentic_dir]
 
     return build_evaluation_report(
         scored_dir=score_dir,
@@ -113,6 +113,7 @@ async def evaluate_thesis_answers(args: argparse.Namespace) -> Path:
         ragas_dir=ragas_dir,
         output_dir=args.results_root / "reports",
         run_id=run_id,
+        prepare_output_dir=False,
     )
 
 

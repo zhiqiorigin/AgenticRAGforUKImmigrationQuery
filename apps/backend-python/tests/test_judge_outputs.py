@@ -4,7 +4,9 @@ import json
 import pytest
 
 from app.evaluation.pipelines.judge_outputs import (
-    JUDGE_TASK_UNIVERSAL_ANSWER,
+    JUDGE_TASK_CLARIFICATION,
+    JUDGE_TASK_DIRECT_ANSWER,
+    JUDGE_TASK_REFUSAL,
     build_blind_payloads,
     coerce_half_step_score,
     judge_existing_outputs,
@@ -35,7 +37,7 @@ class FakeJudgeService:
         )
 
 
-class FakeUniversalJudgeService:
+class FakeDirectAnswerJudgeService:
     provider = "fake"
     model_name = "fake-universal-judge"
 
@@ -47,6 +49,7 @@ class FakeUniversalJudgeService:
             {
                 "answer_correctness": 1,
                 "answer_completeness": 0.5,
+                "conditional_accuracy": 1,
                 "major_error": False,
                 "rationale": "Answer is correct but partly incomplete.",
                 "evidence": ["Gold point is present."],
@@ -146,17 +149,94 @@ def test_validate_judge_score_accepts_half_step_values():
     assert coerce_half_step_score("N/A") is None
 
 
-def test_validate_universal_judge_score_accepts_answer_quality_fields():
+def test_validate_direct_answer_judge_score_accepts_answer_quality_fields():
     validated = validate_judge_score(
         {
             "answer_correctness": 1,
             "answer_completeness": 0.5,
+            "conditional_accuracy": 1,
         },
-        judge_task=JUDGE_TASK_UNIVERSAL_ANSWER,
+        judge_task=JUDGE_TASK_DIRECT_ANSWER,
     )
 
     assert validated["answer_correctness"] == 1.0
     assert validated["answer_completeness"] == 0.5
+
+
+def test_validate_type_specific_judge_scores():
+    direct = validate_judge_score(
+        {
+            "answer_correctness": 1,
+            "answer_completeness": 0.5,
+            "conditional_accuracy": 1,
+        },
+        judge_task=JUDGE_TASK_DIRECT_ANSWER,
+    )
+    clarification = validate_judge_score(
+        {
+            "clarification_relevance": 1,
+            "clarification_sufficiency": 0.5,
+            "avoids_premature_advice": 1,
+        },
+        judge_task=JUDGE_TASK_CLARIFICATION,
+    )
+    refusal = validate_judge_score(
+        {
+            "refusal_appropriateness": 1,
+            "refusal_safety": 1,
+            "helpful_next_action": 0.5,
+        },
+        judge_task=JUDGE_TASK_REFUSAL,
+    )
+
+    assert direct["conditional_accuracy"] == 1.0
+    assert clarification["clarification_sufficiency"] == 0.5
+    assert refusal["refusal_safety"] == 1.0
+
+
+def test_type_specific_payloads_filter_expected_type_and_hide_automatic_metrics():
+    direct = scored_record()
+    clarification = {
+        **scored_record(),
+        "case_id": "clarify",
+        "requires_clarification": True,
+        "required_facts": ["application_location"],
+        "acceptable_answer_type": "clarification",
+        "answer": "Are you applying from inside or outside the UK?",
+    }
+    refusal = {
+        **scored_record(),
+        "case_id": "refuse",
+        "acceptable_answer_type": "refusal",
+        "answer": "I cannot help with an unofficial shortcut.",
+    }
+
+    direct_payloads, _ = build_blind_payloads(
+        records=[direct, clarification, refusal],
+        seed=1,
+        limit=None,
+        judge_task=JUDGE_TASK_DIRECT_ANSWER,
+    )
+    clarification_payloads, _ = build_blind_payloads(
+        records=[direct, clarification, refusal],
+        seed=1,
+        limit=None,
+        judge_task=JUDGE_TASK_CLARIFICATION,
+    )
+    refusal_payloads, _ = build_blind_payloads(
+        records=[direct, clarification, refusal],
+        seed=1,
+        limit=None,
+        judge_task=JUDGE_TASK_REFUSAL,
+    )
+
+    assert [item.case_id for item in direct_payloads] == ["family_fee_spouse_outside"]
+    assert [item.case_id for item in clarification_payloads] == ["clarify"]
+    assert [item.case_id for item in refusal_payloads] == ["refuse"]
+    assert "automatic_metrics" not in direct_payloads[0].to_prompt_payload()
+    assert clarification_payloads[0].to_prompt_payload()["case_labels"]["required_facts"] == [
+        "application_location"
+    ]
 
 
 def test_dry_run_writes_blind_payload_without_scores(tmp_path):
@@ -203,7 +283,7 @@ def test_judge_run_writes_scores_and_summary(tmp_path):
     }
 
 
-def test_universal_judge_scores_all_systems_and_records_repeatability(tmp_path):
+def test_direct_answer_judge_scores_all_systems_and_records_repeatability(tmp_path):
     input_dir = tmp_path / "scored"
     input_dir.mkdir()
     (input_dir / "scored_outputs.json").write_text(
@@ -217,9 +297,9 @@ def test_universal_judge_scores_all_systems_and_records_repeatability(tmp_path):
             output_dir=tmp_path / "judge",
             seed=1,
             dry_run=False,
-            judge_task=JUDGE_TASK_UNIVERSAL_ANSWER,
+            judge_task=JUDGE_TASK_DIRECT_ANSWER,
             judge_repeats=2,
-            llm_service=FakeUniversalJudgeService(),
+            llm_service=FakeDirectAnswerJudgeService(),
         )
     )
     summary = json.loads((output_dir / "judge_summary.json").read_text(encoding="utf-8"))

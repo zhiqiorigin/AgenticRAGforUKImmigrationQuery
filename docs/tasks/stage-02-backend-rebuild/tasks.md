@@ -1,5 +1,29 @@
 # Stage 02 后端重构任务
 
+## Active retrieval-recovery increment (2026-06-22)
+
+- [x] Re-score the latest 104 frozen outputs with the type-aware automatic metrics.
+- [x] Trace false refusals through routing, retrieval, evidence review, and final response.
+- [ ] Add bounded exact GOV.UK route-title discovery without global semantic fallback.
+- [ ] Preserve route-title discovery diagnostics in retrieval traces.
+- [ ] Add focused retrieval regression tests.
+- [ ] Verify against the local index and run the backend Python suite.
+
+Acceptance gates: vector retrieval remains namespace-bound; only known route-title
+aliases may add cross-taxonomy candidates; the evidence gate remains strict; API
+and citation response shapes remain stable.
+
+## Type-aware evaluation contract refactor (active)
+
+- [x] Confirm the current automatic scoring, judge payload, repeat aggregation, and report data flow.
+- [x] Freeze scope: no dataset rename, no answer regeneration, and no Agent/Retrieval/API changes.
+- [x] Restrict answer-point coverage and answer-quality judging to expected direct-answer cases.
+- [x] Add separate clarification and refusal judge tasks and scoped metrics.
+- [x] Update report tables, paired comparisons, sample counts, and formal-run gates.
+- [x] Update focused evaluation tests and documentation.
+- [x] Re-score frozen outputs and validate judge payloads with a dry run.
+- [ ] Calibrate an independent real Judge against a blind human-reviewed sample before formal reporting.
+
 总目标：在 `apps/backend-python` 中基于 evaluation result 持续提升 RAG 与 Agentic RAG 系统表现。双代理 Agentic RAG 架构已经完成，现在重点是让评估结果变好。
 
 ## 已完成内容概述
@@ -28,6 +52,36 @@ Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse / return
 - 已决定持久化策略：Stage 02 不加入 Alembic baseline migration，除非后续共享或生产类似数据库需要。
 
 ## 当前待办任务
+
+### shortTestSet 下一轮质量修复（当前优先）
+
+- [x] 完成最新 20-case 聚合指标和逐案例诊断。
+- [x] 确认 grounding 提升只覆盖实际生成答案的子集，存在 6 个 direct-answer false refusal。
+- [ ] Phase 0：冻结 scope、retrieval、evidence、generation、reflection 的案例级失败归因。
+- [ ] Phase 1：实现 typed `ScopeDecision`，修复 unsafe request 和 non-UK OOD。
+- [ ] Phase 2：审计六条目标 GOV.UK 页面导入覆盖，修复 route-aware retrieval。
+- [ ] Phase 3：实现 `GeneratedAnswer` claim/evidence contract 和有效 Reflection。
+- [ ] Phase 4：限制 revision 范围和输出预算，保留 fee/rule fast-path。
+- [ ] Phase 5：修正过程指标 applicability，重跑 shortTestSet 和人工复核。
+- [ ] shortTestSet 达标后运行 middleTestSet，未达标不得放量。
+
+### Agent 职责与工具调用重构（当前优先）
+
+- [x] 审计现有 QueryUnderstanding、ToolPlanning、ToolExecution、EvidenceAnswer、Critic 和 retry 数据流。
+- [x] 确认当前 ToolPlanning LLM 调用不产生实际工具选择或参数规划。
+- [x] 确定三个 Agent 及两个独立闭环：Agent 1 负责检索闭环，Agent 3 只负责 Agent 2 的答案闭环。
+
+实施顺序：
+
+- [x] Phase 1：增加 `RetrievalPass` 并隔离 retry 结果；补充循环上限测试。
+- [x] Phase 2：移除冗余 ToolPlanning LLM 调用，保持工具 trace 稳定。
+- [x] Phase 3：实现 route、section、same-page 三类受限工具。
+- [x] Phase 4：在 Agent 1 内加入生成前 Evidence Review，并将 fallback 改为同 route 定向补查一次。
+- [x] Phase 5：Prompt 传递当前答案点文本和证据映射。
+- [x] Phase 6：实现结构化 `ReflectionDecision`，向 Agent 2 传递 `previous_draft`、失败检查和具体修改要求。
+- [x] Phase 7：Agent 3 最多触发一次 revision；最终只能 approve、partial 或 refuse。
+- [x] Phase 8：更新 `agent_state`，保持 `RAGQueryResponse` 顶层契约稳定。
+- [ ] Phase 9：focused tests 和 Python suite 已通过；由用户运行 shortTestSet、middleTestSet 并比较质量、安全和延迟。
 
 ### Evaluation Result 驱动的系统提升
 

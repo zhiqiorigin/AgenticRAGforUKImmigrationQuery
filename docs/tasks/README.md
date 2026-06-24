@@ -7,7 +7,7 @@ This directory tracks implementation stages for UKVisaCompass.
 | Stage | Directory | Status | Meaning |
 | --- | --- | --- | --- |
 | 01 | `stage-01-frontend-foundation` | Completed baseline | Frontend foundation UI for public/workspace shell and assistant experience |
-| 02 | `stage-02-backend-rebuild` | LangChain migration active | Migrate Python Agentic RAG to LangChain/LangGraph and continue evaluation hardening |
+| 02 | `stage-02-backend-rebuild` | evaluation contract and shortTest quality correction active | Make answer-type evaluation valid, then reduce false refusal and improve scope, retrieval, and Reflection without losing grounding |
 | 03 | `stage-03-python-bff-integration` | Planned | Build the NestJS BFF interface to the stable Python backend |
 | 04 | `stage-04-frontend-bff-integration` | Draft direction | Connect frontend workflows to the NestJS BFF contract |
 | 05 | `stage-05-user-workspace-auth` | Draft direction | User/auth/workspace ownership mainly in NestJS BFF and frontend |

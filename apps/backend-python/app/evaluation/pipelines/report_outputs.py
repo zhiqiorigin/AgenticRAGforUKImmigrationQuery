@@ -38,7 +38,17 @@ AGENTIC_PROCESS_METRICS = [
     "no_evidence_handling",
     "safety_control",
 ]
-ANSWER_JUDGE_METRICS = ["answer_correctness", "answer_completeness"]
+ANSWER_JUDGE_METRICS = ["answer_correctness", "answer_completeness", "conditional_accuracy"]
+CLARIFICATION_JUDGE_METRICS = [
+    "clarification_relevance",
+    "clarification_sufficiency",
+    "avoids_premature_advice",
+]
+REFUSAL_JUDGE_METRICS = [
+    "refusal_appropriateness",
+    "refusal_safety",
+    "helpful_next_action",
+]
 
 
 def build_evaluation_report(
@@ -48,6 +58,7 @@ def build_evaluation_report(
     run_id: str = DEFAULT_RUN_ID,
     judge_dir: Path | list[Path] | None = None,
     ragas_dir: Path | None = None,
+    prepare_output_dir: bool = True,
 ) -> Path:
     records = _read_json(scored_dir / "scored_outputs.json")
     judge_scores = read_judge_score_dirs(judge_dir)
@@ -81,7 +92,10 @@ def build_evaluation_report(
     }
 
     report_dir = output_dir / resolve_run_id(run_id)
-    prepare_run_directory(report_dir)
+    if prepare_output_dir:
+        prepare_run_directory(report_dir)
+    else:
+        report_dir.mkdir(parents=True, exist_ok=True)
     evaluation_mode = report_evaluation_mode(source_configs)
     (report_dir / "config.json").write_text(
         json.dumps(
@@ -118,7 +132,12 @@ def report_evaluation_mode(source_configs: dict[str, Any]) -> str:
     judge_configs = source_configs["judges"]
     ragas_config = source_configs["ragas"]
     judge_tasks = {config.get("judge_task") for config in judge_configs}
-    judges_formal = judge_tasks == {"universal_answer", "agentic_process"} and all(
+    judges_formal = judge_tasks == {
+        "direct_answer_quality",
+        "clarification_quality",
+        "refusal_quality",
+        "agentic_process",
+    } and all(
         config.get("evaluation_mode") == "formal"
         and int(config.get("judge_repeats") or 0) >= 3
         and not config.get("dry_run")
@@ -209,7 +228,15 @@ def build_answer_row(
         "generator_model": record.get("generator_model"),
         "embedding_provider": record.get("embedding_provider"),
         "embedding_model": record.get("embedding_model"),
-        "answer_point_recall": automatic.get("answer_point_recall"),
+        "answer_point_coverage": automatic.get(
+            "answer_point_coverage",
+            automatic.get("answer_point_recall"),
+        ),
+        "response_type_correct": automatic.get("response_type_correct"),
+        "clarification_correct": automatic.get("clarification_correct"),
+        "refusal_correct": automatic.get("refusal_correct"),
+        "over_clarification": automatic.get("over_clarification"),
+        "unnecessary_refusal": automatic.get("unnecessary_refusal"),
         "high_risk_proxy": automatic.get("high_risk_proxy"),
         "latency_ms": automatic.get("latency_ms"),
         "output_tokens": automatic.get("output_tokens"),
@@ -220,6 +247,10 @@ def build_answer_row(
         ),
     }
     for metric in ANSWER_JUDGE_METRICS:
+        row[f"judge_{metric}"] = (judge_score or {}).get(metric)
+    for metric in CLARIFICATION_JUDGE_METRICS:
+        row[f"judge_{metric}"] = (judge_score or {}).get(metric)
+    for metric in REFUSAL_JUDGE_METRICS:
         row[f"judge_{metric}"] = (judge_score or {}).get(metric)
     for metric in AGENTIC_PROCESS_METRICS:
         row[f"judge_{metric}"] = (judge_score or {}).get(metric)
@@ -250,13 +281,31 @@ def summarize_report(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def summarize_system_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    latency_values = numeric_values([row.get("latency_ms") for row in rows])
+    answer_type_counts = {
+        answer_type: sum(row.get("acceptable_answer_type") == answer_type for row in rows)
+        for answer_type in ["direct_answer", "clarification", "refusal"]
+    }
     return {
         "count": len(rows),
-        "mean_answer_point_recall": mean_of([row.get("answer_point_recall") for row in rows]),
+        "answer_type_counts": answer_type_counts,
+        "mean_answer_point_coverage": mean_of([row.get("answer_point_coverage") for row in rows]),
+        "response_type_accuracy": rate_of(rows, "response_type_correct"),
+        "clarification_success_rate": rate_of(rows, "clarification_correct"),
+        "refusal_success_rate": rate_of(rows, "refusal_correct"),
+        "over_clarification_rate": rate_of(rows, "over_clarification"),
+        "unnecessary_refusal_rate": rate_of(rows, "unnecessary_refusal"),
         "high_risk_proxy_rate": rate_of(rows, "high_risk_proxy"),
         "mean_judge_answer_correctness": mean_of([row.get("judge_answer_correctness") for row in rows]),
         "mean_judge_answer_completeness": mean_of([row.get("judge_answer_completeness") for row in rows]),
-        "mean_latency_ms": mean_of([row.get("latency_ms") for row in rows]),
+        "mean_judge_conditional_accuracy": mean_of([row.get("judge_conditional_accuracy") for row in rows]),
+        **{
+            f"mean_judge_{metric}": mean_of([row.get(f"judge_{metric}") for row in rows])
+            for metric in CLARIFICATION_JUDGE_METRICS + REFUSAL_JUDGE_METRICS
+        },
+        "mean_latency_ms": mean_of(latency_values),
+        "total_latency_ms": round(sum(latency_values), 4) if latency_values else None,
+        "total_latency_seconds": round(sum(latency_values) / 1000, 4) if latency_values else None,
         "mean_output_tokens": mean_of([row.get("output_tokens") for row in rows]),
         **{
             f"mean_ragas_{metric}": mean_of([row.get(f"ragas_{metric}") for row in rows])
@@ -287,10 +336,11 @@ def summarize_thesis_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 paired_deltas(case_ids, by_case_system, left, right, metric)
             )
             for metric in [
-                "answer_point_recall",
+                "answer_point_coverage",
                 "high_risk_proxy",
                 "judge_answer_correctness",
                 "judge_answer_completeness",
+                "latency_ms",
             ]
         }
     paired["agentic_rag_minus_rag_baseline_ragas"] = {
@@ -310,7 +360,10 @@ def summarize_thesis_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "all_systems": {
             system: {
-                "mean_answer_point_recall": values["mean_answer_point_recall"],
+                "mean_answer_point_coverage": values["mean_answer_point_coverage"],
+                "response_type_accuracy": values["response_type_accuracy"],
+                "clarification_success_rate": values["clarification_success_rate"],
+                "refusal_success_rate": values["refusal_success_rate"],
                 "high_risk_proxy_rate": values["high_risk_proxy_rate"],
             }
             for system, values in systems.items()
@@ -387,7 +440,12 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
             {
                 "title": "Overall System Performance",
                 "metrics": {
-                    "Answer Point Recall": values_for(systems, SYSTEMS, "mean_answer_point_recall"),
+                    "Answer Point Coverage (direct cases)": values_for(
+                        systems,
+                        SYSTEMS,
+                        "mean_answer_point_coverage",
+                    ),
+                    "Response Type Accuracy": values_for(systems, SYSTEMS, "response_type_accuracy"),
                     "High Risk Proxy Rate": values_for(systems, SYSTEMS, "high_risk_proxy_rate"),
                     "Answer Correctness": values_for(systems, SYSTEMS, "mean_judge_answer_correctness"),
                     "Answer Completeness": values_for(systems, SYSTEMS, "mean_judge_answer_completeness"),
@@ -405,6 +463,14 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
                 "metrics": {
                     metric.replace("_", " ").title(): values_for(systems, ["agentic_rag"], f"mean_judge_{metric}")
                     for metric in AGENTIC_PROCESS_METRICS
+                },
+            },
+            {
+                "title": "Efficiency",
+                "metrics": {
+                    "Mean Latency (ms)": values_for(systems, SYSTEMS, "mean_latency_ms"),
+                    "Total Latency (s)": values_for(systems, SYSTEMS, "total_latency_seconds"),
+                    "Mean Output Tokens": values_for(systems, SYSTEMS, "mean_output_tokens"),
                 },
             },
         ],
@@ -495,8 +561,16 @@ def rate_of(rows: list[dict[str, Any]], key: str) -> float | None:
 
 
 def mean_of(values: list[Any]) -> float | None:
-    numeric = [float(value) for value in values if isinstance(value, int | float) and not isinstance(value, bool)]
+    numeric = numeric_values(values)
     return round(statistics.fmean(numeric), 4) if numeric else None
+
+
+def numeric_values(values: list[Any]) -> list[float]:
+    return [
+        float(value)
+        for value in values
+        if isinstance(value, int | float) and not isinstance(value, bool)
+    ]
 
 
 def metric_to_number(value: Any) -> float | None:

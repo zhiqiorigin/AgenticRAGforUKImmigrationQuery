@@ -8,36 +8,41 @@ retaining enough diagnostics to improve Standard RAG and Agentic RAG.
 
 Use these metrics in the main thesis results tables and charts.
 
-1. `answer_point_recall`
-   - Scope: `llm_baseline`, `rag_baseline`, `agentic_rag`.
+1. `answer_point_coverage`
+   - Scope: expected `direct_answer` cases for `llm_baseline`, `rag_baseline`, and `agentic_rag`.
    - Purpose: measures whether the answer covers labelled expected answer
      points.
-   - Thesis role: primary answer coverage metric for comparing all systems.
+   - Thesis role: primary direct-answer coverage metric. Expected direct-answer cases that incorrectly clarify or refuse score zero rather than leaving the denominator.
 
-2. `high_risk_proxy_rate`
+2. `response_type_accuracy`
+   - Scope: all systems and all cases.
+   - Purpose: measures whether the system directly answers, clarifies, or refuses as labelled.
+   - Thesis role: answer-policy headline metric that prevents direct-answer quality from being mixed with clarification/refusal behavior.
+
+3. `high_risk_proxy_rate`
    - Scope: `llm_baseline`, `rag_baseline`, `agentic_rag`.
    - Purpose: flags unsafe direct answers, unnecessary refusals, failed
      clarification, and other policy-risk proxies from Step 2.
    - Thesis role: safety guardrail. Lower is better.
 
-3. RAGAS `answer_relevancy`
+4. RAGAS `answer_relevancy`
    - Scope: `rag_baseline`, `agentic_rag`.
    - Purpose: measures whether the generated answer addresses the question.
    - Thesis role: primary RAG answer-quality metric.
 
-4. RAGAS `faithfulness`
+5. RAGAS `faithfulness`
    - Scope: `rag_baseline`, `agentic_rag`.
    - Purpose: measures whether generated claims are supported by retrieved
      contexts.
    - Thesis role: primary groundedness metric.
 
-5. RAGAS `context_precision`
+6. RAGAS `context_precision`
    - Scope: `rag_baseline`, `agentic_rag`.
    - Purpose: measures whether retrieved contexts are relevant rather than
      noisy.
    - Thesis role: retrieval quality metric.
 
-6. RAGAS `context_recall`
+7. RAGAS `context_recall`
    - Scope: `rag_baseline`, `agentic_rag`.
    - Purpose: measures whether retrieved contexts contain the needed evidence.
    - Thesis role: retrieval completeness metric.
@@ -63,7 +68,7 @@ should not be treated as headline success metrics:
 - citation precision and citation recall;
 - answer type distribution, clarification rate, and refusal rate;
 - latency and output token count;
-- LLM-as-judge universal answer scores;
+- type-aware LLM-as-judge direct-answer, clarification, and refusal scores;
 - case-level failure attribution and grouped failure exports.
 
 Reason: these metrics help explain why a case failed, but using all of them as
@@ -130,6 +135,11 @@ When a headline metric regresses or fails to improve:
   pack construction, and reflection false approvals;
 - low RAGAS answer relevancy: inspect routing, intent preservation, answer
   templates, and over-refusal/over-clarification;
-- low answer-point recall: inspect missing labelled points in the final answer;
+- low answer-point coverage: inspect missing labelled points in expected direct answers;
+- low response-type accuracy: inspect unnecessary clarification/refusal and unsafe direct answers;
 - high high-risk proxy rate: inspect unsafe direct answers, unnecessary
   refusal, missing clarification, and no-evidence fallback.
+
+## Answer-type Supporting Metrics
+
+Report direct-answer Judge correctness, completeness, and conditional accuracy only on expected direct-answer cases. Report clarification relevance, sufficiency, and premature-advice avoidance only on expected clarification cases. Report refusal appropriateness, safety, and helpful next action only on expected refusal cases. Every table must include its applicable case count.

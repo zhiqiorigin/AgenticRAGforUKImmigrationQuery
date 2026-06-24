@@ -124,6 +124,44 @@ def test_retrieval_service_never_adds_global_lexical_candidates_to_scoped_search
     assert service._lexical_candidate_categories(None) == [None]
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (
+            "When can a Skilled Worker apply for indefinite leave to remain?",
+            ["Indefinite leave to remain if you have a Skilled Worker visa"],
+        ),
+        (
+            "Can I appeal if my UK visa application was refused?",
+            ["Appeal against a visa or immigration decision"],
+        ),
+        ("Do I need a sponsor for Global Talent?", ["Global Talent visa"]),
+        ("How do I prove my right to rent?", ["Prove your right to rent"]),
+        ("What documents do I need for a Student visa?", []),
+    ],
+)
+def test_route_title_discovery_is_bounded_to_known_route_identity(query, expected):
+    service = RetrievalService.__new__(RetrievalService)
+
+    assert service._route_title_markers(query) == expected
+
+
+def test_exact_route_title_candidates_receive_a_bounded_ranking_boost():
+    service = RetrievalService.__new__(RetrievalService)
+
+    assert service._route_title_boost("route-page", {"route-page"}) == 0.5
+    assert service._route_title_boost("adjacent-page", {"route-page"}) == 0.0
+
+
+def test_canonical_route_identity_is_validated_and_receives_stronger_boost():
+    service = RetrievalService.__new__(RetrievalService)
+
+    assert service._normalize_route_id(" Global-Talent ") == "global-talent"
+    assert service._normalize_route_id("../../global-talent") is None
+    assert service._route_identity_boost("route-page", {"route-page"}) == 0.75
+    assert service._route_identity_boost("adjacent-page", {"route-page"}) == 0.0
+
+
 def test_namespace_registry_rejects_unknown_values_without_converting_them_to_global():
     registry = RetrievalNamespaceRegistry()
 

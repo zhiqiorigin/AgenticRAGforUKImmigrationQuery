@@ -55,7 +55,11 @@ def test_report_writes_only_final_thesis_artifacts(tmp_path):
 
     assert summary["systems"]["agentic_rag"]["mean_ragas_faithfulness"] == 0.9
     assert summary["systems"]["agentic_rag"]["mean_judge_routing_quality"] == 1.0
-    assert summary["paired_comparisons"]["agentic_rag_minus_rag_baseline"]["answer_point_recall"]["mean_delta"] == 0.0
+    assert summary["systems"]["agentic_rag"]["mean_latency_ms"] == 25.0
+    assert summary["systems"]["agentic_rag"]["total_latency_seconds"] == 0.025
+    assert summary["paired_comparisons"]["agentic_rag_minus_rag_baseline"]["answer_point_coverage"]["mean_delta"] == 0.0
+    assert summary["systems"]["agentic_rag"]["answer_type_counts"]["direct_answer"] == 1
+    assert summary["paired_comparisons"]["agentic_rag_minus_rag_baseline"]["latency_ms"]["mean_delta"] == 5.0
     assert manifest["schema_version"] == "1.0"
     assert manifest["evaluation_mode"] == "diagnostic"
     assert "manifest.json" in manifest["managed_files"]
@@ -74,8 +78,9 @@ def test_report_writes_only_final_thesis_artifacts(tmp_path):
         "thesis_tables.md",
         "thesis_table_1_system_performance.csv",
         "thesis_table_2_rag_grounding.csv",
-        "thesis_table_3_agentic_process.csv",
-        "thesis_table_4_paired_effects.csv",
+        "thesis_table_3_response_behavior.csv",
+        "thesis_table_4_agentic_process.csv",
+        "thesis_table_5_paired_effects.csv",
         "manifest.json",
     }
 
@@ -84,7 +89,19 @@ def test_report_is_formal_only_with_both_repeated_judges_and_ragas():
     source_configs = {
         "judges": [
             {
-                "judge_task": "universal_answer",
+                "judge_task": "direct_answer_quality",
+                "judge_repeats": 3,
+                "evaluation_mode": "formal",
+                "dry_run": False,
+            },
+            {
+                "judge_task": "clarification_quality",
+                "judge_repeats": 3,
+                "evaluation_mode": "formal",
+                "dry_run": False,
+            },
+            {
+                "judge_task": "refusal_quality",
                 "judge_repeats": 3,
                 "evaluation_mode": "formal",
                 "dry_run": False,
@@ -100,8 +117,29 @@ def test_report_is_formal_only_with_both_repeated_judges_and_ragas():
     }
 
     assert report_evaluation_mode(source_configs) == "formal"
-    source_configs["judges"][1]["judge_repeats"] = 1
+    source_configs["judges"][3]["judge_repeats"] = 1
     assert report_evaluation_mode(source_configs) == "diagnostic"
+
+
+def test_report_can_write_into_prepared_run_directory(tmp_path):
+    scored_dir = tmp_path / "reports" / "run_1" / "artifacts" / "scored_outputs" / "run_1"
+    scored_dir.mkdir(parents=True)
+    (scored_dir / "scored_outputs.json").write_text(
+        json.dumps([_record("llm_baseline", 0.5, 10)]),
+        encoding="utf-8",
+    )
+    report_dir = scored_dir.parents[2]
+
+    result = build_evaluation_report(
+        scored_dir=scored_dir,
+        output_dir=report_dir.parent,
+        run_id=report_dir.name,
+        prepare_output_dir=False,
+    )
+
+    assert result == report_dir
+    assert scored_dir.exists()
+    assert (report_dir / "evaluation_summary.json").exists()
 
 
 def _record(system, recall, latency):
@@ -114,7 +152,8 @@ def _record(system, recall, latency):
         "requires_clarification": False,
         "acceptable_answer_type": "direct_answer",
         "automatic_metrics": {
-            "answer_point_recall": recall,
+            "answer_point_coverage": recall,
+            "response_type_correct": True,
             "high_risk_proxy": False,
             "latency_ms": latency,
             "output_tokens": 10,

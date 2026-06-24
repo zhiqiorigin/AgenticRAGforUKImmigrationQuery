@@ -2,6 +2,54 @@
 
 本文总结原始架构图的问题、当前系统定位、推荐目标架构，以及从论文系统演进到商业系统的路线。
 
+> 当前实现基线：2026-06-22。运行实现以 `apps/backend-python/app/core/agent_v2/`
+> 为准；后文 two-agent 和商业化内容属于历史设计与演进目标。
+
+## 当前已落地架构
+
+当前系统是由 LangGraph 编排的三 Agent Policy Evidence 工作流。三个 Agent 是受控职责
+边界，不进行自由对话：
+
+| Agent | 职责 |
+| --- | --- |
+| Agent 1：Query & Retrieval | 理解问题、选择工具、检索并执行 Evidence Gate。 |
+| Agent 2：Evidence Answer | 根据 `EvidencePack` 生成带引用的结构化答案。 |
+| Agent 3：Critic | 执行确定性检查和受限语义反思，决定通过、修订或拒答。 |
+
+```mermaid
+flowchart LR
+    U[User / BFF] --> M[Memory]
+    M --> A1[Agent 1<br/>Plan + Tools + Retrieval]
+    A1 --> G{Evidence Gate}
+    G -->|missing facts| C[Clarify]
+    G -->|insufficient| R[Retry once / Refuse]
+    G -->|accepted| A2[Agent 2<br/>Grounded Answer]
+    A2 --> A3[Agent 3<br/>Verify + Reflect]
+    A3 -->|revise once| A2
+    A3 --> F[Answer + Citations + State + Trace]
+    C --> F
+    R --> F
+```
+
+```text
+QueryPlan -> RetrievalPlan -> Tool Results -> RetrievalBundle
+-> EvidencePack -> DraftAnswer -> CriticDecision -> RAGQueryResponse
+```
+
+```text
+namespace-scoped vector + namespace-scoped lexical
++ bounded exact GOV.UK route-title candidates
+-> BM25 / metadata rerank -> evidence budget and source diversity
+```
+
+关键边界：
+
+- 缺少关键用户事实时先澄清；证据不足时最多检索重试一次。
+- 费用和明确规则优先走 rule tools；政策解释使用 GOV.UK 检索。
+- 不启用全局语义 fallback；精确标题检索只用于修复 taxonomy 错位。
+- Evidence Gate 在生成前拦截弱证据，Critic 在生成后检查答案与引用。
+- 当前主要限制是部分 GOV.UK 页面缺失、route identity 不完整及 Critic 的有限模型波动。
+
 ## 核心结论
 
 论文题目是“基于 Agentic RAG 的英国移民政策回答助手”，因此当前主线应聚焦：
@@ -205,30 +253,35 @@ flowchart TD
 
 ## 当前代码映射
 
-当前系统更接近 single-agent Policy Evidence workflow：
+当前系统是三职责 Agent、单 LangGraph 状态机的 Policy Evidence workflow：
 
 ```text
 POST /api/chat/agentic
   -> AgentV2Service
   -> ConversationMemoryService
-  -> AgentRouter
-  -> ToolSelector
-     -> clarification
-     -> FeeRuleService
-     -> RAGService
-  -> CitationVerifier
+  -> AgentV2Graph
+     -> Agent 1: query understanding / tools / retrieval / evidence gate
+     -> Agent 2: evidence-grounded structured answer
+     -> Agent 3: deterministic verification / bounded semantic critic
+     -> bounded retrieval retry or answer revision
   -> RAGQueryResponse
 ```
 
 | 职责 | 当前代码 |
 | --- | --- |
-| Agentic workflow | `app/core/agent_v2/service.py` |
-| route/category/intent | `app/core/agent_v2/graph/nodes/query_understanding.py` |
+| API workflow facade / memory | `app/core/agent_v2/service.py` |
+| canonical graph topology | `app/core/agent_v2/graph/builder.py`、`graph/routes.py` |
+| shared typed graph state | `app/core/agent_v2/graph/state.py`、`contracts/` |
+| route/category/intent/answer points | `app/core/agent_v2/graph/nodes/query_understanding.py` |
 | fact extraction | `app/core/agent_v2/policies/fact_extraction.py` |
-| tool selection | `app/core/agent_v2/graph/nodes/tool_planning.py` |
+| tool selection and execution | `app/core/agent_v2/graph/nodes/tool_dispatch.py`、`tool_execution.py` |
 | structured fee rules | `app/core/rules/fee_rule_service.py` |
-| GOV.UK retrieval fallback | `app/core/rag/service.py`, `app/core/retrieval/service.py` |
-| verification seed | `app/core/verification/citation_verifier.py` |
+| GOV.UK hybrid retrieval/rerank | `app/core/retrieval/service.py`、`pipeline.py` |
+| pre-generation Evidence Gate | `app/core/agent_v2/graph/nodes/evidence_review.py` |
+| grounded answer generation | `app/core/agent_v2/graph/nodes/evidence_answer.py` |
+| post-generation Critic | `app/core/agent_v2/graph/nodes/critic.py` |
+| citations and tool adapters | `app/core/agent_v2/tools/` |
+| node/run observability | `app/core/agent_v2/runtime/tracing.py` |
 | conversation memory | `app/core/memory/conversation_memory.py` |
 
 ## 论文阶段架构

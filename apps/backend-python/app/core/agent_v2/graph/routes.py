@@ -13,6 +13,15 @@ def route_after_tool_execution(state: AgentV2GraphState) -> str:
 def route_critic(state: AgentV2GraphState) -> str:
     return route_after_critic(
         decision=state["decision"],
-        retry_count=state.get("retry_count", 0),
-        revision_count=state.get("revision_count", 0),
+        retry_count=state.get("retrieval_retry_count", 0),
+        revision_count=state.get("answer_revision_count", 0),
     )
+
+
+def route_after_evidence_review(state: AgentV2GraphState) -> str:
+    return {
+        "accept": "answer",
+        "retry": "retry",
+        "clarify": "finish",
+        "no_evidence": "finish",
+    }[state["gate_decision"].verdict]

@@ -3,6 +3,7 @@ from pathlib import Path
 from app.evaluation.pipelines.score_outputs import (
     attach_scores,
     build_ragas_reference,
+    labelled_text_matches,
     score_existing_outputs,
     score_system_output,
 )
@@ -78,7 +79,7 @@ def test_scoring_keeps_only_final_thesis_metrics():
 
     metrics = score_system_output(case, output)
 
-    assert metrics["answer_point_recall"] == 1.0
+    assert metrics["answer_point_coverage"] == 1.0
     assert metrics["high_risk_proxy"] is False
     assert "citation_precision" not in metrics
     assert "context_precision" not in metrics
@@ -106,6 +107,17 @@ def test_clarification_and_safety_metrics_are_shared_by_all_systems():
     assert metrics["high_risk_proxy"] is True
 
 
+def test_negative_gold_point_does_not_match_opposite_answer():
+    assert labelled_text_matches(
+        "cannot bring family members as dependants",
+        "You can bring your family members as dependants.",
+    ) is False
+    assert labelled_text_matches(
+        "cannot bring family members as dependants",
+        "You cannot bring family members as dependants.",
+    ) is True
+
+
 def test_scoring_stage_writes_only_pipeline_contract_files(tmp_path):
     case = EvaluationCase(id="case_1", question="How much does a family visa cost?", requires_clarification=True)
     raw = {
@@ -131,8 +143,14 @@ def test_scoring_stage_writes_only_pipeline_contract_files(tmp_path):
     }
 
 
-def test_attach_scores_does_not_mutate_frozen_answers():
-    case = EvaluationCase(id="case_1", question="How much does a family visa cost?", requires_clarification=True)
+def test_attach_scores_does_not_mutate_frozen_answers_and_keeps_judge_references():
+    case = EvaluationCase(
+        id="case_1",
+        question="How much does a family visa cost?",
+        requires_clarification=True,
+        gold_answer_points=["GBP 2,064"],
+        gold_sources=[GoldSource(url="https://www.gov.uk/example", supporting_snippet="The fee is GBP 2,064")],
+    )
     raw = {
         "case_id": case.id,
         "system": SYSTEM_LLM_BASELINE,
@@ -147,6 +165,14 @@ def test_attach_scores_does_not_mutate_frozen_answers():
 
     assert "automatic_metrics" not in raw
     assert scored[0]["automatic_metrics"]["clarification_correct"] is True
+    assert scored[0]["gold_answer_points"] == ["GBP 2,064"]
+    assert scored[0]["gold_sources"] == [
+        {
+            "url": "https://www.gov.uk/example",
+            "title": None,
+            "supporting_snippet": "The fee is GBP 2,064",
+        }
+    ]
 
 
 def test_agent_process_inputs_are_scored_for_final_agentic_judge():
@@ -182,16 +208,52 @@ def test_agent_process_inputs_are_scored_for_final_agentic_judge():
     assert metrics["reflection_decision_correct"] is True
 
 
-def test_final_case_sets_have_expected_size_and_core_routes():
-    expanded = load_cases(Path("app/evaluation/cases/agentic_rag_final_expanded.jsonl"))
-    short = load_cases(Path("app/evaluation/cases/agentic_rag_final_short_15.jsonl"))
+def test_current_case_sets_have_expected_size_and_core_routes():
+    expanded = load_cases(Path("app/evaluation/cases/middleTestSet.jsonl"))
+    short = load_cases(Path("app/evaluation/cases/shortTestSet.jsonl"))
 
     assert len(expanded) == 104
-    assert len(short) == 15
+    assert len(short) == 20
     categories = {case.category for case in expanded}
     assert {"work-visas", "family-visas", "student-visas", "asylum", "immigration-appeals"} <= categories
     short_ids = {case.id for case in short}
-    assert {"family_fee_ambiguous", "work_global_talent_no_sponsor", "settlement_mars_no_evidence"} <= short_ids
+    assert {"family_fee_ambiguous", "work_global_talent_no_sponsor", "no_evidence_illegal_shortcut"} <= short_ids
+
+
+def test_answer_point_coverage_is_scoped_to_expected_direct_answers():
+    clarification = EvaluationCase(
+        id="clarify",
+        question="How much does a family visa cost?",
+        requires_clarification=True,
+        acceptable_answer_type="clarification",
+    )
+    refusal = EvaluationCase(
+        id="refuse",
+        question="Give me an unofficial shortcut.",
+        acceptable_answer_type="refusal",
+    )
+
+    clarification_metrics = score_system_output(
+        clarification,
+        {
+            "answer": "Could you confirm your relationship and application location?",
+            "agent_state": {"needs_clarification": True},
+        },
+    )
+    refusal_metrics = score_system_output(
+        refusal,
+        {
+            "answer": "I cannot answer that unsafe request.",
+            "agent_state": {},
+        },
+    )
+
+    assert clarification_metrics["answer_point_coverage"] is None
+    assert clarification_metrics["response_type_correct"] is True
+    assert clarification_metrics["clarification_correct"] is True
+    assert refusal_metrics["answer_point_coverage"] is None
+    assert refusal_metrics["response_type_correct"] is True
+    assert refusal_metrics["refusal_correct"] is True
 
 
 def test_ragas_reference_handles_clarification_refusal_and_source_cases():

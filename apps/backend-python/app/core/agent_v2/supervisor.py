@@ -24,7 +24,7 @@ class AgentV2Supervisor:
     ):
         self.query_retrieval_agent = query_retrieval_agent or QueryRetrievalAgent()
         self.evidence_answer_agent = evidence_answer_agent or EvidenceAnswerAgent()
-        self.critic_agent = critic_agent or CriticAgent()
+        self.critic_agent = critic_agent or CriticAgent(llm_service=self.query_retrieval_agent.llm_service)
         self.workflow = AgentV2Graph(
             query_planner=self.query_retrieval_agent,
             evidence_answer_agent=self.evidence_answer_agent,
@@ -66,8 +66,12 @@ class AgentV2Supervisor:
                 "asked_missing_fact_keys": asked_missing_fact_keys or [],
                 "messages": [],
                 "tool_results": [],
+                "retrieval_passes": [],
+                "active_pass_id": "initial",
                 "retry_count": 0,
                 "revision_count": 0,
+                "retrieval_retry_count": 0,
+                "answer_revision_count": 0,
                 "node_traces": [],
             },
             context=context,

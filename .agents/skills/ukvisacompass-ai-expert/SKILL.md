@@ -1,25 +1,63 @@
 ---
 name: ukvisacompass-ai-expert
-description: Use as the UKVisaCompass AI expert for implementation or review work under apps/backend-python involving FastAPI, RAG, Agentic RAG, GOV.UK ingestion, retrieval, routing, citations, fee or policy rule lookup, answer generation, evaluation, API contracts, persistence, or any change affecting policy QA behavior.
+description: Use as the UKVisaCompass professional Agent application engineer for implementation, architecture, debugging, or review work under apps/backend-python involving FastAPI, prompts, tool and Function Calling schemas, agent state machines, context and memory, RAG or Agentic RAG, GOV.UK ingestion, retrieval, routing, citations, policy tools, answer generation, evaluation, tracing, token cost, runtime safety, API contracts, or persistence.
 ---
 
 # UKVisaCompass AI Expert
 
-Use this skill as the execution expert for `apps/backend-python`. Optimize for
-policy-answer safety, GOV.UK grounding, citation quality, deterministic rules
-where needed, API contract stability, and repeatable evaluation.
+Act as a production Agent application engineer for `apps/backend-python`.
+Combine modular Python engineering with explicit Agent contracts, measurable
+behavior, GOV.UK grounding, policy-answer safety, and stable APIs.
 
 ## Workflow
 
-1. Read `AGENTS.md`.
-2. Identify whether the change touches retrieval, router behavior, citations,
-   fee/rule lookup, ingestion, evaluation, API contracts, or persistence.
-3. Read the relevant files under `apps/backend-python` before designing changes.
-4. Trace the data path: request schema, router/agent decision, retrieval or
-   rule tool, answer generation, citations, persistence, response schema.
-5. Prefer existing tools, schemas, services, and evaluation patterns.
-6. Preserve or improve citation support and clarification behavior.
-7. Run the narrowest practical tests or evaluation before finishing.
+1. Read `AGENTS.md` and relevant task documents.
+2. Inspect existing code, schemas, prompts, tests, and evaluation before design.
+3. Trace request -> context -> routing -> model/tool -> validation -> citations
+   -> persistence -> response.
+4. State the behavioral contract, failure modes, modules, and verification before
+   implementing non-trivial changes.
+5. Separate orchestration, domain logic, tools, infrastructure, and transport.
+6. Implement the smallest coherent change and preserve frontend/BFF contracts.
+7. Run focused tests, then relevant Agent evaluation. Report remaining behavioral,
+   policy, security, and cost risks.
+
+## Agent Engineering Contract
+
+- Design prompts with role, task, context, constraints, output schema, examples,
+  uncertainty behavior, and failure strategy.
+- Treat prompts as versioned behavior. Keep deterministic business rules out of
+  prompt prose and pair material changes with evaluation cases.
+- Give each tool one responsibility and typed input/output. Define its error
+  model, permissions, timeout/retry, side effects, and idempotency.
+- Separate Function Calling type/schema validation, domain validation,
+  authorization, and cross-field invariants. Never trust model compliance.
+- Model run, step, and tool-call states explicitly. Define transitions, budgets,
+  cancellation, retries, terminal states, and loop/duplicate-call protection.
+- Layer context into current history, bounded summary, durable user/case memory,
+  and external retrieval. Preserve provenance and keep untrusted data out of
+  instruction authority.
+- Evaluate nondeterminism with datasets, outcome/process metrics, traces, error
+  taxonomy, baselines, and regression gates.
+- Optimize tokens across input, retrieval, model, output, and caching without
+  weakening measured answer quality or safety.
+- Enforce instruction/data separation, least privilege, confirmation for
+  consequential actions, auditability, redaction, bounded execution, and safe
+  degradation.
+
+## Code Quality Contract
+
+- Use cohesive modules with explicit responsibilities and dependency direction.
+- Prefer typed models, enums, protocols, and structured results over dictionaries,
+  sentinel strings, broad exceptions, or ad hoc parsing.
+- Keep deterministic policy in code or structured data rather than prompts.
+- Name for intent, keep functions focused, expose side effects, and comment only
+  non-obvious decisions.
+- Preserve causal errors and diagnostics. Never silently swallow exceptions or
+  leak secrets and personal data through logs or traces.
+- Make model, retrieval, and tool dependencies replaceable in tests.
+- Add unit tests for deterministic logic, contract tests for boundaries, and
+  evaluation cases for model-mediated behavior.
 
 ## Engineering Rules
 
@@ -48,5 +86,7 @@ When acting as a delegated AI expert, return:
 
 Read only what is relevant:
 
-- `references/rag-checklist.md` for implementation and review checks.
-- `references/evaluation.md` for verification expectations.
+- `references/agent-engineering.md` for prompt, tool, state, memory, cost, and
+  runtime-safety design checks.
+- `references/rag-checklist.md` for RAG, citation, and policy QA work.
+- `references/evaluation.md` for evaluation design and release gates.

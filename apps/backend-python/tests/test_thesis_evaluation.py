@@ -52,7 +52,7 @@ def test_runtime_provenance_does_not_export_api_keys():
     assert "api_key" not in json.dumps(provenance).lower()
 
 
-def test_thesis_artifacts_write_four_publication_tables(tmp_path):
+def test_thesis_artifacts_write_five_publication_tables(tmp_path):
     summary = sample_summary()
     tables = build_thesis_tables(summary)
 
@@ -61,12 +61,13 @@ def test_thesis_artifacts_write_four_publication_tables(tmp_path):
     assert set(tables) == {
         "table_1_system_performance",
         "table_2_rag_grounding",
-        "table_3_agentic_process",
-        "table_4_paired_effects",
+        "table_3_response_behavior",
+        "table_4_agentic_process",
+        "table_5_paired_effects",
     }
     assert (tmp_path / "thesis_tables.md").exists()
     assert (tmp_path / "thesis_report_outline.md").exists()
-    assert (tmp_path / "thesis_table_4_paired_effects.csv").exists()
+    assert (tmp_path / "thesis_table_5_paired_effects.csv").exists()
     assert (tmp_path / "metric_catalog.json").exists()
 
 
@@ -95,11 +96,17 @@ def test_model_comparison_exports_provenance_and_metrics(tmp_path):
 
 def sample_summary():
     system = {
-        "mean_answer_point_recall": 0.8,
+        "answer_type_counts": {"direct_answer": 8, "clarification": 1, "refusal": 1},
+        "mean_answer_point_coverage": 0.8,
+        "response_type_accuracy": 0.9,
+        "clarification_success_rate": 1.0,
+        "refusal_success_rate": 1.0,
         "high_risk_proxy_rate": 0.1,
         "mean_judge_answer_correctness": 0.8,
         "mean_judge_answer_completeness": 0.7,
         "mean_latency_ms": 100,
+        "total_latency_ms": 1000,
+        "total_latency_seconds": 1.0,
         "mean_output_tokens": 50,
         "mean_ragas_answer_relevancy": 0.8,
         "mean_ragas_faithfulness": 0.8,
@@ -120,7 +127,7 @@ def sample_summary():
         "thesis_metrics": {
             "paired_deltas": {
                 "agentic_rag_minus_rag_baseline": {
-                    "answer_point_recall": {
+                    "answer_point_coverage": {
                         "paired_n": 10,
                         "mean_delta": 0.1,
                         "bootstrap_95_ci": [0.0, 0.2],

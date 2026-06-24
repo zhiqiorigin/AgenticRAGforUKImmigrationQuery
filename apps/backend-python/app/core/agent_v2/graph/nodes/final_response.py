@@ -1,4 +1,4 @@
-from app.core.agent_v2.graph.nodes.evidence_answer import NO_EVIDENCE_ANSWER
+from app.core.agent_v2.prompts import NO_EVIDENCE_ANSWER
 from app.core.agent_v2.contracts import DraftAnswer
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.domain.immigration.categories import missing_fact_key_for_question, topic_name_for_slug
@@ -11,7 +11,10 @@ class FinalResponseNode:
         evidence_pack = state["evidence_pack"]
         decision = state["decision"]
         draft = state["draft"]
-        if decision.verdict == "refuse_no_evidence":
+        gate_verdict = state.get("gate_decision").verdict if state.get("gate_decision") else "accept"
+        reflection_ran = gate_verdict == "accept"
+        diagnostic_verdict = decision.verdict if reflection_ran else gate_verdict
+        if decision.verdict == "refuse":
             draft = DraftAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_ANSWER)
 
         selected_tool = self._selected_tool(bundle=bundle, draft=draft)
@@ -50,27 +53,72 @@ class FinalResponseNode:
                 asked_missing_facts=asked_facts,
                 asked_missing_fact_keys=asked_keys,
                 next_question=next_question,
-                verification_status="approved" if decision.verdict == "approve" else decision.verdict,
+                verification_status="approved" if diagnostic_verdict == "approve" else diagnostic_verdict,
                 verification_checks=[key for key, value in decision.checks.items() if value],
                 unsupported_claims=decision.unsupported_claims,
-                reflection_verdict=decision.verdict,
+                reflection_verdict=decision.verdict if reflection_ran else None,
                 reflection_checks=decision.checks,
                 revision_instructions=decision.revision_instruction,
-                reflection_attempt_count=1 + state.get("revision_count", 0),
+                reflection_attempt_count=(0 if draft.answer_type in {"clarification", "no_evidence"} else 1) + state.get("answer_revision_count", 0),
                 evidence_sufficiency=evidence_pack.evidence_sufficiency,
-                next_action=self._next_action(decision.verdict),
+                next_action=(
+                    "ask_clarification"
+                    if draft.answer_type == "clarification"
+                    else self._next_action(decision.verdict)
+                ),
                 query_plan=self._query_plan_trace(bundle),
                 retrieval_plan=self._retrieval_plan_trace(bundle),
                 tool_calls=self._tool_call_traces(state),
                 retrieval_trace=self._retrieval_trace(state, evidence_pack),
                 evidence_pack_summary=self._evidence_pack_trace(evidence_pack),
-                critic_verdict=decision.verdict,
-                failure_stage=self._failure_stage(decision.verdict),
-                retry_count=state.get("retry_count", 0),
-                revision_count=state.get("revision_count", 0),
+                critic_verdict=decision.verdict if reflection_ran else "not_run",
+                evidence_gate_verdict=gate_verdict,
+                retrieval_passes=self._retrieval_pass_traces(state),
+                termination_reason=self._termination_reason(
+                    draft_type=draft.answer_type,
+                    gate_verdict=gate_verdict,
+                    reflection_verdict=decision.verdict if reflection_ran else None,
+                ),
+                failure_stage=(
+                    "retrieval"
+                    if gate_verdict == "no_evidence"
+                    else "agent"
+                    if gate_verdict == "clarify"
+                    else self._failure_stage(decision.verdict)
+                ),
+                retry_count=state.get("retrieval_retry_count", 0),
+                revision_count=state.get("answer_revision_count", 0),
             ),
         )
         return {"draft": draft, "response": response}
+
+    def _termination_reason(
+        self,
+        *,
+        draft_type: str,
+        gate_verdict: str,
+        reflection_verdict: str | None,
+    ) -> str:
+        if gate_verdict != "accept":
+            return f"evidence_gate:{gate_verdict}"
+        if draft_type == "no_evidence":
+            return "reflection:unsupported"
+        return f"reflection:{reflection_verdict or 'not_run'}"
+
+    def _retrieval_pass_traces(self, state: AgentV2GraphState) -> list[dict]:
+        return [
+            {
+                "pass_id": item.pass_id,
+                "query": item.query,
+                "route": item.route,
+                "section_targets": item.section_targets,
+                "candidate_count": len(item.candidates),
+                "citation_count": len(item.citations),
+                "started_reason": item.started_reason,
+                "failure_reason": item.failure_reason,
+            }
+            for item in state.get("retrieval_passes", [])
+        ]
 
     def _selected_tool(self, *, bundle, draft: DraftAnswer) -> str:
         if draft.answer_type == "clarification":
@@ -82,17 +130,15 @@ class FinalResponseNode:
     def _next_action(self, verdict: str) -> str:
         return {
             "approve": "return",
-            "clarify": "ask_clarification",
-            "retry_retrieval": "retry_retrieval",
-            "revise_once": "revise",
-        }.get(verdict, "refuse_no_evidence")
+            "partial": "return_partial",
+            "revise": "revise",
+        }.get(verdict, "refuse")
 
     def _failure_stage(self, verdict: str) -> str:
         return {
             "approve": "none",
-            "retry_retrieval": "retrieval",
-            "revise_once": "generation",
-            "clarify": "agent",
+            "partial": "completeness",
+            "revise": "generation",
         }.get(verdict, "reflection")
 
     def _query_plan_trace(self, bundle) -> dict:
@@ -101,6 +147,7 @@ class FinalResponseNode:
             "category": plan.category,
             "intent": plan.intent,
             "route": plan.route,
+            "route_id": plan.route_id,
             "route_namespace": plan.route_namespace,
             "facts": plan.facts,
             "missing_facts": plan.missing_facts,
@@ -125,6 +172,7 @@ class FinalResponseNode:
         plan = bundle.retrieval_plan
         return {
             "primary_namespace": plan.primary_namespace,
+            "route_id": plan.route_id,
             "alternate_namespaces": plan.alternate_namespaces,
             "semantic_queries": plan.semantic_queries,
             "lexical_queries": plan.lexical_queries,
@@ -144,6 +192,8 @@ class FinalResponseNode:
             "coverage_by_answer_point": evidence_pack.coverage_by_answer_point,
             "uncovered_answer_points": evidence_pack.uncovered_answer_points,
             "evidence_status_by_citation": evidence_pack.evidence_status_by_citation,
+            "active_pass_id": getattr(evidence_pack, "active_pass_id", None),
+            "failure_reason": evidence_pack.failure_reason,
         }
 
     def _tool_call_traces(self, state: AgentV2GraphState) -> list[dict]:
@@ -153,6 +203,7 @@ class FinalResponseNode:
             calls.append(
                 {
                     "tool_call_id": result.tool_call_id,
+                    "pass_id": result.pass_id,
                     "tool": trace.tool if trace else None,
                     "query": trace.query if trace else None,
                     "namespace": trace.namespace if trace else None,
@@ -174,6 +225,7 @@ class FinalResponseNode:
             retrievals.append(
                 {
                     "tool_call_id": result.tool_call_id,
+                    "pass_id": result.pass_id,
                     "tool": trace.tool if trace else None,
                     "query": trace.query if trace else None,
                     "namespace": trace.namespace if trace else None,

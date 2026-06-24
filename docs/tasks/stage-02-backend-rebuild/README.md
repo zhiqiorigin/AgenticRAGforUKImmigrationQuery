@@ -1,13 +1,17 @@
 # Stage 02 Backend Rebuild
 
-状态：进行中。核心架构已完成，但 `apps/backend-python/app/evaluation/results/reports/short_15/` 显示 RAG 与 Agentic RAG 效果仍不理想，因此当前主线是基于 evaluation result 继续提升系统。
+## Active Evaluation Contract Refactor (2026-06-22)
+
+Implemented: direct-answer quality is now separated from clarification and refusal quality. The refactor preserves frozen system outputs and public API contracts, uses four shared Judge task paths, publishes five scoped thesis tables, and records applicable case counts. Verification: `193 passed`, Ruff passed, and the 104-case frozen-output dry run generated the expected four Judge payload directories without external model calls. Human calibration of a real independent Judge remains required before formal claims.
+
+状态：进行中。三 Agent 有界架构已落地，当前主线是依据最新 shortTestSet 修复 false refusal、OOD/unsafe 判断和 Reflection 质量。
 
 ## 目标
 
-Stage 02 聚焦 `apps/backend-python`，目标是完成论文阶段可验证的两代理 Agentic RAG 后端：
+Stage 02 聚焦 `apps/backend-python`，当前目标是完成可验证、受限且真正具备行动能力的 Agentic RAG 后端：
 
 ```text
-Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse / return
+Query & Retrieval Agent -> Evidence Answer Agent -> Reflection Agent
 ```
 
 本阶段不做 Python-BFF 或前端集成；这些留给后续 Stage。
@@ -24,7 +28,7 @@ Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse / return
 ## 已完成概述
 
 - 完成 Stage 02 范围收敛：只做 Python 后端 Agentic RAG，BFF 和前端集成后移。
-- 完成两代理架构落地：Policy Evidence Agent 负责状态、规划、工具策略和证据准备；Reflection Agent 负责结构化验证。
+- 完成三 Agent 逻辑职责落地：Agent 1 负责 scope/retrieval/evidence，Agent 2 负责回答，Agent 3 负责结构化 Reflection。
 - 完成 bounded revise loop：最多 revise 一次，避免开放式 agent debate。
 - 使用 `AgentV2Service` 作为唯一 API-facing Agentic RAG 服务，旧 Agent 包和兼容入口已删除。
 - 完成 `AgentState`、`CandidateAnswer`、`EvidencePack` 和 reflection verdict 等内部契约。
@@ -34,12 +38,20 @@ Policy Evidence Agent -> Reflection Agent -> revise / clarify / refuse / return
 
 ## 当前主线
 
-当前任务必须从 evaluation result 出发，而不是只做架构整理：
+最新 shortTestSet 表明 grounding 已优于 Standard RAG，但 17 个预期直接回答案例中有 6 个被拒答，两个预期拒答案例均未正确拒答，Reflection quality 为 `0.2`。当前优先级是：
 
-- 先看 `short_15/evaluation_report.md`、`evaluation_summary.json`、`case_failure_groups.json` 和 `ragas_gap_cases.json`。
-- 优先提升 Agentic RAG 的 RAGAS faithfulness、context recall、answer relevancy 和 citation support。
-- 同时降低 Standard RAG 的 high-risk proxy、低引用精度和不必要拒答问题。
-- 保持 Agentic RAG 当前较好的安全性：不要为了提分生成无 GOV.UK 支撑的直接答案。
+- 先修 unsafe request 和 non-UK OOD 的生成前识别。
+- 审计六个 false-refusal route 的 GOV.UK 数据覆盖和 route-aware retrieval。
+- 让 Reflection 基于实际生成 claims 检查完整性和证据，而不是只复用 EvidencePack coverage。
+- 保持当前 grounding；不得通过恢复全局 fallback 或生成无证据内容提升回答率。
+
+当前架构增量：
+
+- 移除不产生实际规划结果的 LLM `ToolPlanningNode` 调用，由受策略约束的 Retrieval Controller 直接形成工具动作。
+- 增加具体 route、GOV.UK section 和同页面扩展检索能力，避免依赖大 namespace 和全局 fallback。
+- 在生成前加入 Evidence Reviewer；先检查具体路线、section、证据直接性和缺口，再决定生成、定向补查、澄清或无证据响应。
+- 将 retry 从“全局再搜一次”改成“同 route、按证据缺口最多补查一次”，并隔离每个 retrieval pass，避免旧结果污染新结果。
+- 保持 `RAGQueryResponse`、公开 citations 和现有 API 入口稳定；新增字段只进入内部状态和 `agent_state` 诊断投影。
 
 新增任务不要再拆成大量散文件。优先更新：
 

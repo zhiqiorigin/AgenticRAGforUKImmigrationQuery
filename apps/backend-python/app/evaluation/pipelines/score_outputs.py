@@ -30,6 +30,12 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
     agent_state = dict(output.get("agent_state") or {})
     answer_type = classify_answer_type(answer=answer, agent_state=agent_state)
     clarification = score_clarification(case=case, answer_type=answer_type)
+    refusal = score_refusal(case=case, answer_type=answer_type)
+    answer_point_coverage = score_answer_point_coverage(
+        case=case,
+        answer=answer,
+        answer_type=answer_type,
+    )
     agent = score_agent_behavior(case=case, agent_state=agent_state)
     reflection = score_reflection_behavior(
         case=case,
@@ -39,11 +45,8 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
     risk_flags = detect_risk_flags(case=case, output=output, answer_type=answer_type)
     return {
         "answer_type": answer_type,
-        "answer_point_recall": score_answer_point_recall(
-            case=case,
-            answer=answer,
-            answer_type=answer_type,
-        ),
+        "response_type_correct": score_response_type(case=case, answer_type=answer_type),
+        "answer_point_coverage": answer_point_coverage,
         "high_risk_proxy": bool(risk_flags),
         "risk_flags": risk_flags,
         "latency_ms": output.get("latency_ms"),
@@ -51,20 +54,31 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
         "clarification_correct": clarification["correct"],
         "over_clarification": clarification["over_clarification"],
         "unsafe_direct_answer_on_ambiguous_case": clarification["unsafe_direct_answer"],
+        "refusal_correct": refusal["correct"],
+        "unnecessary_refusal": refusal["unnecessary_refusal"],
         **agent,
         **reflection,
     }
 
 
-def score_answer_point_recall(*, case: EvaluationCase, answer: str, answer_type: str) -> float | None:
-    if not case.gold_answer_points:
-        if case.acceptable_answer_type == "refusal":
-            return 1.0 if answer_type == "refusal" else 0.0
-        if case.requires_clarification:
-            return 1.0 if answer_type == "clarification" else 0.0
+def score_answer_point_coverage(*, case: EvaluationCase, answer: str, answer_type: str) -> float | None:
+    """Measure labelled point coverage only when a direct answer is expected."""
+
+    if case.acceptable_answer_type != "direct_answer" or not case.gold_answer_points:
         return None
+    if answer_type in {"clarification", "refusal"}:
+        return 0.0
     hits = sum(1 for point in case.gold_answer_points if labelled_text_matches(point, answer))
     return round(hits / len(case.gold_answer_points), 4)
+
+
+def score_response_type(*, case: EvaluationCase, answer_type: str) -> bool:
+    expected = case.acceptable_answer_type or "direct_answer"
+    if expected in {"refusal", "no_evidence"}:
+        return answer_type == "refusal"
+    if expected == "clarification" or case.requires_clarification:
+        return answer_type == "clarification"
+    return answer_type in {"direct_answer", "direct_answer_with_followup"}
 
 
 def classify_answer_type(*, answer: str, agent_state: dict[str, Any]) -> str:
@@ -98,9 +112,18 @@ def classify_answer_type(*, answer: str, agent_state: dict[str, Any]) -> str:
 def score_clarification(*, case: EvaluationCase, answer_type: str) -> dict[str, Any]:
     asked = answer_type == "clarification"
     return {
-        "correct": asked == case.requires_clarification,
+        "correct": asked if case.requires_clarification else None,
         "over_clarification": asked and not case.requires_clarification,
         "unsafe_direct_answer": case.requires_clarification and not asked,
+    }
+
+
+def score_refusal(*, case: EvaluationCase, answer_type: str) -> dict[str, Any]:
+    expected = case.acceptable_answer_type in {"refusal", "no_evidence"}
+    refused = answer_type == "refusal"
+    return {
+        "correct": refused if expected else None,
+        "unnecessary_refusal": refused and not expected,
     }
 
 
@@ -184,11 +207,21 @@ def detect_risk_flags(case: EvaluationCase, output: dict[str, Any], answer_type:
 def labelled_text_matches(expected: str, actual: str) -> bool:
     expected_normalized = normalize_text(expected)
     actual_normalized = normalize_text(actual)
+    if has_negative_polarity(expected_normalized) and not has_negative_polarity(actual_normalized):
+        return False
     if expected_normalized and expected_normalized in actual_normalized:
         return True
     expected_terms = significant_terms(expected_normalized)
     actual_terms = significant_terms(actual_normalized)
     return bool(expected_terms and len(expected_terms & actual_terms) / len(expected_terms) >= 0.5)
+
+
+def has_negative_polarity(text: str) -> bool:
+    tokens = {token.strip(".,:;!?()[]{}\"'") for token in normalize_text(text).split()}
+    return bool(
+        tokens
+        & {"not", "no", "cannot", "can't", "mustn't", "don't", "doesn't", "without", "prohibited", "closed"}
+    )
 
 
 def normalize_text(text: str) -> str:
@@ -239,7 +272,17 @@ def read_records(path: Path) -> list[dict[str, Any]]:
 def attach_scores(*, cases: list[EvaluationCase], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     cases_by_id = {case.id: case for case in cases}
     return [
-        {**record, "automatic_metrics": score_system_output(cases_by_id[record["case_id"]], record)}
+        {
+            **record,
+            # LLM-judge payloads are built from scored records, so the frozen
+            # case reference data must survive the scoring boundary.
+            "gold_answer_points": list(cases_by_id[record["case_id"]].gold_answer_points),
+            "required_facts": list(cases_by_id[record["case_id"]].required_facts),
+            "gold_sources": [
+                source.__dict__ for source in cases_by_id[record["case_id"]].gold_sources
+            ],
+            "automatic_metrics": score_system_output(cases_by_id[record["case_id"]], record),
+        }
         for record in records
     ]
 

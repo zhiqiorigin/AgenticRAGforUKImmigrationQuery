@@ -1,0 +1,61 @@
+from app.core.agent_v2.contracts import EvidencePack, RetrievalBundle
+from app.core.agent_v2.policies.evidence_policy import EvidencePolicy
+
+
+class EvidenceReviewPolicy:
+    """Build the generation-safe evidence set without performing I/O."""
+
+    def __init__(self, *, evidence_policy: EvidencePolicy | None = None):
+        self.evidence_policy = evidence_policy or EvidencePolicy()
+
+    def review(self, *, question: str, bundle: RetrievalBundle) -> EvidencePack:
+        if bundle.rule_evidence is not None:
+            return EvidencePack(
+                accepted_citations=[bundle.rule_evidence.citation],
+                matched_rule=bundle.rule_evidence,
+                coverage_by_answer_point={"fee_rule": [bundle.rule_evidence.rule_id]},
+                evidence_sufficiency="sufficient",
+                active_pass_id=bundle.active_pass_id,
+            )
+
+        if bundle.query_plan.requires_clarification:
+            return EvidencePack(
+                missing_evidence=bundle.query_plan.missing_facts,
+                active_pass_id=bundle.active_pass_id,
+            )
+
+        guarded = self.evidence_policy.evidence_guard.filter(question=question, results=bundle.candidates)
+        selected = self.evidence_policy.evidence_selector.select(question=question, results=guarded.results)
+        selected_ids = {result.chunk_id for result in selected}
+        selected_citations = [item for item in bundle.citations if item.source_id in selected_ids]
+        coverage, uncovered, statuses = self.evidence_policy.build_coverage(
+            query_plan=bundle.query_plan,
+            question=question,
+            citations=selected_citations,
+        )
+        supported_ids = {source_id for source_ids in coverage.values() for source_id in source_ids}
+        accepted = [item for item in selected_citations if item.source_id in supported_ids]
+        rejected = [item for item in bundle.citations if item.source_id not in supported_ids]
+        topic_match = not self.evidence_policy.answer_support.topic_mismatch(
+            question=question,
+            citations=accepted,
+        )
+        if not accepted or not topic_match:
+            uncovered = [point.id for point in bundle.query_plan.answer_points]
+            missing = ["no direct GOV.UK evidence matched the question topic"]
+            sufficiency = "insufficient"
+        else:
+            missing = [f"uncovered answer point: {point_id}" for point_id in uncovered]
+            sufficiency = "sufficient" if not uncovered else "partial"
+        return EvidencePack(
+            accepted_citations=accepted,
+            rejected_citations=rejected,
+            coverage_by_answer_point=coverage,
+            topic_match=topic_match,
+            evidence_sufficiency=sufficiency,
+            missing_evidence=missing,
+            uncovered_answer_points=uncovered,
+            evidence_status_by_citation=statuses,
+            guard_hint=guarded.hint,
+            active_pass_id=bundle.active_pass_id,
+        )

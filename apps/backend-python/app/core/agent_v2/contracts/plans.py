@@ -3,6 +3,7 @@ from typing import Any, Literal
 
 
 AnswerPointKind = Literal["eligibility", "fees", "documents", "deadline", "exception", "next_step", "general"]
+AnswerRequirementPriority = Literal["core", "supporting"]
 
 
 @dataclass(frozen=True)
@@ -14,10 +15,24 @@ class AnswerPoint:
 
 
 @dataclass(frozen=True)
+class AnswerRequirement:
+    id: str
+    requirement_text: str
+    priority: AnswerRequirementPriority
+    evidence_ids: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class AnswerContract:
+    requirements: list[AnswerRequirement] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class QueryPlan:
     category: str | None
     intent: str
     route: str | None = None
+    route_id: str | None = None
     route_namespace: str | None = None
     facts: dict[str, Any] = field(default_factory=dict)
     missing_facts: list[str] = field(default_factory=list)
@@ -34,6 +49,7 @@ class QueryPlan:
 @dataclass(frozen=True)
 class RetrievalPlan:
     primary_namespace: str | None
+    route_id: str | None = None
     alternate_namespaces: list[str] = field(default_factory=list)
     semantic_queries: list[str] = field(default_factory=list)
     lexical_queries: list[str] = field(default_factory=list)

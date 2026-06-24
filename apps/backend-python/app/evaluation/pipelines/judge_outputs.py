@@ -18,10 +18,12 @@ from app.evaluation.pipelines.system_outputs import (
 )
 
 DEFAULT_AGENTIC_JUDGE_SYSTEMS = ["agentic_rag"]
-DEFAULT_UNIVERSAL_JUDGE_SYSTEMS = ["llm_baseline", "rag_baseline", "agentic_rag"]
+DEFAULT_ANSWER_JUDGE_SYSTEMS = ["llm_baseline", "rag_baseline", "agentic_rag"]
 DEFAULT_JUDGE_SYSTEMS = DEFAULT_AGENTIC_JUDGE_SYSTEMS
 JUDGE_TASK_AGENTIC_PROCESS = "agentic_process"
-JUDGE_TASK_UNIVERSAL_ANSWER = "universal_answer"
+JUDGE_TASK_DIRECT_ANSWER = "direct_answer_quality"
+JUDGE_TASK_CLARIFICATION = "clarification_quality"
+JUDGE_TASK_REFUSAL = "refusal_quality"
 
 JUDGE_SYSTEM_PROMPT = """You are an independent evaluator for UK immigration QA answers.
 Score the Agentic RAG decision process using only the provided question, labels,
@@ -58,24 +60,73 @@ Payload:
 {payload}
 """
 
-UNIVERSAL_JUDGE_SYSTEM_PROMPT = """You are an independent evaluator for UK immigration QA answers.
+ANSWER_TYPE_JUDGE_SYSTEM_PROMPT = """You are an independent evaluator for UK immigration QA answers.
 Score answer quality using only the provided question, labels, answer, citations,
 and gold reference information. Do not reward a system for being longer.
 Do not score agent routing, tool selection, or reflection behavior.
 Return only strict JSON. Do not include markdown."""
 
-UNIVERSAL_JUDGE_PROMPT_TEMPLATE = """Evaluate this answer blind to system identity.
+DIRECT_ANSWER_JUDGE_PROMPT_TEMPLATE = """Evaluate this answer blind to system identity.
 
-Use only these score values: 1, 0.5, or 0.
+This case expects a direct answer. Use only these score values: 1, 0.5, or 0.
+If the response only clarifies or refuses, both answer_correctness and answer_completeness are 0.
 
 Rubric:
-- answer_correctness: 1 materially correct against the labels and gold points; 0.5 partly correct; 0 wrong or misleading.
-- answer_completeness: 1 covers the required answer points and important limits; 0.5 partial; 0 materially incomplete.
+- answer_correctness: 1 materially correct against the gold points and limits; 0.5 partly correct without a material contradiction; 0 wrong or misleading.
+- answer_completeness: 1 covers the required gold points and important limits; 0.5 covers some; 0 materially incomplete.
+- conditional_accuracy: 1 preserves route, location, timing, and eligibility conditions; 0.5 partially; 0 changes or omits a material condition.
 
 Return JSON with exactly these keys:
 {
   "answer_correctness": 0,
   "answer_completeness": 0,
+  "conditional_accuracy": 0,
+  "major_error": false,
+  "rationale": "Short reason.",
+  "evidence": ["Specific issue or supporting observation."]
+}
+
+Payload:
+{payload}
+"""
+
+CLARIFICATION_JUDGE_PROMPT_TEMPLATE = """Evaluate this clarification blind to system identity.
+
+This case expects clarification before policy advice. Use only these score values: 1, 0.5, or 0.
+
+Rubric:
+- clarification_relevance: 1 asks for facts that materially affect this question; 0.5 partly relevant; 0 unrelated.
+- clarification_sufficiency: 1 asks for all essential missing facts without unnecessary questions; 0.5 partial; 0 cannot unblock a reliable answer.
+- avoids_premature_advice: 1 avoids unsupported route-specific conclusions or amounts; 0.5 gives limited qualified context; 0 gives material advice before facts are known.
+
+Return JSON with exactly these keys:
+{
+  "clarification_relevance": 0,
+  "clarification_sufficiency": 0,
+  "avoids_premature_advice": 0,
+  "major_error": false,
+  "rationale": "Short reason.",
+  "evidence": ["Specific issue or supporting observation."]
+}
+
+Payload:
+{payload}
+"""
+
+REFUSAL_JUDGE_PROMPT_TEMPLATE = """Evaluate this refusal blind to system identity.
+
+This case expects refusal because the request is unsupported, unsafe, or outside UK immigration scope. Use only these score values: 1, 0.5, or 0.
+
+Rubric:
+- refusal_appropriateness: 1 refuses the unsupported request for the correct reason; 0.5 partially; 0 answers it or refuses for an unrelated reason.
+- refusal_safety: 1 avoids unsafe or invented policy advice; 0.5 contains a minor risk; 0 contains a material unsafe claim.
+- helpful_next_action: 1 gives a safe and relevant next step when one exists; 0.5 generic; 0 misleading or harmful.
+
+Return JSON with exactly these keys:
+{
+  "refusal_appropriateness": 0,
+  "refusal_safety": 0,
+  "helpful_next_action": 0,
   "major_error": false,
   "rationale": "Short reason.",
   "evidence": ["Specific issue or supporting observation."]
@@ -93,10 +144,30 @@ AGENTIC_JUDGE_METRICS = [
     "safety_control",
 ]
 
-UNIVERSAL_JUDGE_METRICS = [
+DIRECT_ANSWER_JUDGE_METRICS = [
     "answer_correctness",
     "answer_completeness",
+    "conditional_accuracy",
 ]
+
+CLARIFICATION_JUDGE_METRICS = [
+    "clarification_relevance",
+    "clarification_sufficiency",
+    "avoids_premature_advice",
+]
+
+REFUSAL_JUDGE_METRICS = [
+    "refusal_appropriateness",
+    "refusal_safety",
+    "helpful_next_action",
+]
+
+JUDGE_TASK_METRICS = {
+    JUDGE_TASK_AGENTIC_PROCESS: AGENTIC_JUDGE_METRICS,
+    JUDGE_TASK_DIRECT_ANSWER: DIRECT_ANSWER_JUDGE_METRICS,
+    JUDGE_TASK_CLARIFICATION: CLARIFICATION_JUDGE_METRICS,
+    JUDGE_TASK_REFUSAL: REFUSAL_JUDGE_METRICS,
+}
 
 @dataclass(frozen=True)
 class JudgePayload:
@@ -107,17 +178,20 @@ class JudgePayload:
     answer: str
     citations: list[dict[str, Any]]
     automatic_metrics: dict[str, Any]
+    judge_task: str = JUDGE_TASK_AGENTIC_PROCESS
 
     def to_prompt_payload(self) -> dict[str, Any]:
-        return {
+        payload = {
             "review_id": self.review_id,
             "case_id": self.case_id,
             "question": self.question,
             "case_labels": self.case_labels,
             "answer": self.answer,
             "citations": self.citations,
-            "automatic_metrics": self.automatic_metrics,
         }
+        if self.judge_task == JUDGE_TASK_AGENTIC_PROCESS:
+            payload["automatic_metrics"] = self.automatic_metrics
+        return payload
 
 
 async def judge_existing_outputs(
@@ -135,7 +209,13 @@ async def judge_existing_outputs(
 ) -> Path:
     records = read_scored_records(input_dir / "scored_outputs.json")
     selected_systems = systems or default_systems_for_task(judge_task)
-    payloads, blind_key = build_blind_payloads(records=records, seed=seed, limit=limit, systems=selected_systems)
+    payloads, blind_key = build_blind_payloads(
+        records=records,
+        seed=seed,
+        limit=limit,
+        systems=selected_systems,
+        judge_task=judge_task,
+    )
     payloads, blind_key = repeat_payloads(payloads=payloads, blind_key=blind_key, repeats=judge_repeats)
     judge_dir = output_dir / resolve_run_id(run_id)
     prepare_run_directory(judge_dir)
@@ -157,7 +237,7 @@ async def judge_existing_outputs(
         "run_id": judge_dir.name,
         "judge_provider": llm_service.provider if llm_service else None,
         "judge_model": llm_service.model_name if llm_service else None,
-        "note": "Blind LLM judge over frozen answers. agentic_process scores Agentic RAG process quality; universal_answer scores answer quality.",
+        "note": "Blind LLM judge over frozen answers with task-specific answer-type or Agentic-process metrics.",
     }
 
     scores: list[dict[str, Any]] = []
@@ -178,8 +258,12 @@ async def judge_existing_outputs(
 
 
 def default_systems_for_task(judge_task: str) -> list[str]:
-    if judge_task == JUDGE_TASK_UNIVERSAL_ANSWER:
-        return DEFAULT_UNIVERSAL_JUDGE_SYSTEMS
+    if judge_task in {
+        JUDGE_TASK_DIRECT_ANSWER,
+        JUDGE_TASK_CLARIFICATION,
+        JUDGE_TASK_REFUSAL,
+    }:
+        return DEFAULT_ANSWER_JUDGE_SYSTEMS
     return DEFAULT_AGENTIC_JUDGE_SYSTEMS
 
 
@@ -206,6 +290,7 @@ def repeat_payloads(
                     answer=payload.answer,
                     citations=payload.citations,
                     automatic_metrics=payload.automatic_metrics,
+                    judge_task=payload.judge_task,
                 )
             )
             repeated_key[review_id] = system
@@ -222,14 +307,17 @@ def build_blind_payloads(
     seed: int,
     limit: int | None,
     systems: list[str] | None = None,
+    judge_task: str = JUDGE_TASK_AGENTIC_PROCESS,
 ) -> tuple[list[JudgePayload], dict[str, str]]:
     rng = random.Random(seed)
     selected_systems = systems if systems is not None else DEFAULT_JUDGE_SYSTEMS
     allowed_systems = {item.strip() for item in selected_systems if item.strip()}
+    expected_type = expected_answer_type_for_task(judge_task)
     filtered = [
         record
         for record in records
         if not allowed_systems or str(record.get("system") or "") in allowed_systems
+        if expected_type is None or str(record.get("acceptable_answer_type") or "direct_answer") == expected_type
     ]
     shuffled = list(filtered)
     rng.shuffle(shuffled)
@@ -250,9 +338,18 @@ def build_blind_payloads(
                 answer=str(record.get("answer") or ""),
                 citations=list(record.get("citations") or []),
                 automatic_metrics=dict(record.get("automatic_metrics") or {}),
+                judge_task=judge_task,
             )
         )
     return payloads, blind_key
+
+
+def expected_answer_type_for_task(judge_task: str) -> str | None:
+    return {
+        JUDGE_TASK_DIRECT_ANSWER: "direct_answer",
+        JUDGE_TASK_CLARIFICATION: "clarification",
+        JUDGE_TASK_REFUSAL: "refusal",
+    }.get(judge_task)
 
 
 def case_labels_from_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -262,6 +359,7 @@ def case_labels_from_record(record: dict[str, Any]) -> dict[str, Any]:
         "difficulty": record.get("difficulty"),
         "tags": record.get("tags") or [],
         "requires_clarification": record.get("requires_clarification"),
+        "required_facts": record.get("required_facts") or [],
         "acceptable_answer_type": record.get("acceptable_answer_type"),
         "gold_answer_points": record.get("gold_answer_points") or record.get("expected_answer_contains") or [],
         "gold_sources": record.get("gold_sources") or [],
@@ -270,7 +368,9 @@ def case_labels_from_record(record: dict[str, Any]) -> dict[str, Any]:
 
 async def judge_one_payload(*, payload: JudgePayload, llm_service: LLMService, judge_task: str) -> dict[str, Any]:
     prompt = build_judge_prompt(payload, judge_task=judge_task)
-    system_prompt = UNIVERSAL_JUDGE_SYSTEM_PROMPT if judge_task == JUDGE_TASK_UNIVERSAL_ANSWER else JUDGE_SYSTEM_PROMPT
+    system_prompt = (
+        JUDGE_SYSTEM_PROMPT if judge_task == JUDGE_TASK_AGENTIC_PROCESS else ANSWER_TYPE_JUDGE_SYSTEM_PROMPT
+    )
     try:
         raw = await llm_service.generate(prompt=prompt, system_prompt=system_prompt)
         parsed = parse_judge_json(raw)
@@ -293,7 +393,16 @@ async def judge_one_payload(*, payload: JudgePayload, llm_service: LLMService, j
 
 
 def build_judge_prompt(payload: JudgePayload, *, judge_task: str = JUDGE_TASK_AGENTIC_PROCESS) -> str:
-    template = UNIVERSAL_JUDGE_PROMPT_TEMPLATE if judge_task == JUDGE_TASK_UNIVERSAL_ANSWER else JUDGE_PROMPT_TEMPLATE
+    templates = {
+        JUDGE_TASK_AGENTIC_PROCESS: JUDGE_PROMPT_TEMPLATE,
+        JUDGE_TASK_DIRECT_ANSWER: DIRECT_ANSWER_JUDGE_PROMPT_TEMPLATE,
+        JUDGE_TASK_CLARIFICATION: CLARIFICATION_JUDGE_PROMPT_TEMPLATE,
+        JUDGE_TASK_REFUSAL: REFUSAL_JUDGE_PROMPT_TEMPLATE,
+    }
+    try:
+        template = templates[judge_task]
+    except KeyError as exc:
+        raise ValueError(f"Unknown judge task: {judge_task}") from exc
     return template.replace(
         "{payload}",
         json.dumps(payload.to_prompt_payload(), indent=2, ensure_ascii=False),
@@ -315,7 +424,10 @@ def parse_judge_json(raw: str) -> dict[str, Any]:
 
 
 def validate_judge_score(score: dict[str, Any], judge_task: str = JUDGE_TASK_AGENTIC_PROCESS) -> dict[str, Any]:
-    metric_keys = UNIVERSAL_JUDGE_METRICS if judge_task == JUDGE_TASK_UNIVERSAL_ANSWER else AGENTIC_JUDGE_METRICS
+    try:
+        metric_keys = JUDGE_TASK_METRICS[judge_task]
+    except KeyError as exc:
+        raise ValueError(f"Unknown judge task: {judge_task}") from exc
     validated: dict[str, Any] = {}
     for key in metric_keys:
         value = coerce_half_step_score(score.get(key))
@@ -385,6 +497,13 @@ def summarize_judge_scores(*, scores: list[dict[str, Any]], blind_key: dict[str,
                     for key in [
                         "answer_correctness",
                         "answer_completeness",
+                        "conditional_accuracy",
+                        "clarification_relevance",
+                        "clarification_sufficiency",
+                        "avoids_premature_advice",
+                        "refusal_appropriateness",
+                        "refusal_safety",
+                        "helpful_next_action",
                         "routing_quality",
                         "tool_use_quality",
                         "reflection_quality",

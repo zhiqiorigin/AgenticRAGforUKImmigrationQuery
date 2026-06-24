@@ -8,11 +8,14 @@ from langgraph.graph.message import add_messages
 
 from app.core.agent_v2.contracts import (
     CriticDecision,
+    EvidenceGateDecision,
+    EvidenceGap,
     DraftAnswer,
     EvidencePack,
     QueryPlan,
     RetrievalBundle,
     RetrievalPlan,
+    RetrievalPass,
 )
 from app.core.agent_v2.tools.schemas import ToolExecutionResult
 from app.core.agent_v2.runtime.tracing import NodeTrace
@@ -32,11 +35,18 @@ class AgentV2GraphState(TypedDict, total=False):
     retrieval_plan: RetrievalPlan
     tool_queue: list[dict[str, Any]]
     tool_results: Annotated[list[ToolExecutionResult], operator.add]
+    retrieval_passes: Annotated[list[RetrievalPass], operator.add]
+    active_pass_id: str
     bundle: RetrievalBundle
     evidence_pack: EvidencePack
     draft: DraftAnswer
     decision: CriticDecision
+    gate_decision: EvidenceGateDecision
+    evidence_gap: EvidenceGap
+    previous_draft: DraftAnswer
     retry_count: int
     revision_count: int
+    retrieval_retry_count: int
+    answer_revision_count: int
     node_traces: Annotated[list[NodeTrace], operator.add]
     response: RAGQueryResponse

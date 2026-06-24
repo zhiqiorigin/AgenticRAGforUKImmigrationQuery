@@ -15,6 +15,8 @@ def extract_user_facts(question: str, category: str | None) -> dict[str, Any]:
     if category == "family-visas":
         _add_if_present(facts, "relationship", _extract_family_relationship(normalized))
         _add_if_present(facts, "sponsor_status", _extract_sponsor_status(normalized))
+        if _asks_family_general_rule(normalized):
+            facts["asks_general_rule"] = True
     elif category == "work-visas":
         if _has_any(normalized, ["graduate visa", "graduate route"]):
             facts["work_route"] = "graduate"
@@ -24,9 +26,13 @@ def extract_user_facts(question: str, category: str | None) -> dict[str, Any]:
             facts["has_salary"] = True
         if _has_any(normalized, ["occupation code", "soc code"]):
             facts["has_occupation_code"] = True
+        if _asks_work_general_rule(normalized):
+            facts["asks_general_rule"] = True
     elif category == "student-visas":
         if _has_any(normalized, ["cas", "confirmation of acceptance"]):
             facts["has_cas"] = True
+        if _asks_student_general_rule(normalized):
+            facts["asks_general_rule"] = True
     elif category == "tourist-short-stay-visas":
         _add_if_present(facts, "visit_purpose", _extract_visit_purpose(normalized))
         _add_if_present(facts, "visit_duration", _extract_visit_duration(normalized))
@@ -94,6 +100,55 @@ def _extract_visit_duration(normalized: str) -> str | None:
     if _has_any(normalized, ["six months", "6 months"]):
         return "six months"
     return None
+
+
+def _asks_family_general_rule(normalized: str) -> bool:
+    return _has_any(
+        normalized,
+        [
+            "income requirement",
+            "financial requirement",
+            "minimum income",
+            "fiance",
+            "fiancee",
+            "parent of a child",
+            "parent route",
+            "apply as a parent",
+        ],
+    )
+
+
+def _asks_work_general_rule(normalized: str) -> bool:
+    return _has_any(
+        normalized,
+        [
+            "salary threshold",
+            "going rate",
+            "minimum salary",
+            "certificate of sponsorship",
+            "global talent",
+            "no sponsor",
+            "without a sponsor",
+            "seasonal worker",
+            "dependant",
+            "dependent",
+        ],
+    )
+
+
+def _asks_student_general_rule(normalized: str) -> bool:
+    return _has_any(
+        normalized,
+        [
+            "dependant",
+            "dependent",
+            "partner and children",
+            "bring my child",
+            "graduate route",
+            "graduate visa",
+            "after my course",
+        ],
+    )
 
 
 def _first_marker_value(normalized: str, marker_groups: list[tuple[str, list[str]]]) -> str | None:

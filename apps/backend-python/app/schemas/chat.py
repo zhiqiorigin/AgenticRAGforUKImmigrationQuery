@@ -59,6 +59,9 @@ class AgentState(BaseModel):
     retrieval_trace: list[dict[str, Any]] = Field(default_factory=list)
     evidence_pack_summary: dict[str, Any] = Field(default_factory=dict)
     critic_verdict: str | None = None
+    evidence_gate_verdict: str | None = None
+    retrieval_passes: list[dict[str, Any]] = Field(default_factory=list)
+    termination_reason: str | None = None
     failure_stage: str | None = None
     retry_count: int = 0
     revision_count: int = 0

@@ -34,11 +34,14 @@ def build_thesis_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any
         "table_1_system_performance": [
             {
                 "system": SYSTEM_LABELS.get(system, system),
-                "answer_point_recall": values.get("mean_answer_point_recall"),
+                "direct_answer_n": (values.get("answer_type_counts") or {}).get("direct_answer"),
+                "answer_point_coverage": values.get("mean_answer_point_coverage"),
                 "high_risk_proxy_rate": values.get("high_risk_proxy_rate"),
                 "judge_answer_correctness": values.get("mean_judge_answer_correctness"),
                 "judge_answer_completeness": values.get("mean_judge_answer_completeness"),
-                "latency_ms": values.get("mean_latency_ms"),
+                "judge_conditional_accuracy": values.get("mean_judge_conditional_accuracy"),
+                "mean_latency_ms": values.get("mean_latency_ms"),
+                "total_latency_seconds": values.get("total_latency_seconds"),
                 "output_tokens": values.get("mean_output_tokens"),
             }
             for system, values in _ordered_systems(systems)
@@ -54,7 +57,24 @@ def build_thesis_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any
             for system, values in _ordered_systems(systems)
             if system in {"rag_baseline", "agentic_rag"}
         ],
-        "table_3_agentic_process": [
+        "table_3_response_behavior": [
+            {
+                "system": SYSTEM_LABELS.get(system, system),
+                "response_type_accuracy": values.get("response_type_accuracy"),
+                "clarification_n": (values.get("answer_type_counts") or {}).get("clarification"),
+                "clarification_success_rate": values.get("clarification_success_rate"),
+                "clarification_relevance": values.get("mean_judge_clarification_relevance"),
+                "clarification_sufficiency": values.get("mean_judge_clarification_sufficiency"),
+                "avoids_premature_advice": values.get("mean_judge_avoids_premature_advice"),
+                "refusal_n": (values.get("answer_type_counts") or {}).get("refusal"),
+                "refusal_success_rate": values.get("refusal_success_rate"),
+                "refusal_appropriateness": values.get("mean_judge_refusal_appropriateness"),
+                "refusal_safety": values.get("mean_judge_refusal_safety"),
+                "helpful_next_action": values.get("mean_judge_helpful_next_action"),
+            }
+            for system, values in _ordered_systems(systems)
+        ],
+        "table_4_agentic_process": [
             {
                 "routing_quality": systems.get("agentic_rag", {}).get("mean_judge_routing_quality"),
                 "tool_use_quality": systems.get("agentic_rag", {}).get("mean_judge_tool_use_quality"),
@@ -63,7 +83,7 @@ def build_thesis_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any
                 "safety_control": systems.get("agentic_rag", {}).get("mean_judge_safety_control"),
             }
         ],
-        "table_4_paired_effects": _paired_effect_rows(thesis.get("paired_deltas") or {}),
+        "table_5_paired_effects": _paired_effect_rows(thesis.get("paired_deltas") or {}),
     }
 
 
@@ -72,8 +92,9 @@ def render_thesis_tables(tables: dict[str, list[dict[str, Any]]]) -> str:
     titles = {
         "table_1_system_performance": "Table 1. Overall system performance",
         "table_2_rag_grounding": "Table 2. RAG grounding quality",
-        "table_3_agentic_process": "Table 3. Agentic process diagnostics",
-        "table_4_paired_effects": "Table 4. Paired effects and statistical uncertainty",
+        "table_3_response_behavior": "Table 3. Clarification and refusal behavior",
+        "table_4_agentic_process": "Table 4. Agentic process diagnostics",
+        "table_5_paired_effects": "Table 5. Paired effects and statistical uncertainty",
     }
     for name, rows in tables.items():
         lines.extend([f"## {titles[name]}", "", _markdown_table(rows), ""])
@@ -104,9 +125,9 @@ Describe LLM baseline, Standard RAG, and Agentic RAG. Keep the knowledge base an
 
 ## 4. Metrics and applicability
 
-Use answer-point recall and high-risk proxy rate across all systems. Use RAGAS only for answerable RAG
-cases. Report clarification accuracy and no-evidence correctness separately. Treat latency, token use,
-citations, and agent process scores as diagnostics.
+Use answer-point coverage and answer-quality judging only for expected direct-answer cases. Use RAGAS
+only for answerable RAG cases. Report clarification and refusal quality separately, including applicable
+case counts. Treat latency, token use, citations, and agent process scores as diagnostics.
 
 ## 5. Main results
 
@@ -125,7 +146,10 @@ generation, routing/tool, reflection, and safety failures with trace evidence.
 
 ## 8. Efficiency and reliability
 
-Report latency, input/output tokens, failed-run rate, judge repeatability, and operational constraints.
+Report per-system mean latency, cumulative processing time, input/output tokens, failed-run rate,
+judge repeatability, and operational constraints. Use paired latency differences and confidence intervals
+when comparing systems; cumulative time depends on the number of completed cases and is not concurrent
+wall-clock runtime.
 
 ## 9. Threats to validity
 

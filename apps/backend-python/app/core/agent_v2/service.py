@@ -31,7 +31,7 @@ class AgentV2Service:
         self.conversation_memory_service = conversation_memory_service or ConversationMemoryService()
         self.query_understanding = query_understanding or QueryUnderstandingNode()
         self.evidence_answer = evidence_answer or EvidenceAnswerNode()
-        self.critic = critic or CriticNode()
+        self.critic = critic or CriticNode(llm_service=self.query_understanding.llm_service)
         self.graph = graph or AgentV2Graph(
             query_planner=self.query_understanding,
             evidence_answer_agent=self.evidence_answer,
@@ -73,8 +73,12 @@ class AgentV2Service:
                 "asked_missing_fact_keys": memory.asked_missing_fact_keys if use_memory_context else [],
                 "messages": [],
                 "tool_results": [],
+                "retrieval_passes": [],
+                "active_pass_id": "initial",
                 "retry_count": 0,
                 "revision_count": 0,
+                "retrieval_retry_count": 0,
+                "answer_revision_count": 0,
                 "node_traces": [],
             },
             context=AgentV2RuntimeContext(

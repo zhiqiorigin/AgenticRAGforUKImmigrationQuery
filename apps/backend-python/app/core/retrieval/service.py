@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import re
 from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
@@ -7,6 +8,7 @@ from app.core.retrieval.bm25 import BM25Document, BM25Scorer, tokenize
 from app.core.retrieval.query_expansion import expand_retrieval_query
 from app.core.retrieval.reranker import RetrievalReranker
 from app.core.retrieval.pipeline import RetrievalPipelineConfig
+from app.core.retrieval.route_registry import DEFAULT_ROUTE_REGISTRY
 from app.models.document_chunk import DocumentChunk
 from app.models.source_document import SourceDocument
 
@@ -51,6 +53,7 @@ class RetrievalService:
         knowledge_base_id: str | None = None,
         category: str | None = None,
         namespace: str | None = None,
+        route_id: str | None = None,
     ) -> list[RetrievalResult]:
         response = await self.search_with_trace(
             db=db,
@@ -59,6 +62,7 @@ class RetrievalService:
             knowledge_base_id=knowledge_base_id,
             category=category,
             namespace=namespace,
+            route_id=route_id,
         )
         return response.results
 
@@ -70,6 +74,7 @@ class RetrievalService:
         knowledge_base_id: str | None = None,
         category: str | None = None,
         namespace: str | None = None,
+        route_id: str | None = None,
     ) -> RetrievalSearchResponse:
         retrieval_query = expand_retrieval_query(query)
         query_embedding = await self.embedding_service.embed_query(retrieval_query)
@@ -114,8 +119,27 @@ class RetrievalService:
                     limit=self.pipeline_config.bm25_candidate_limit,
                 )
             )
-        rows_by_id = self._merge_candidate_rows(vector_rows=vector_rows, lexical_rows=lexical_rows)
+        route_title_markers = self._route_title_markers(query, route_id=route_id)
+        route_title_rows = self._route_title_candidate_rows(
+            db=db,
+            title_markers=route_title_markers,
+            knowledge_base_id=knowledge_base_id,
+            limit=min(self.pipeline_config.bm25_candidate_limit, 12),
+        )
+        canonical_route_id = self._normalize_route_id(route_id)
+        route_identity_rows = self._route_identity_candidate_rows(
+            db=db,
+            route_id=canonical_route_id,
+            knowledge_base_id=knowledge_base_id,
+            limit=min(self.pipeline_config.bm25_candidate_limit, 12),
+        )
+        rows_by_id = self._merge_candidate_rows(
+            vector_rows=vector_rows,
+            lexical_rows=[*lexical_rows, *route_title_rows, *route_identity_rows],
+        )
         rows = list(rows_by_id.values())
+        route_title_ids = {str(row.id) for row in route_title_rows}
+        route_identity_ids = {str(row.id) for row in route_identity_rows}
 
         bm25_scores = self.bm25.score(
             query=retrieval_query,
@@ -154,17 +178,22 @@ class RetrievalService:
                 section_path=(row.metadata_json or {}).get("section_path", []),
                 section_title=row.section_title,
                 content=row.content,
-                score=self.reranker.score(
-                    query=retrieval_query,
-                    title=row.title,
-                    distance=getattr(row, "distance", None),
-                    vector_rank=vector_ranks.get(str(row.id)),
-                    bm25_rank=bm25_ranks.get(str(row.id)),
-                    bm25_score=bm25_scores.get(str(row.id), 0.0),
-                    topic_name=(row.metadata_json or {}).get("topic_name"),
-                    section_title=row.section_title,
-                    category_path=(row.metadata_json or {}).get("category_path", []),
-                    section_path=(row.metadata_json or {}).get("section_path", []),
+                score=round(
+                    self.reranker.score(
+                        query=retrieval_query,
+                        title=row.title,
+                        distance=getattr(row, "distance", None),
+                        vector_rank=vector_ranks.get(str(row.id)),
+                        bm25_rank=bm25_ranks.get(str(row.id)),
+                        bm25_score=bm25_scores.get(str(row.id), 0.0),
+                        topic_name=(row.metadata_json or {}).get("topic_name"),
+                        section_title=row.section_title,
+                        category_path=(row.metadata_json or {}).get("category_path", []),
+                        section_path=(row.metadata_json or {}).get("section_path", []),
+                    )
+                    + self._route_title_boost(str(row.id), route_title_ids)
+                    + self._route_identity_boost(str(row.id), route_identity_ids),
+                    4,
                 ),
                 vector_rank=vector_ranks.get(str(row.id)),
                 bm25_rank=bm25_ranks.get(str(row.id)),
@@ -197,6 +226,16 @@ class RetrievalService:
                 }
                 for chunk_id, rank in sorted(bm25_ranks.items(), key=lambda item: item[1])
                 if bm25_scores.get(chunk_id, 0.0) > 0
+            ],
+            "route_title_hints": route_title_markers,
+            "route_title_candidates": [
+                self._candidate_trace(row, stage="route_title", rank=rank)
+                for rank, row in enumerate(route_title_rows, start=1)
+            ],
+            "canonical_route_id": canonical_route_id,
+            "route_identity_candidates": [
+                self._candidate_trace(row, stage="route_identity", rank=rank)
+                for rank, row in enumerate(route_identity_rows, start=1)
             ],
             "merged_candidate_ids": list(rows_by_id),
             "reranked_candidates": [
@@ -288,6 +327,87 @@ class RetrievalService:
         if not retrieval_category:
             return [None]
         return [retrieval_category]
+
+    def _route_title_candidate_rows(
+        self,
+        *,
+        db: Session,
+        title_markers: list[str],
+        knowledge_base_id: str | None,
+        limit: int,
+    ):
+        """Find known GOV.UK route pages across imperfect taxonomy labels."""
+
+        if not title_markers:
+            return []
+        query_obj = (
+            db.query(
+                DocumentChunk.id,
+                DocumentChunk.document_id,
+                SourceDocument.title,
+                DocumentChunk.url,
+                DocumentChunk.category,
+                DocumentChunk.metadata_json,
+                DocumentChunk.section_title,
+                DocumentChunk.content,
+            )
+            .join(SourceDocument, SourceDocument.id == DocumentChunk.document_id)
+            .filter(or_(*(SourceDocument.title.ilike(f"%{marker}%") for marker in title_markers)))
+        )
+        if knowledge_base_id:
+            query_obj = query_obj.filter(DocumentChunk.knowledge_base_id == knowledge_base_id)
+        return query_obj.limit(limit).all()
+
+    def _route_identity_candidate_rows(
+        self,
+        *,
+        db: Session,
+        route_id: str | None,
+        knowledge_base_id: str | None,
+        limit: int,
+    ):
+        """Recover exact GOV.UK route pages without opening a global semantic fallback."""
+
+        if route_id is None:
+            return []
+        route_path = f"%/{route_id}%"
+        query_obj = (
+            db.query(
+                DocumentChunk.id,
+                DocumentChunk.document_id,
+                SourceDocument.title,
+                DocumentChunk.url,
+                DocumentChunk.category,
+                DocumentChunk.metadata_json,
+                DocumentChunk.section_title,
+                DocumentChunk.content,
+            )
+            .join(SourceDocument, SourceDocument.id == DocumentChunk.document_id)
+            .filter(
+                (DocumentChunk.url.ilike(route_path))
+                | (SourceDocument.url.ilike(route_path))
+            )
+        )
+        if knowledge_base_id:
+            query_obj = query_obj.filter(DocumentChunk.knowledge_base_id == knowledge_base_id)
+        return query_obj.limit(limit).all()
+
+    def _normalize_route_id(self, route_id: str | None) -> str | None:
+        if not route_id:
+            return None
+        normalized = route_id.strip().lower()
+        if len(normalized) > 120 or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", normalized) is None:
+            return None
+        return normalized
+
+    def _route_title_markers(self, query: str, route_id: str | None = None) -> list[str]:
+        return DEFAULT_ROUTE_REGISTRY.title_markers(question=query, route_id=route_id)
+
+    def _route_title_boost(self, chunk_id: str, route_title_ids: set[str]) -> float:
+        return 0.5 if chunk_id in route_title_ids else 0.0
+
+    def _route_identity_boost(self, chunk_id: str, route_identity_ids: set[str]) -> float:
+        return 0.75 if chunk_id in route_identity_ids else 0.0
 
     def _build_lexical_text(
         self,

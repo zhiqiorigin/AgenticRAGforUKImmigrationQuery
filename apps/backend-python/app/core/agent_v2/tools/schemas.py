@@ -18,6 +18,20 @@ class SearchToolInput(BaseModel):
         default=None,
         description="The UK immigration route namespace supplied by the retrieval plan.",
     )
+    route_id: str | None = Field(
+        default=None,
+        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
+        description="Canonical GOV.UK route or category identity approved by the retrieval plan.",
+    )
+
+
+class SectionLookupInput(SearchToolInput):
+    section: str | None = Field(default=None, description="A policy-approved GOV.UK section family.")
+
+
+class SamePageExpandInput(BaseModel):
+    source_id: str = Field(description="A chunk ID already accepted from the active retrieval pass.")
+    direction: str = Field(default="both", pattern="^(before|after|both)$")
 
 
 @dataclass
@@ -27,6 +41,7 @@ class ToolExecutionResult:
     rule_evidence: RuleEvidence | None = None
     trace: ToolCallTrace | None = None
     tool_call_id: str | None = None
+    pass_id: str = "initial"
 
     def message_content(self) -> str:
         return json.dumps(
@@ -45,6 +60,7 @@ def tool_result_command(
     runtime: ToolRuntime[object, dict],
 ) -> Command:
     result.tool_call_id = runtime.tool_call_id
+    result.pass_id = runtime.state.get("active_pass_id", "initial")
     return Command(
         update={
             "tool_results": [result],

@@ -46,12 +46,35 @@ class QueryUnderstandingNode:
 
     @trace_node("query_understanding")
     async def __call__(self, state: AgentV2GraphState) -> dict:
+        retry = state.get("retrieval_retry_count", 0) > 0
+        if retry and state.get("query_plan") and state.get("evidence_gap"):
+            query_plan = state["query_plan"]
+            gap = state["evidence_gap"]
+            retrieval_plan = RetrievalPlan(
+                primary_namespace=gap.allowed_route,
+                route_id=gap.allowed_route_id or query_plan.route_id,
+                semantic_queries=[gap.retry_query],
+                lexical_queries=[state["question"]],
+                section_targets=[gap.missing_section] if gap.missing_section else [],
+                fallback_used=True,
+                allow_global_fallback=False,
+                fallback_reason=gap.reason,
+            )
+            return {
+                "retrieval_plan": retrieval_plan,
+                "tool_queue": build_tool_queue(
+                    query_plan=query_plan,
+                    retrieval_plan=retrieval_plan,
+                    retry=True,
+                    evidence_gap=gap,
+                ),
+            }
         query_plan, retrieval_plan, tool_queue = self.plan(
             question=state["question"],
             category=state.get("category"),
             known_facts=state.get("known_facts"),
             prior_intent=state.get("prior_intent"),
-            retry=state.get("retry_count", 0) > 0,
+            retry=False,
         )
         if query_plan.route_confidence == "low" and not state.get("category"):
             dynamic = await self.dynamic_route_planner.plan(question=state["question"])
@@ -63,6 +86,7 @@ class QueryUnderstandingNode:
             query_plan = replace(
                 query_plan,
                 category=dynamic.category,
+                route_id=query_plan.route_id or dynamic.category,
                 route_namespace=dynamic.namespace,
                 missing_facts=missing_facts,
                 required_facts=missing_facts,
@@ -73,12 +97,12 @@ class QueryUnderstandingNode:
             retrieval_plan = self._build_retrieval_plan(
                 question=state["question"],
                 query_plan=query_plan,
-                retry=state.get("retry_count", 0) > 0,
+                retry=False,
             )
             tool_queue = build_tool_queue(
                 query_plan=query_plan,
                 retrieval_plan=retrieval_plan,
-                retry=state.get("retry_count", 0) > 0,
+                retry=False,
             )
         return {
             "query_plan": query_plan,
@@ -143,6 +167,7 @@ class QueryUnderstandingNode:
             category=selected_category,
             intent=intent,
             route=route_hint.namespace,
+            route_id=route_hint.namespace or selected_category,
             route_namespace=self.namespace_registry.normalize(route_hint.namespace),
             facts=facts,
             missing_facts=missing_facts,
@@ -176,12 +201,13 @@ class QueryUnderstandingNode:
         )
         return RetrievalPlan(
             primary_namespace=primary_namespace,
+            route_id=query_plan.route_id,
             alternate_namespaces=alternate_namespaces,
             semantic_queries=[rewritten],
             lexical_queries=[question],
             section_targets=[],
             fallback_used=retry,
-            allow_global_fallback=primary_namespace is not None and not query_plan.requires_clarification,
+            allow_global_fallback=False,
             fallback_reason="scoped_evidence_insufficient" if retry else None,
         )
 
