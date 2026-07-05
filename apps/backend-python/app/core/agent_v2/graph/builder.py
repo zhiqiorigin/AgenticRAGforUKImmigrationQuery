@@ -4,6 +4,7 @@ from app.core.agent_v2.graph.nodes.critic import CriticNode
 from app.core.agent_v2.graph.nodes.evidence_answer import EvidenceAnswerNode
 from app.core.agent_v2.graph.nodes.evidence_review import EvidenceReviewNode
 from app.core.agent_v2.graph.nodes.query_understanding import QueryUnderstandingNode
+from app.core.agent_v2.graph.nodes.scope_decision import ScopeDecisionNode, ScopeResponseNode
 from app.core.agent_v2.graph.nodes.final_response import FinalResponseNode
 from app.core.agent_v2.graph.nodes.tool_execution import (
     advance_tool_queue,
@@ -13,6 +14,7 @@ from app.core.agent_v2.graph.nodes.tool_execution import (
 from app.core.agent_v2.graph.nodes.tool_dispatch import ToolDispatchNode
 from app.core.agent_v2.graph.routes import (
     route_after_evidence_review,
+    route_after_scope_decision,
     route_after_tool_execution,
     route_after_understanding,
     route_critic,
@@ -37,6 +39,8 @@ class AgentV2Graph:
 
     def _build(self, *, evidence_answer_agent: EvidenceAnswerNode, critic_agent: CriticNode):
         builder = StateGraph(AgentV2GraphState, context_schema=AgentV2RuntimeContext)
+        builder.add_node("scope_decision", ScopeDecisionNode())
+        builder.add_node("scope_response", ScopeResponseNode())
         builder.add_node("query_understanding", self.query_planner)
         builder.add_node("tool_dispatch", ToolDispatchNode())
         builder.add_node("tool_execution", build_tool_execution_node())
@@ -49,7 +53,13 @@ class AgentV2Graph:
         builder.add_node("prepare_answer_revision", self._prepare_answer_revision)
         builder.add_node("final_response", FinalResponseNode())
 
-        builder.add_edge(START, "query_understanding")
+        builder.add_edge(START, "scope_decision")
+        builder.add_conditional_edges(
+            "scope_decision",
+            route_after_scope_decision,
+            {"continue": "query_understanding", "stop": "scope_response"},
+        )
+        builder.add_edge("scope_response", "final_response")
         builder.add_conditional_edges(
             "query_understanding",
             route_after_understanding,

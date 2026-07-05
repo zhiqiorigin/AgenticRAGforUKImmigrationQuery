@@ -3,7 +3,6 @@ from langgraph.types import Command
 
 from app.core.agent_v2.runtime.context import AgentV2RuntimeContext
 from app.core.agent_v2.tools.schemas import (
-    SamePageExpandInput,
     SearchToolInput,
     SectionLookupInput,
     ToolExecutionResult,
@@ -31,6 +30,8 @@ async def route_search(
         knowledge_base_id=context.knowledge_base_id,
         namespace=safe_namespace,
         route_id=safe_route_id,
+        allow_global_fallback=plan.allow_global_fallback,
+        retrieval_profile=plan.retrieval_profile,
     )
     return tool_result_command(
         ToolExecutionResult(candidates=results, citations=citations, trace=trace),
@@ -61,29 +62,7 @@ async def section_lookup(
         namespace=namespace,
         route_id=route_id,
         section=section,
-    )
-    return tool_result_command(
-        ToolExecutionResult(candidates=results, citations=citations, trace=trace),
-        runtime,
-    )
-
-
-@tool(args_schema=SamePageExpandInput)
-async def same_page_expand(
-    source_id: str,
-    direction: str,
-    runtime: ToolRuntime[AgentV2RuntimeContext, dict],
-) -> Command:
-    """Expand adjacent chunks only from a source in the active EvidencePack."""
-    evidence_pack = runtime.state.get("evidence_pack")
-    accepted_ids = {item.source_id for item in evidence_pack.accepted_citations} if evidence_pack else set()
-    if source_id not in accepted_ids:
-        raise ValueError("same_page_expand requires an accepted source_id")
-    context: AgentV2RuntimeContext = runtime.context
-    results, citations, trace = await context.search_tools.same_page_expand(
-        db=context.db,
-        source_id=source_id,
-        direction=direction,
+        retrieval_profile=plan.retrieval_profile,
     )
     return tool_result_command(
         ToolExecutionResult(candidates=results, citations=citations, trace=trace),

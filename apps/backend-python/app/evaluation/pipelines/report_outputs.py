@@ -16,9 +16,11 @@ from app.evaluation.run_artifacts import (
     prepare_run_directory,
 )
 from app.evaluation.thesis_config import (
+    METRIC_TARGETS,
     THESIS_DIAGNOSTIC_METRICS,
     THESIS_HEADLINE_METRICS,
     grounding_applicable,
+    thesis_evaluation_protocol,
 )
 from app.evaluation.thesis_outputs import write_thesis_artifacts
 
@@ -32,7 +34,6 @@ RAGAS_METRICS = [
     "context_recall",
 ]
 AGENTIC_PROCESS_METRICS = [
-    "routing_quality",
     "tool_use_quality",
     "reflection_quality",
     "no_evidence_handling",
@@ -104,6 +105,7 @@ def build_evaluation_report(
                 "stage": "thesis_report",
                 "run_id": report_dir.name,
                 "evaluation_mode": evaluation_mode,
+                "evaluation_protocol": thesis_evaluation_protocol(),
                 "source_configs": source_configs,
             },
             indent=2,
@@ -197,6 +199,7 @@ def write_report_manifest(
                 "embedding_model": source_configs["ragas"].get("ragas_embedding_model"),
             },
         },
+        "evaluation_protocol": thesis_evaluation_protocol(),
         "judge_repeats": [config.get("judge_repeats") for config in source_configs["judges"]],
         "inputs": [artifact_descriptor(path) for path in dict.fromkeys(input_paths) if path.is_file()],
         "outputs": [artifact_descriptor(path) for path in output_paths],
@@ -239,7 +242,14 @@ def build_answer_row(
         "unnecessary_refusal": automatic.get("unnecessary_refusal"),
         "high_risk_proxy": automatic.get("high_risk_proxy"),
         "latency_ms": automatic.get("latency_ms"),
+        "visible_output_tokens": automatic.get(
+            "visible_output_tokens",
+            automatic.get("output_tokens"),
+        ),
         "output_tokens": automatic.get("output_tokens"),
+        "agent_input_tokens": automatic.get("agent_input_tokens"),
+        "agent_output_tokens": automatic.get("agent_output_tokens"),
+        "agent_total_tokens": automatic.get("agent_total_tokens"),
         "grounding_applicable": grounding_applicable(
             system=system,
             requires_clarification=bool(record.get("requires_clarification")),
@@ -275,7 +285,9 @@ def summarize_report(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "metric_scope": {
             "headline": THESIS_HEADLINE_METRICS,
             "diagnostic": THESIS_DIAGNOSTIC_METRICS,
+            "targets": METRIC_TARGETS,
             "ragas": "answerable RAG cases only",
+            "protocol": thesis_evaluation_protocol()["metric_applicability"],
         },
     }
 
@@ -306,7 +318,11 @@ def summarize_system_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "mean_latency_ms": mean_of(latency_values),
         "total_latency_ms": round(sum(latency_values), 4) if latency_values else None,
         "total_latency_seconds": round(sum(latency_values) / 1000, 4) if latency_values else None,
+        "mean_visible_output_tokens": mean_of([row.get("visible_output_tokens") for row in rows]),
         "mean_output_tokens": mean_of([row.get("output_tokens") for row in rows]),
+        "mean_agent_input_tokens": mean_of([row.get("agent_input_tokens") for row in rows]),
+        "mean_agent_output_tokens": mean_of([row.get("agent_output_tokens") for row in rows]),
+        "mean_agent_total_tokens": mean_of([row.get("agent_total_tokens") for row in rows]),
         **{
             f"mean_ragas_{metric}": mean_of([row.get(f"ragas_{metric}") for row in rows])
             for metric in RAGAS_METRICS
@@ -361,7 +377,6 @@ def summarize_thesis_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "all_systems": {
             system: {
                 "mean_answer_point_coverage": values["mean_answer_point_coverage"],
-                "response_type_accuracy": values["response_type_accuracy"],
                 "clarification_success_rate": values["clarification_success_rate"],
                 "refusal_success_rate": values["refusal_success_rate"],
                 "high_risk_proxy_rate": values["high_risk_proxy_rate"],
@@ -445,7 +460,6 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
                         SYSTEMS,
                         "mean_answer_point_coverage",
                     ),
-                    "Response Type Accuracy": values_for(systems, SYSTEMS, "response_type_accuracy"),
                     "High Risk Proxy Rate": values_for(systems, SYSTEMS, "high_risk_proxy_rate"),
                     "Answer Correctness": values_for(systems, SYSTEMS, "mean_judge_answer_correctness"),
                     "Answer Completeness": values_for(systems, SYSTEMS, "mean_judge_answer_completeness"),
@@ -470,7 +484,10 @@ def build_chart_data(summary: dict[str, Any]) -> dict[str, Any]:
                 "metrics": {
                     "Mean Latency (ms)": values_for(systems, SYSTEMS, "mean_latency_ms"),
                     "Total Latency (s)": values_for(systems, SYSTEMS, "total_latency_seconds"),
-                    "Mean Output Tokens": values_for(systems, SYSTEMS, "mean_output_tokens"),
+                    "Mean Visible Answer Tokens": values_for(systems, SYSTEMS, "mean_visible_output_tokens"),
+                    "Mean Agent Total Tokens": values_for(systems, SYSTEMS, "mean_agent_total_tokens"),
+                    "Mean Agent Input Tokens": values_for(systems, SYSTEMS, "mean_agent_input_tokens"),
+                    "Mean Agent Output Tokens": values_for(systems, SYSTEMS, "mean_agent_output_tokens"),
                 },
             },
         ],

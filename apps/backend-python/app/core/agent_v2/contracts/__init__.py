@@ -5,7 +5,9 @@ from app.core.agent_v2.contracts.decisions import (
     EvidenceGateVerdict,
     ReflectionDecision,
     ReflectionVerdict,
+    ScopeRouteDecision,
 )
+from app.core.agent_v2.contracts.agent_io import AgentIORecord, AgentName
 from app.core.agent_v2.contracts.evidence import (
     AnswerType,
     DraftAnswer,
@@ -22,17 +24,22 @@ from app.core.agent_v2.contracts.plans import (
     AnswerRequirement,
     QueryPlan,
     RetrievalPlan,
+    RetrievalProfile,
+    RetrievalTarget,
 )
 from app.core.agent_v2.runtime.tracing import ToolCallTrace
 
 __all__ = [
     "AnswerType",
+    "AgentIORecord",
+    "AgentName",
     "CriticDecision",
     "CriticVerdict",
     "EvidenceGateDecision",
     "EvidenceGateVerdict",
     "ReflectionDecision",
     "ReflectionVerdict",
+    "ScopeRouteDecision",
     "DraftAnswer",
     "EvidencePack",
     "EvidenceGap",
@@ -44,6 +51,8 @@ __all__ = [
     "QueryPlan",
     "RetrievalBundle",
     "RetrievalPlan",
+    "RetrievalProfile",
+    "RetrievalTarget",
     "RuleEvidence",
     "ToolCallTrace",
 ]

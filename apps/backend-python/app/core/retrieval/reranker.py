@@ -19,6 +19,8 @@ class RetrievalReranker:
         section_title: str | None = None,
         category_path: list[str] | None = None,
         section_path: list[str] | None = None,
+        content: str | None = None,
+        retrieval_profile: object | None = None,
     ) -> float:
         metadata_text = " ".join(
             part
@@ -34,15 +36,20 @@ class RetrievalReranker:
         vector_score = 1 - float(distance) if distance is not None else 0.0
         lexical_score = min(bm25_score / 10, 1.0)
         fused_rank_score = self._rrf_score(vector_rank) + self._rrf_score(bm25_rank)
-        return round(
-            (0.7 * vector_score)
-            + (0.2 * lexical_score)
-            + (10 * fused_rank_score)
-            + self._title_boost(query, metadata_text)
+        metadata_score = (
+            self._title_boost(query, metadata_text)
             + self._intent_section_boost(query=query, metadata_text=metadata_text)
             + self._section_path_boost(query=query, section_path=section_path or [])
             + self._route_specific_adjustment(query=query, metadata_text=metadata_text)
-            - self._generic_route_intent_mismatch_penalty(query=query, metadata_text=metadata_text),
+            - self._generic_route_intent_mismatch_penalty(query=query, metadata_text=metadata_text)
+        )
+        passage_score = self._passage_relevance_boost(query=query, content=content or "")
+        return round(
+            (self._profile_weight(retrieval_profile, "vector_weight", 0.7) * vector_score)
+            + (self._profile_weight(retrieval_profile, "bm25_weight", 0.2) * lexical_score)
+            + (10 * fused_rank_score)
+            + (self._profile_weight(retrieval_profile, "metadata_weight", 1.0) * metadata_score)
+            + (self._profile_weight(retrieval_profile, "passage_weight", 1.0) * passage_score),
             4,
         )
 
@@ -82,6 +89,13 @@ class RetrievalReranker:
         if rank is None:
             return 0.0
         return 1 / (self.rrf_k + rank)
+
+    def _profile_weight(self, retrieval_profile: object | None, name: str, fallback: float) -> float:
+        value = getattr(retrieval_profile, name, fallback)
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return fallback
 
     def _generic_route_intent_mismatch_penalty(self, *, query: str, metadata_text: str) -> float:
         query_text = query.lower()
@@ -711,6 +725,32 @@ class RetrievalReranker:
             if any(term in metadata for term in ["family visa", "partner", "fiance", "fiancee"]):
                 boost += 0.12
         return max(min(boost, 0.2), -0.16)
+
+    def _passage_relevance_boost(self, *, query: str, content: str) -> float:
+        if not content:
+            return 0.0
+
+        query_tokens = self._tokens(query)
+        if not query_tokens:
+            return 0.0
+
+        content_text = content.lower()
+        content_tokens = set(self._tokens(content_text))
+        if not content_tokens:
+            return 0.0
+
+        query_token_set = set(query_tokens)
+        overlap = len(query_token_set & content_tokens)
+        overlap_boost = min((overlap / len(query_token_set)) * 0.18, 0.18)
+
+        phrase_boost = 0.0
+        for width in (3, 2):
+            for index in range(0, max(len(query_tokens) - width + 1, 0)):
+                phrase = " ".join(query_tokens[index : index + width])
+                if phrase in content_text:
+                    phrase_boost += 0.035 if width == 2 else 0.055
+
+        return min(overlap_boost + phrase_boost, 0.26)
 
     def _tokens(self, value: str) -> list[str]:
         stopwords = {"what", "with", "visa", "the", "and", "for", "can", "need", "does", "apply"}

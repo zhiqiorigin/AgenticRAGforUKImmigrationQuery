@@ -14,7 +14,17 @@ def is_allowed_extension(path: str) -> bool:
     blocked_ext = (".pdf", ".csv", ".doc", ".docx", ".xlsx", ".ods")
     if path.endswith(blocked_ext):
         return False
+    if path.endswith((".uk", ".ru")):
+        return False
     if path.endswith("/print"):
+        return False
+    return True
+
+
+def is_allowed_content_path(path: str) -> bool:
+    if not is_allowed_extension(path):
+        return False
+    if path.startswith("/check-uk-visa/"):
         return False
     return True
 
@@ -31,14 +41,17 @@ def is_relevant_second_level_path(path: str, root_path: str) -> bool:
         "immigration",
         "asylum",
         "settle",
+        "indefinite-leave",
+        "leave-to-remain",
         "citizen",
         "appeal",
         "ukraine",
+        "permission",
         "study",
         "work",
         "rent",
         "family",
-        "leave-to-remain",
+        "talent",
     ]
     return any(token in path for token in keywords)
 
@@ -92,7 +105,6 @@ def extract_second_level_links(response, top_root: str | None) -> list[str]:
         "/search",
         "/help",
         "/contact",
-        "/guidance",
     ]
     seen: set[str] = set()
     results: list[str] = []
@@ -112,7 +124,7 @@ def extract_second_level_links(response, top_root: str | None) -> list[str]:
             continue
         if not is_strict_second_level_candidate(path, root_path):
             continue
-        if not is_allowed_extension(path):
+        if not is_allowed_content_path(path):
             continue
         if full_url in seen:
             continue
@@ -138,7 +150,7 @@ def should_follow(
         return False
     if not path or path == "/":
         return False
-    if not is_allowed_extension(path):
+    if not is_allowed_content_path(path):
         return False
     if next_level > max_branch_depth:
         return False
@@ -160,6 +172,10 @@ def should_follow(
                 tokens = ["sponsor", "sponsorship", "student", "study", "visa"]
                 return any(token in current_path for token in tokens)
 
+        top_path = urlparse(top_root).path.rstrip("/").lower() if top_root else ""
+        if is_strict_second_level_candidate(current_path, top_path):
+            return True
+
         return False
 
     return path.startswith("/browse/visas-immigration")
@@ -176,7 +192,6 @@ def is_strict_second_level_candidate(path: str, root_path: str) -> bool:
         "search",
         "help",
         "contact",
-        "guidance",
         "service-manual",
         "performance",
     }
@@ -207,7 +222,10 @@ def is_strict_second_level_candidate(path: str, root_path: str) -> bool:
     if not tokens:
         return is_relevant_second_level_path(path, root_path)
 
-    return any(token in first_segment for token in tokens)
+    return any(token in first_segment for token in tokens) or is_relevant_second_level_path(
+        path,
+        root_path,
+    )
 
 
 def _slug_tokens(root_path: str) -> list[str]:

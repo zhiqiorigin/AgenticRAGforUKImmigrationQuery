@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core.retrieval.pipeline import RetrievalEvidenceSelector, RetrievalPipelineConfig
+from app.core.agent_v2.contracts import RetrievalProfile
 from app.core.retrieval.reranker import RetrievalReranker
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
 from app.core.retrieval.route_support import RouteEvidenceMatcher
@@ -162,6 +163,46 @@ def test_canonical_route_identity_is_validated_and_receives_stronger_boost():
     assert service._route_identity_boost("adjacent-page", {"route-page"}) == 0.0
 
 
+def test_final_candidate_gate_rejects_weak_dense_and_lexical_route_boost():
+    service = RetrievalService.__new__(RetrievalService)
+    weak_route_child = _retrieval_result(
+        "paid-engagement",
+        "https://www.gov.uk/standard-visitor/paid-engagement-event",
+    )
+    weak_route_child.vector_rank = 22
+    weak_route_child.bm25_rank = 30
+
+    assert service._passes_final_candidate_gate(
+        result=weak_route_child,
+        route_id="standard-visitor",
+        constraint_ids=set(),
+    ) is False
+
+
+def test_final_candidate_gate_keeps_strong_bm25_or_exact_route_hits():
+    service = RetrievalService.__new__(RetrievalService)
+    strong_bm25 = _retrieval_result(
+        "student-documents",
+        "https://www.gov.uk/student-visa/documents-you-must-provide",
+    )
+    strong_bm25.vector_rank = 28
+    strong_bm25.bm25_rank = 1
+    exact_route = _retrieval_result("visitor-overview", "https://www.gov.uk/standard-visitor")
+    exact_route.vector_rank = 30
+    exact_route.bm25_rank = 40
+
+    assert service._passes_final_candidate_gate(
+        result=strong_bm25,
+        route_id="student-visa",
+        constraint_ids=set(),
+    ) is True
+    assert service._passes_final_candidate_gate(
+        result=exact_route,
+        route_id="standard-visitor",
+        constraint_ids=set(),
+    ) is True
+
+
 def test_namespace_registry_rejects_unknown_values_without_converting_them_to_global():
     registry = RetrievalNamespaceRegistry()
 
@@ -178,6 +219,25 @@ def test_retrieval_pipeline_uses_explicit_bounded_stage_limits():
     assert config.bm25_candidate_limit == 40
     assert config.rerank_limit == 8
     assert config.evidence_limit == 5
+
+
+def test_retrieval_profile_limits_override_default_stage_limits():
+    service = RetrievalService.__new__(RetrievalService)
+    profile = RetrievalProfile(
+        name="fee_or_deadline",
+        vector_weight=0.2,
+        bm25_weight=0.5,
+        metadata_weight=0.2,
+        passage_weight=0.1,
+        constraint_weight=0.1,
+        vector_candidate_limit=11,
+        bm25_candidate_limit=13,
+        rerank_limit=3,
+    )
+
+    assert service._profile_limit(profile, "vector_candidate_limit", 30) == 11
+    assert service._profile_limit(profile, "bm25_candidate_limit", 40) == 13
+    assert service._profile_limit(profile, "rerank_limit", 8) == 3
 
 
 def test_retrieval_candidate_merge_deduplicates_vector_and_bm25_rows():
@@ -212,11 +272,47 @@ def test_evidence_selector_enforces_budget_and_source_diversity():
     ] == ["one", "three", "four"]
 
 
+def test_evidence_selector_prefers_exact_route_identity_within_budget():
+    selector = RetrievalEvidenceSelector(
+        RetrievalPipelineConfig(evidence_limit=1, max_evidence_per_url=1)
+    )
+    adjacent = _retrieval_result_with_content(
+        "adjacent",
+        "https://www.gov.uk/seasonal-worker-visa",
+        title="Seasonal Worker visa",
+        content="Seasonal Worker applicants can do horticulture work.",
+    )
+    target = _retrieval_result_with_content(
+        "target",
+        "https://www.gov.uk/skilled-worker-visa/your-job",
+        title="Skilled Worker visa: Your job",
+        content="You must meet the Skilled Worker salary requirements.",
+    )
+
+    selected = selector.select(
+        question="What salary requirements apply for a Skilled Worker visa?",
+        results=[adjacent, target],
+        route_id="skilled-worker-visa",
+    )
+
+    assert [result.chunk_id for result in selected] == ["target"]
+
+
 def _retrieval_result(chunk_id: str, url: str) -> RetrievalResult:
+    return _retrieval_result_with_content(chunk_id, url, title=chunk_id, content=chunk_id)
+
+
+def _retrieval_result_with_content(
+    chunk_id: str,
+    url: str,
+    *,
+    title: str,
+    content: str,
+) -> RetrievalResult:
     return RetrievalResult(
         chunk_id=chunk_id,
         document_id=f"doc-{chunk_id}",
-        title=chunk_id,
+        title=title,
         url=url,
         category="work-visas",
         topic_name="Work in the UK",
@@ -224,7 +320,7 @@ def _retrieval_result(chunk_id: str, url: str) -> RetrievalResult:
         category_path=["work-visas"],
         section_path=[chunk_id],
         section_title=chunk_id,
-        content=chunk_id,
+        content=content,
         score=1.0,
     )
 
@@ -293,6 +389,38 @@ def test_route_support_flags_seasonal_worker_as_adjacent_for_skilled_worker_docu
     ) is True
 
 
+def test_route_support_requires_specific_skilled_worker_identity_for_sponsor_answers():
+    matcher = RouteEvidenceMatcher()
+    evidence = [
+        Citation(
+            source_id="creative-1",
+            title="Creative Worker visa (Temporary Work)",
+            url="https://www.gov.uk/creative-worker-visa/eligibility",
+            category="work-visas",
+            topic_name="Work in the UK",
+            topic_slug="work-visas",
+            category_path=["Work in the UK", "Creative Worker visa (Temporary Work)"],
+            section_path=["Eligibility", "Certificate of sponsorship"],
+            section_title="Certificate of sponsorship",
+            snippet="You need a certificate of sponsorship reference number before you can apply.",
+            score=0.9,
+        )
+    ]
+
+    assert matcher.supports_route(
+        category="work-visas",
+        question="Do I need a licensed sponsor for a Skilled Worker visa?",
+        evidence=evidence,
+        route_id="skilled-worker-visa",
+    ) is False
+    assert matcher.has_adjacent_only(
+        category="work-visas",
+        question="Do I need a licensed sponsor for a Skilled Worker visa?",
+        evidence=evidence,
+        route_id="skilled-worker-visa",
+    ) is True
+
+
 def test_route_support_accepts_standard_visitor_study_evidence():
     matcher = RouteEvidenceMatcher()
     evidence = [
@@ -310,6 +438,40 @@ def test_route_support_accepts_standard_visitor_study_evidence():
         category="tourist-short-stay-visas",
         question="Can I study a recreational course on a Standard Visitor visa?",
         evidence=evidence,
+    ) is True
+
+
+def test_route_support_rejects_paid_engagement_for_standard_visitor_holiday():
+    matcher = RouteEvidenceMatcher()
+    evidence = [
+        Citation(
+            source_id="paid-engagement-1",
+            title="Visit the UK as a Standard Visitor Visit for a paid engagement or event",
+            url="https://www.gov.uk/standard-visitor/paid-engagement-event",
+            category="tourist-short-stay-visas",
+            topic_name="Visit the UK",
+            topic_slug="tourist-short-stay-visas",
+            category_path=["Visit the UK"],
+            section_path=["Lecturers"],
+            section_title="Lecturers",
+            snippet="You can be paid to give a lecture or series of lectures about your area of expertise.",
+            score=0.9,
+        )
+    ]
+
+    question = "I want to visit the UK for a holiday and maybe see friends. Is the Standard Visitor route the right place to start?"
+
+    assert matcher.supports_route(
+        category="tourist-short-stay-visas",
+        question=question,
+        evidence=evidence,
+        route_id="standard-visitor",
+    ) is False
+    assert matcher.has_adjacent_only(
+        category="tourist-short-stay-visas",
+        question=question,
+        evidence=evidence,
+        route_id="standard-visitor",
     ) is True
 
 

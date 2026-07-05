@@ -67,6 +67,7 @@ class AgentState(BaseModel):
     revision_count: int = 0
     run_trace: dict[str, Any] = Field(default_factory=dict)
     node_traces: list[dict[str, Any]] = Field(default_factory=list)
+    agent_io_trace: list[dict[str, Any]] = Field(default_factory=list)
     token_usage: dict[str, int] = Field(default_factory=dict)
 
 

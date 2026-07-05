@@ -7,7 +7,7 @@ from app.core.retrieval.service import RetrievalResult
 from app.schemas.citation import Citation
 
 
-AnswerType = Literal["direct", "clarification", "no_evidence", "rule_answer"]
+AnswerType = Literal["direct", "clarification", "no_evidence", "refusal", "rule_answer"]
 RetrievalFailureReason = Literal[
     "namespace_mismatch",
     "no_candidate",

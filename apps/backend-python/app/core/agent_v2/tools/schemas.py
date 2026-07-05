@@ -16,22 +16,17 @@ class SearchToolInput(BaseModel):
     query: str = Field(description="A concise search query for relevant GOV.UK guidance.")
     namespace: str | None = Field(
         default=None,
-        description="The UK immigration route namespace supplied by the retrieval plan.",
+        description="The physical GOV.UK topic retrieval namespace supplied by the retrieval plan.",
     )
     route_id: str | None = Field(
         default=None,
         pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
-        description="Canonical GOV.UK route or category identity approved by the retrieval plan.",
+        description="Canonical GOV.UK route id or topic slug approved by the retrieval plan.",
     )
 
 
 class SectionLookupInput(SearchToolInput):
     section: str | None = Field(default=None, description="A policy-approved GOV.UK section family.")
-
-
-class SamePageExpandInput(BaseModel):
-    source_id: str = Field(description="A chunk ID already accepted from the active retrieval pass.")
-    direction: str = Field(default="both", pattern="^(before|after|both)$")
 
 
 @dataclass

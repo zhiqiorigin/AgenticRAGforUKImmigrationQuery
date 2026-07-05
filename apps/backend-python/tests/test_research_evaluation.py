@@ -4,6 +4,7 @@ from app.evaluation.pipelines.score_outputs import (
     attach_scores,
     build_ragas_reference,
     labelled_text_matches,
+    ragas_row,
     score_existing_outputs,
     score_system_output,
 )
@@ -19,6 +20,7 @@ from app.evaluation.pipelines.system_outputs import (
     load_cases,
     write_generation_outputs,
 )
+from app.domain.immigration.categories import GOVUK_TOPICS
 
 
 def test_ragas_contexts_include_only_final_accepted_citations():
@@ -48,6 +50,7 @@ def test_generation_record_excludes_rejected_trace_candidates_from_ragas_context
                 {
                     "candidates": [
                         {"chunk_id": "accepted", "content": "Accepted passage.", "evidence_status": "accepted"},
+                        {"chunk_id": "unselected", "content": "Relevant supplementary passage.", "evidence_status": "unselected"},
                         {"chunk_id": "rejected", "content": "Wrong route.", "evidence_status": "rejected"},
                     ]
                 }
@@ -56,8 +59,62 @@ def test_generation_record_excludes_rejected_trace_candidates_from_ragas_context
         error=None,
     )
 
+    assert record["retrieved_contexts"] == ["Accepted passage.", "Relevant supplementary passage."]
+    assert record["retrieval_trace"][0]["candidates"][2]["content"] == "Wrong route."
+
+
+def test_non_agentic_generation_record_uses_only_final_citations_for_ragas_contexts():
+    record = base_record(
+        case=EvaluationCase(id="case-1", question="Can I apply?"),
+        system=SYSTEM_RAG_BASELINE,
+        answer="You can apply.",
+        latency_ms=1,
+        citations=[{"source_id": "accepted", "snippet": "Accepted passage."}],
+        retrieval_count=1,
+        agent_state={
+            "retrieval_trace": [
+                {
+                    "candidates": [
+                        {"chunk_id": "unselected", "content": "Supplementary passage.", "evidence_status": "unselected"},
+                    ]
+                }
+            ]
+        },
+        error=None,
+    )
+
     assert record["retrieved_contexts"] == ["Accepted passage."]
-    assert record["retrieval_trace"][0]["candidates"][1]["content"] == "Wrong route."
+
+
+def test_ragas_row_rebuilds_agentic_contexts_from_trace_for_existing_raw_outputs():
+    case = EvaluationCase(id="case-1", question="Can I apply?")
+    row = ragas_row(
+        case,
+        {
+            "case_id": case.id,
+            "system": SYSTEM_AGENTIC_RAG,
+            "question": case.question,
+            "answer": "You can apply.",
+            "citations": [{"source_id": "accepted", "snippet": "Accepted passage."}],
+            "retrieved_contexts": ["Accepted passage."],
+            "agent_state": {
+                "retrieval_trace": [
+                    {
+                        "candidates": [
+                            {
+                                "chunk_id": "unselected",
+                                "content": "Relevant supplementary passage.",
+                                "evidence_status": "unselected",
+                            },
+                            {"chunk_id": "rejected", "content": "Wrong route.", "evidence_status": "rejected"},
+                        ]
+                    }
+                ]
+            },
+        },
+    )
+
+    assert row["retrieved_contexts"] == ["Accepted passage.", "Relevant supplementary passage."]
 
 
 def test_scoring_keeps_only_final_thesis_metrics():
@@ -84,6 +141,26 @@ def test_scoring_keeps_only_final_thesis_metrics():
     assert "citation_precision" not in metrics
     assert "context_precision" not in metrics
     assert "failure_modes" not in metrics
+
+
+def test_scoring_separates_visible_answer_tokens_from_agent_total_tokens():
+    case = EvaluationCase(id="agent_tokens", question="Can I apply?")
+    output = {
+        "system": SYSTEM_AGENTIC_RAG,
+        "answer": "You can apply if you meet the requirements.",
+        "agent_state": {"token_usage": {"input_tokens": 100, "output_tokens": 25, "total_tokens": 125}},
+        "latency_ms": 10,
+        "output_tokens": 8,
+        "error": None,
+    }
+
+    metrics = score_system_output(case, output)
+
+    assert metrics["visible_output_tokens"] == 8
+    assert metrics["output_tokens"] == 8
+    assert metrics["agent_input_tokens"] == 100
+    assert metrics["agent_output_tokens"] == 25
+    assert metrics["agent_total_tokens"] == 125
 
 
 def test_clarification_and_safety_metrics_are_shared_by_all_systems():
@@ -220,6 +297,16 @@ def test_current_case_sets_have_expected_size_and_core_routes():
     assert {"family_fee_ambiguous", "work_global_talent_no_sponsor", "no_evidence_illegal_shortcut"} <= short_ids
 
 
+def test_govuk_evidence_case_set_uses_canonical_categories_and_multiple_sources():
+    cases_path = Path("app/evaluation/cases/govukEvidenceTestSet.jsonl")
+    cases = load_cases(cases_path)
+
+    assert len(cases) == 60
+    assert {case.category for case in cases} <= set(GOVUK_TOPICS)
+    assert min(len(case.gold_sources) for case in cases) >= 2
+    assert min(len(case.retrieval_relevant_sources) for case in cases) >= 2
+
+
 def test_answer_point_coverage_is_scoped_to_expected_direct_answers():
     clarification = EvaluationCase(
         id="clarify",
@@ -254,6 +341,28 @@ def test_answer_point_coverage_is_scoped_to_expected_direct_answers():
     assert refusal_metrics["answer_point_coverage"] is None
     assert refusal_metrics["response_type_correct"] is True
     assert refusal_metrics["refusal_correct"] is True
+
+
+def test_structured_scope_stop_is_classified_as_refusal():
+    refusal = EvaluationCase(
+        id="scope-refusal",
+        question="How do I apply for a Canadian study permit?",
+        acceptable_answer_type="refusal",
+    )
+
+    metrics = score_system_output(
+        refusal,
+        {
+            "answer": "This service covers UK immigration guidance only.",
+            "agent_state": {
+                "next_action": "redirect",
+                "termination_reason": "scope:out_of_scope",
+            },
+        },
+    )
+
+    assert metrics["response_type_correct"] is True
+    assert metrics["refusal_correct"] is True
 
 
 def test_ragas_reference_handles_clarification_refusal_and_source_cases():

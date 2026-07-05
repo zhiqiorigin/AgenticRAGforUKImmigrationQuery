@@ -11,6 +11,7 @@ from typing import Any, Callable
 from app.config import settings
 from app.evaluation.pipelines.score_outputs import mean_of
 from app.evaluation.run_artifacts import prepare_run_directory
+from app.evaluation.thesis_config import thesis_evaluation_protocol
 from app.evaluation.pipelines.system_outputs import (
     DEFAULT_RUN_ID,
     resolve_run_id,
@@ -62,6 +63,8 @@ def run_ragas_scores(
         "limit": limit,
         "dry_run": dry_run,
         "score_scale": "0_to_1",
+        "metric_applicability": thesis_evaluation_protocol()["metric_applicability"]["ragas"],
+        "evaluation_protocol": thesis_evaluation_protocol(),
         "ragas_llm_provider": settings.llm_provider,
         "ragas_llm_model": settings.llm_model,
         "ragas_llm_base_url": settings.llm_base_url,

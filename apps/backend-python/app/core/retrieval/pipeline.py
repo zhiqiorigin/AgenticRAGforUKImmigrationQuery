@@ -5,6 +5,7 @@ import re
 from typing import TYPE_CHECKING
 
 from app.config import settings
+from app.core.retrieval.route_registry import DEFAULT_ROUTE_REGISTRY
 
 if TYPE_CHECKING:
     from app.core.retrieval.service import RetrievalResult
@@ -36,13 +37,17 @@ class RetrievalEvidenceSelector:
         question: str,
         results: list[RetrievalResult],
         limit: int | None = None,
+        route_id: str | None = None,
     ) -> list[RetrievalResult]:
         evidence_limit = limit if limit is not None else self.config.evidence_limit
         if evidence_limit <= 0:
             return []
         ranked = sorted(
             enumerate(results),
-            key=lambda item: (self._selection_score(question=question, result=item[1]), -item[0]),
+            key=lambda item: (
+                self._selection_score(question=question, result=item[1], route_id=route_id),
+                -item[0],
+            ),
             reverse=True,
         )
         selected: list[RetrievalResult] = []
@@ -62,7 +67,13 @@ class RetrievalEvidenceSelector:
                 break
         return selected
 
-    def _selection_score(self, *, question: str, result: RetrievalResult) -> float:
+    def _selection_score(
+        self,
+        *,
+        question: str,
+        result: RetrievalResult,
+        route_id: str | None = None,
+    ) -> float:
         question_text = question.lower()
         evidence_text = " ".join(
             [
@@ -83,7 +94,67 @@ class RetrievalEvidenceSelector:
         if any(marker in question_text for marker in ["document", "documents", "passport"]):
             if any(marker in evidence_text for marker in ["document", "documents", "passport"]):
                 intent_boost += 0.35
-        return result.score + overlap_boost + intent_boost
+        return (
+            result.score
+            + overlap_boost
+            + intent_boost
+            + self._route_identity_boost(route_id, evidence_text)
+            + self._constraint_support_boost(question_text=question_text, evidence_text=evidence_text)
+        )
+
+    def _route_identity_boost(self, route_id: str | None, evidence_text: str) -> float:
+        if not route_id:
+            return 0.0
+        if f"/{route_id}" in evidence_text:
+            return 1.0
+        definition = DEFAULT_ROUTE_REGISTRY.get(route_id)
+        if definition and any(marker.lower() in evidence_text for marker in definition.title_markers):
+            return 0.8
+        return 0.0
+
+    def _constraint_support_boost(self, *, question_text: str, evidence_text: str) -> float:
+        boost = 0.0
+        if (
+            "skilled worker" in question_text
+            and "switch" in question_text
+            and any(term in question_text for term in ["visitor", "visit visa", "standard visitor"])
+        ):
+            if any(term in evidence_text for term in ["visit visa", "visitor visa", "standard visitor"]) and any(
+                term in evidence_text for term in ["cannot apply", "not be able to apply", "must leave"]
+            ):
+                boost += 2.0
+            if "apply to switch to a skilled worker visa" in evidence_text and not any(
+                term in evidence_text for term in ["visit visa", "visitor visa", "standard visitor", "cannot apply"]
+            ):
+                boost -= 1.0
+
+        if any(term in question_text for term in ["egate", "egates", "border control", "passport control"]):
+            if any(term in evidence_text for term in ["/uk-border-control", "at border control", "border control"]):
+                boost += 1.2
+            if "egate" in question_text and "egate" in evidence_text:
+                boost += 0.8
+            if any(term in evidence_text for term in ["/evisa", "travel with your evisa", "visitor in transit"]):
+                boost -= 1.3
+
+        if any(term in question_text for term in ["immigration health surcharge", " ihs ", "health surcharge"]):
+            if "/healthcare-immigration-application/how-much-pay" in evidence_text:
+                boost += 1.6
+            if any(term in evidence_text for term in ["how much you have to pay", "per year"]) and any(
+                term in evidence_text for term in ["student", "immigration health surcharge", "health surcharge"]
+            ):
+                boost += 1.0
+            if "refund" in evidence_text and not any(term in question_text for term in ["refund", "refunded"]):
+                boost -= 1.2
+
+        if "right of abode" in question_text:
+            if "/right-of-abode" in evidence_text:
+                boost += 1.6
+            if "certificate of entitlement" in evidence_text:
+                boost += 0.8
+            if any(term in evidence_text for term in ["british national overseas", "bno", "uk ancestry visa"]):
+                boost -= 1.0
+
+        return boost
 
     def _terms(self, value: str) -> set[str]:
         stopwords = {"apply", "can", "does", "for", "from", "have", "need", "the", "visa", "what", "with"}

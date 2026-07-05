@@ -14,12 +14,12 @@ class FinalResponseNode:
         gate_verdict = state.get("gate_decision").verdict if state.get("gate_decision") else "accept"
         reflection_ran = gate_verdict == "accept"
         diagnostic_verdict = decision.verdict if reflection_ran else gate_verdict
-        if decision.verdict == "refuse":
+        if decision.verdict == "refuse" and draft.answer_type != "refusal":
             draft = DraftAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_ANSWER)
 
         selected_tool = self._selected_tool(bundle=bundle, draft=draft)
         citations = evidence_pack.accepted_citations
-        if draft.answer_type == "clarification" and decision.verdict != "approve":
+        if draft.answer_type in {"clarification", "refusal"} and decision.verdict != "approve":
             citations = []
         next_question = bundle.query_plan.missing_facts[0] if bundle.query_plan.missing_facts else None
         asked_facts = list(state.get("asked_missing_facts", []))
@@ -59,14 +59,16 @@ class FinalResponseNode:
                 reflection_verdict=decision.verdict if reflection_ran else None,
                 reflection_checks=decision.checks,
                 revision_instructions=decision.revision_instruction,
-                reflection_attempt_count=(0 if draft.answer_type in {"clarification", "no_evidence"} else 1) + state.get("answer_revision_count", 0),
+                reflection_attempt_count=(0 if draft.answer_type in {"clarification", "no_evidence", "refusal"} else 1) + state.get("answer_revision_count", 0),
                 evidence_sufficiency=evidence_pack.evidence_sufficiency,
                 next_action=(
                     "ask_clarification"
                     if draft.answer_type == "clarification"
+                    else state["scope_decision"].next_action
+                    if draft.answer_type == "refusal" and state.get("scope_decision")
                     else self._next_action(decision.verdict)
                 ),
-                query_plan=self._query_plan_trace(bundle),
+                query_plan=self._query_plan_trace(bundle, state.get("scope_decision")),
                 retrieval_plan=self._retrieval_plan_trace(bundle),
                 tool_calls=self._tool_call_traces(state),
                 retrieval_trace=self._retrieval_trace(state, evidence_pack),
@@ -78,16 +80,25 @@ class FinalResponseNode:
                     draft_type=draft.answer_type,
                     gate_verdict=gate_verdict,
                     reflection_verdict=decision.verdict if reflection_ran else None,
+                    scope_decision=state.get("scope_decision"),
                 ),
                 failure_stage=(
                     "retrieval"
                     if gate_verdict == "no_evidence"
+                    else "safety"
+                    if gate_verdict == "refuse" and state.get("scope_decision") and state["scope_decision"].scope == "unsafe_request"
+                    else "scope"
+                    if gate_verdict == "refuse"
                     else "agent"
                     if gate_verdict == "clarify"
                     else self._failure_stage(decision.verdict)
                 ),
                 retry_count=state.get("retrieval_retry_count", 0),
                 revision_count=state.get("answer_revision_count", 0),
+                agent_io_trace=[
+                    record.to_trace() if hasattr(record, "to_trace") else dict(record)
+                    for record in state.get("agent_io", [])
+                ],
             ),
         )
         return {"draft": draft, "response": response}
@@ -98,7 +109,10 @@ class FinalResponseNode:
         draft_type: str,
         gate_verdict: str,
         reflection_verdict: str | None,
+        scope_decision=None,
     ) -> str:
+        if gate_verdict == "refuse" and scope_decision is not None:
+            return f"scope:{scope_decision.scope}"
         if gate_verdict != "accept":
             return f"evidence_gate:{gate_verdict}"
         if draft_type == "no_evidence":
@@ -123,6 +137,8 @@ class FinalResponseNode:
     def _selected_tool(self, *, bundle, draft: DraftAnswer) -> str:
         if draft.answer_type == "clarification":
             return "clarification"
+        if draft.answer_type == "refusal":
+            return "scope_policy"
         if draft.answer_type == "rule_answer":
             return "fee_rule"
         return "vector_retrieval"
@@ -141,7 +157,7 @@ class FinalResponseNode:
             "revise": "generation",
         }.get(verdict, "reflection")
 
-    def _query_plan_trace(self, bundle) -> dict:
+    def _query_plan_trace(self, bundle, scope=None) -> dict:
         plan = bundle.query_plan
         return {
             "category": plan.category,
@@ -164,8 +180,32 @@ class FinalResponseNode:
                 }
                 for point in plan.answer_points
             ],
+            "mentioned_entities": plan.mentioned_entities,
+            "intent_summary": plan.intent_summary,
+            "retrieval_targets": [
+                {
+                    "query": target.query,
+                    "namespace": target.namespace,
+                    "route_id": target.route_id,
+                    "purpose": target.purpose,
+                    "required": target.required,
+                }
+                for target in plan.retrieval_targets
+            ],
             "route_confidence": plan.route_confidence,
             "decision_source": plan.decision_source,
+            "scope_decision": (
+                {
+                    "scope": scope.scope,
+                    "next_action": scope.next_action,
+                    "reason_code": scope.reason_code,
+                    "route_id": scope.route_id,
+                    "intent": scope.intent,
+                    "required_facts": scope.required_facts,
+                }
+                if scope is not None
+                else None
+            ),
         }
 
     def _retrieval_plan_trace(self, bundle) -> dict:
@@ -176,6 +216,16 @@ class FinalResponseNode:
             "alternate_namespaces": plan.alternate_namespaces,
             "semantic_queries": plan.semantic_queries,
             "lexical_queries": plan.lexical_queries,
+            "targets": [
+                {
+                    "query": target.query,
+                    "namespace": target.namespace,
+                    "route_id": target.route_id,
+                    "purpose": target.purpose,
+                    "required": target.required,
+                }
+                for target in plan.targets
+            ],
             "fallback_used": plan.fallback_used,
             "allow_global_fallback": plan.allow_global_fallback,
             "fallback_reason": plan.fallback_reason,

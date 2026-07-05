@@ -1,4 +1,10 @@
-from app.core.agent_v2.prompts import EVIDENCE_ANSWER_SYSTEM_PROMPT, build_evidence_answer_prompt
+from app.core.agent_v2.prompts import (
+    CRITIC_SYSTEM_PROMPT,
+    EVIDENCE_ANSWER_SYSTEM_PROMPT,
+    QUERY_UNDERSTANDING_SYSTEM_PROMPT,
+    build_evidence_answer_prompt,
+    build_query_understanding_prompt,
+)
 from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
 
 
@@ -34,21 +40,66 @@ def test_evidence_answer_prompt_enforces_accepted_evidence_only():
     prompt = build_evidence_answer_prompt(
         question="Can I apply?",
         accepted_evidence="Applicants must provide document A.",
+        task_frame={
+            "intent_summary": "documents: answer the user's document question",
+            "mentioned_entities": ["Student visa"],
+        },
     )
 
     assert "complete and exclusive evidence set" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "Do not rely on model memory" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Answer contract" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "must be entailed by accepted evidence" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Never add unsupported facts" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "task frame, answer requirements, retrieval targets, and coverage map" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Do not begin with or use phrases" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Based on the snippets" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "snippets, retrieval, or context" in prompt
     assert "<accepted_evidence>" in prompt
     assert "Applicants must provide document A." in prompt
     assert "delete every claim that is not explicitly supported" in prompt
     assert "natural, direct, user-facing style" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "respond as a knowledgeable assistant" in prompt
     assert "omit commentary about the internal answering process" in prompt
-    assert "Direct conclusion" in prompt
-    assert "Conditions" in prompt
-    assert "Key requirements" in prompt
-    assert "GOV.UK basis" in prompt
-    assert prompt.index("Direct conclusion") < prompt.index("Conditions")
-    assert prompt.index("Conditions") < prompt.index("Key requirements")
-    assert prompt.index("Key requirements") < prompt.index("GOV.UK basis")
+    assert "Answer the user's question in the first sentence" in prompt
+    assert "directly useful for the question" in prompt
+    assert "Mention the GOV.UK source naturally" in prompt
     assert "Omit a section when the accepted evidence contains nothing relevant" in prompt
+    assert "<task_frame>" in prompt
+    assert "Student visa" in prompt
+    assert "Read the task frame" in prompt
+    assert "Do not use the retrieval query text" in prompt
+    assert "Faithfulness checklist" in prompt
+
+
+def test_query_understanding_prompt_is_task_planning_not_only_routing():
+    prompt = build_query_understanding_prompt(
+        question="Can I switch from a Standard Visitor visa to a Skilled Worker visa?",
+        topic_slugs=["work-visas", "tourist-short-stay-visas"],
+        retrieval_namespaces=["work-visas", "tourist-short-stay-visas"],
+    )
+
+    assert "Task Understanding and Tool Planning Agent" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "understand the user's immigration task before retrieval" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "concrete task and evidence needs" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "route slugs as auxiliary retrieval hints" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "transitions between routes" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "Planning contract" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "every distinct GOV.UK evidence source" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "Preserve the distinction" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "do not turn a topic slug" in QUERY_UNDERSTANDING_SYSTEM_PROMPT
+    assert "Task understanding rules" in prompt
+    assert "destination route's switching guidance" in prompt
+    assert "planned answer point, comparison, fee source, or route transition" in prompt
+
+
+def test_critic_prompt_verifies_task_completion_from_accepted_evidence():
+    assert "Verification Agent" in CRITIC_SYSTEM_PROMPT
+    assert "task frame and accepted GOV.UK evidence only" in CRITIC_SYSTEM_PROMPT
+    assert "Do not re-run retrieval" in CRITIC_SYSTEM_PROMPT
+    assert "requirement IDs" in CRITIC_SYSTEM_PROMPT
+    assert "exact contiguous quotes" in CRITIC_SYSTEM_PROMPT
+    assert "Verification contract" in CRITIC_SYSTEM_PROMPT
+    assert "Flag unsupported or over-broad policy claims" in CRITIC_SYSTEM_PROMPT
+    assert "Flag supported required points" in CRITIC_SYSTEM_PROMPT
+    assert "Distinguish answer-generation issues from retrieval gaps" in CRITIC_SYSTEM_PROMPT

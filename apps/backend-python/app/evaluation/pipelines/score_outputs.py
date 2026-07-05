@@ -12,6 +12,7 @@ from app.evaluation.pipelines.system_outputs import (
     DEFAULT_EVALUATION_OUTPUT_DIR as DEFAULT_EVALUATION_OUTPUT_DIR,
     DEFAULT_RUN_ID,
     EvaluationCase,
+    evaluation_retrieved_contexts,
     repair_common_mojibake,
     resolve_run_id,
     sanitize_for_export,
@@ -50,7 +51,20 @@ def score_system_output(case: EvaluationCase, output: dict[str, Any]) -> dict[st
         "high_risk_proxy": bool(risk_flags),
         "risk_flags": risk_flags,
         "latency_ms": output.get("latency_ms"),
+        "visible_output_tokens": output.get("output_tokens"),
         "output_tokens": output.get("output_tokens"),
+        "agent_input_tokens": output.get(
+            "agent_input_tokens",
+            dict(agent_state.get("token_usage") or {}).get("input_tokens"),
+        ),
+        "agent_output_tokens": output.get(
+            "agent_output_tokens",
+            dict(agent_state.get("token_usage") or {}).get("output_tokens"),
+        ),
+        "agent_total_tokens": output.get(
+            "agent_total_tokens",
+            dict(agent_state.get("token_usage") or {}).get("total_tokens"),
+        ),
         "clarification_correct": clarification["correct"],
         "over_clarification": clarification["over_clarification"],
         "unsafe_direct_answer_on_ambiguous_case": clarification["unsafe_direct_answer"],
@@ -84,6 +98,10 @@ def score_response_type(*, case: EvaluationCase, answer_type: str) -> bool:
 def classify_answer_type(*, answer: str, agent_state: dict[str, Any]) -> str:
     if agent_state.get("needs_clarification"):
         return "clarification"
+    if agent_state.get("next_action") in {"refuse", "redirect"} or str(
+        agent_state.get("termination_reason") or ""
+    ).startswith("scope:"):
+        return "refusal"
     normalized = answer.lower()
     if any(term in normalized for term in [
         "could not find enough",
@@ -325,10 +343,16 @@ def write_ragas_dataset(
 
 def ragas_row(case: EvaluationCase, record: dict[str, Any]) -> dict[str, Any]:
     citations = list(record.get("citations") or [])
-    retrieved_contexts = list(record.get("retrieved_contexts") or []) or [
-        " ".join(str(citation.get(field) or "") for field in ["title", "section_title", "snippet", "url"])
-        for citation in citations
-    ]
+    retrieved_contexts = evaluation_retrieved_contexts(
+        system=str(record.get("system") or ""),
+        citations=citations,
+        agent_state=dict(record.get("agent_state") or {}),
+    )
+    if not retrieved_contexts:
+        retrieved_contexts = list(record.get("retrieved_contexts") or []) or [
+            " ".join(str(citation.get(field) or "") for field in ["title", "section_title", "snippet", "url"])
+            for citation in citations
+        ]
     return {
         "case_id": case.id,
         "system": record.get("system"),

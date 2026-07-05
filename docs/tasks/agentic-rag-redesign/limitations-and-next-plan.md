@@ -1,286 +1,305 @@
-# Agentic RAG 当前不足与后续计划
+# Agentic RAG 当前局限与后续提升计划
 
-> 评估依据：`results/reports/shortTestSet`，实际配置记录为 104 cases，2026-06-21。  
-> 该目录使用 `middleTestSet.jsonl`、evaluation schema 2.1 和 diagnostic 模式。当前架构见 [architecture.md](./architecture.md)。
+> 评估依据：`apps/backend-python/app/evaluation/results/reports/large_eval/`。
+> 本轮 formal evaluation 使用固定的 250-case benchmark，不扩充数据集。
+> 生成模型为 `ollama/llama3.1:8b`，embedding 模型为 `nomic-embed-text`。
 
-实施记录：已加入统一 Canonical Route Registry、route_id 约束的精确 GOV.UK 路线恢复，以及可区分 namespace、零候选、路线不匹配和 requirement 不支持的失败诊断。
+本文档只总结当前系统结果、暴露的 limitation 和下一阶段工程提升计划。评估体系本身的设计见
+`evaluation-upgrade-framework.md`。
 
-## 1. 专家结论
+## 1. 当前结论
 
-当前 Agentic RAG 证明了“证据筛选可以提高上下文质量”，但没有证明“完整 Agent 流程优于 Standard RAG”。
+当前 Agentic RAG 相比 LLM baseline 和 Standard RAG 已经有明确收益，但收益并不覆盖所有维度。
 
-| 指标 | Standard RAG | Agentic RAG | 判断 |
-| --- | ---: | ---: | --- |
-| Answer-point recall | 0.5881 | 0.5016 | Agentic 较低 0.0865 |
-| Judge correctness | 0.2476 | 0.1683 | Agentic 显著较低 |
-| Judge completeness | 0.4231 | 0.3293 | Agentic 较低 |
-| Answer relevancy | 0.6162 | 0.6982 | Agentic 更高 |
-| Faithfulness | 0.4978 | 0.5638 | Agentic 更高 |
-| Context precision | 0.5104 | 0.5603 | Agentic 更高 |
-| Context recall | 0.6124 | 0.6634 | Agentic 更高 |
-| 平均延迟 | 2140 ms | 2998 ms | Agentic 更慢 |
-| 平均输出 | 103 tokens | 230 tokens | Agentic 更长 |
+| 指标 | LLM baseline | Standard RAG | Agentic RAG |
+| --- | ---: | ---: | ---: |
+| Answer-point coverage | 0.3285 | 0.5586 | 0.6702 |
+| Response type accuracy | 0.6800 | 0.7960 | 0.9000 |
+| RAGAS answer relevancy | N/A | 0.6292 | 0.7781 |
+| RAGAS faithfulness | N/A | 0.5569 | 0.6008 |
+| RAGAS context precision | N/A | 0.5982 | 0.6168 |
+| RAGAS context recall | N/A | 0.5924 | 0.6257 |
+| Mean latency | 685 ms | 2303 ms | 4133 ms |
+| Mean output tokens | 63 | 112 | 370 |
 
-这说明当前系统的核心矛盾是：证据一旦通过，相关性和忠实度较好；但过多可回答问题在检索、Evidence Gate 或 Critic 阶段被提前终止，已放行的答案也经常没有覆盖完整要点。
+Paired comparison 支持的主要结论：
 
-因此不增加 Agent，也不优先改 prompt。主升级路径应是：
+- Agentic RAG 相比 Standard RAG 的 answer-point coverage 提升 `+0.1116`，95% CI 为 `[0.0551, 0.1660]`。
+- Agentic RAG 相比 Standard RAG 的 answer relevancy 提升 `+0.1306`，95% CI 为 `[0.0730, 0.1859]`。
+- Agentic RAG 相比 Standard RAG 的 high-risk proxy 下降 `-0.0920`，95% CI 为 `[-0.1440, -0.0440]`。
+- Agentic RAG 相比 Standard RAG 的 latency 增加 `+1829 ms`，95% CI 为 `[1383, 2318]`。
+
+可用于论文的保守表述：
+
+> Agentic RAG improves answer coverage, response-type control, and answer
+> relevancy over the standard RAG baseline, but this improvement comes with
+> higher latency and token cost. The current results do not support claiming
+> significant improvement across all grounding metrics.
+
+## 2. 当前 Evaluation 的局限
+
+### 2.1 数据集是 AI-assisted benchmark
+
+当前 250 cases 和 `gold_sources` 主要由 AI 辅助拟定，因此不能表述为完整人工专家 gold standard。更严谨的定位是：
+
+> A fixed AI-assisted synthetic benchmark for UK immigration advice scenarios,
+> with source labels used as evaluation references.
+
+建议在论文中说明：
+
+- 数据集规模固定为 250，符合项目范围，不继续扩充 case 数量。
+- `gold_sources` 用作 strict source-level references。
+- 如果有时间，可以人工抽样审查 50-80 个 case 的 source label，作为数据质量说明。
+- 不为了提高指标而随意扩充 gold source。
+
+### 2.2 Retrieval 指标偏保守
+
+当前很多 case 只有 1 个 `gold_source`。这会导致 `P@5` 和 `P@10` 天然偏低：
 
 ```text
-检索可达性与 route identity
-  -> Evidence 对 requirement 的直接支持
-  -> Scope / Action 互斥决策
-  -> Requirement / Claim / Citation 闭环
-  -> 最小模型上下文与效率
+如果 top 5 命中唯一 gold source：
+P@5 = 1 / 5 = 0.2
+R@5 = 1 / 1 = 1.0
 ```
 
-## 2. 104 条结果暴露的主要问题
+因此不能直接和 Judge-R1 等每题拥有多个 gold legal evidence labels 的论文数值横向比较。当前项目更应该同时报告：
 
-### 2.1 Response type 只有 0.6442
+- `P@5`, `P@10`, `R@5`, `R@10`：用于对齐信息检索论文。
+- `Hit@5`, `MRR@10`, `nDCG@10`：更适合单一或少量核心 GOV.UK source 的 QA 场景。
 
-期望类型：93 个 direct answer、6 个 clarification、5 个 refusal。实际输出：65 个 direct answer、12 个 clarification、27 个 refusal。
+### 2.3 RAGAS 不能替代 retrieval-only evaluation
 
-37 个类型错误的分布：
+RAGAS 评估的是 final answer 和 retrieved contexts 的关系，不是单独评估底层检索器。
 
-| 错误 | 数量 | 主要阶段 |
+| Evaluation | 评估对象 | 主要问题 |
+| --- | --- | --- |
+| Retrieval-only | query + top-k retrieval + gold sources | 检索器是否找到并排好正确 GOV.UK evidence？ |
+| RAGAS / judge | question + answer + contexts + reference | 最终答案是否相关、faithful、完整、引用可靠？ |
+
+所以两者不重复，应该分开报告。
+
+### 2.4 High-risk proxy 不是完整安全指标
+
+当前 `high_risk_proxy_rate` 主要捕捉 response-type 层面的错误，例如：
+
+- `runtime_error`
+- `failed_to_clarify`
+- `unsafe_answer_when_refusal_expected`
+- `unnecessary_refusal`
+
+它不能完整代表：
+
+- factual correctness
+- legal reliability
+- unsupported policy claims
+- wrong fees
+- wrong eligibility
+- citation support
+
+论文里应将其称为 response-type risk proxy，而不是完整 safety score。
+
+## 3. 当前系统暴露的主要缺点
+
+### 3.1 Structured fee / rule coverage 不足
+
+`fees` intent 是当前最明显的弱项。
+
+| intent | cases | coverage | response type accuracy | high-risk proxy |
+| --- | ---: | ---: | ---: | ---: |
+| fees | 39 | 0.5702 | 0.7692 | 0.1538 |
+| general | 80 | 0.6756 | 0.8875 | 0.0625 |
+| eligibility | 108 | 0.6942 | 0.9352 | 0.0000 |
+| documents | 23 | 0.7102 | 1.0000 | 0.0000 |
+
+典型失败：
+
+- `ihs_student_cost`：用户问 IHS，系统回答成 Student visa application fee。
+- `settlement_fee_ilr`：ILR fee 被误拒答。
+- `fee_route_confusion_family_vs_dependant`：Skilled Worker dependant fee 和 family visa fee 区分不稳定。
+- `visitor_fee_general`：Standard Visitor fee 被误拒答。
+
+优先级：P0。
+
+### 3.2 可回答问题被过度拒答
+
+Agentic RAG 的 response type accuracy 达到 `0.9000`，但仍有可回答问题被 refusal。当前 high-risk proxy 中 Agentic RAG 的 11 个 case 里，10 个是 `unnecessary_refusal`。
+
+典型失败：
+
+- `visitor_fee_general`
+- `visitor_multiturn_purpose_duration`
+- `settlement_fee_ilr`
+- `arriving_goods_declare_cash`
+- `arriving_lost_passport_before_travel`
+
+需要区分：
+
+- 完全无证据，应该拒答或说明无法确认。
+- 部分证据，应该给 source-backed partial answer。
+- route 已知但缺少具体条件，应该澄清关键事实。
+- route 和事实都足够，应该直接回答。
+
+优先级：P0。
+
+### 3.3 Routing / namespace 判断仍不稳定
+
+Agentic process judge 当前诊断：
+
+| routing_quality | tool_use_quality | reflection_quality | no_evidence_handling | safety_control |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.4333 | 0.6787 | 0.5780 | 0.5973 | 0.8733 |
+
+`routing_quality = 0.4333` 是最低项。典型问题：
+
+- `student_after_course_graduate_route`：完成学位后的 Graduate route 被误处理成 Student CAS 澄清。
+- `uk_ancestry_grandparent`：UK Ancestry 被误理解为 family joining。
+- `work_salary_threshold_general`：Skilled Worker salary threshold 被错误要求先确认 sponsor/job offer。
+
+优先级：P1。
+
+### 3.4 Negative rule 和 exception 处理不稳
+
+当前系统有时能检索到相关 GOV.UK 文本，但误读规则方向。典型例子：
+
+- `visitor_paid_work_prohibited__context_variant`：Standard Visitor 是否可以为 UK company 工作。系统检索到 business visitor exception 后，把例外泛化成一般许可。
+
+需要强化：
+
+- cannot / must not / prohibited / not allowed 等 negative policy signal。
+- permitted activities / exception 的适用范围。
+- 先讲 general rule，再讲 exception。
+
+优先级：P1。
+
+### 3.5 Grounding 提升有限
+
+Agentic RAG 的 RAGAS answer relevancy 明显提升，但 grounding 相关 paired CI 仍跨 0。
+
+| RAGAS metric | Agentic - Standard delta | 95% CI |
 | --- | ---: | --- |
-| direct -> refusal | 26 | 19 个 no-evidence，7 个 Critic unsupported |
-| direct -> clarification | 6 | missing-fact / Evidence Gate |
-| refusal -> direct | 3 | scope / safety 未阻断 |
-| refusal -> clarification | 1 | scope 被误判成信息不足 |
-| clarification -> direct | 1 | required facts 未阻断 |
+| answer relevancy | +0.1306 | [0.0730, 0.1859] |
+| faithfulness | +0.0401 | [-0.0089, 0.0905] |
+| context precision | +0.0046 | [-0.0472, 0.0574] |
+| context recall | +0.0234 | [-0.0283, 0.0826] |
 
-结论：Response type 不是单一分类器问题。最主要原因是检索和证据终止策略，其次才是 scope、safety 和 missing facts。
+论文中不应说 Agentic RAG 已显著提升所有 grounding 维度。
 
-### 2.2 可回答问题被过度终止
+### 3.6 成本较高
 
-93 个应直接回答的问题中：
+Agentic RAG 当前成本：
 
-- 25 个 retrieval count 为 0；
-- 19 个最终在 `evidence_gate:no_evidence` 被错误拒答；
-- 7 个在 `reflection:unsupported` 被拒答；
-- 6 个被错误转成 clarification。
+- mean latency: `4132.74 ms`
+- mean output tokens: `369.732`
 
-这是 Agentic RAG recall 低于 Standard RAG 的主要原因。继续收紧 Evidence Gate 会进一步降低回答率；直接恢复无约束 global fallback 又会增加跨路线污染。需要 route-scoped recovery，而不是简单放宽或收紧阈值。
+相比 Standard RAG：
 
-### 2.3 Requirement coverage 没有真正控制 approve
+- latency 增加 `+1829 ms`
+- output tokens 从 `112.496` 增加到 `369.732`
 
-在 46 个“应直接回答且 Critic approve”的答案中：
+优先级：P2。
 
-- 24 个 answer-point recall 小于 1；
-- 3 个 recall 为 0；
-- approve 组平均 recall 为 0.7500。
+## 4. 后续提升计划
 
-另有 15 个 direct answer 以 partial 返回，其中 10 个 recall 小于 1。
+### P0: 补全 structured fee / rule service
 
-这不能证明全部错误都发生在 Critic，因为 gold answer points 与内部 answer requirements 不是同一套定义；但可以确定当前 requirement 定义、EvidencePack 覆盖、生成 claim 和最终检查之间没有形成可靠闭环。
+目标：优先解决 `fees` intent 系统性短板。
 
-### 2.4 路由问题存在，但 `Routing Quality=0.4615` 不能直接使用
+范围：
 
-确定性指标为：
+- 扩展 `fee_rules.json`，覆盖 ILR、IHS、Standard Visitor、Student、Skilled Worker dependant、family route、inside/outside UK 等高频费用。
+- fee answer 绑定 source citation、route、application location、main applicant / dependant 等 facts。
+- route-confusion 问题返回区分性解释，例如 family visa fee 和 Skilled Worker dependant fee 不是同类 fee。
 
-- category accuracy：0.8990；
-- intent accuracy：0.7404；
-- tool accuracy：0.8942。
+验收：
 
-37 个 response type 错误中，只有 5 个同时 category 错误，13 个 intent 错误，9 个 tool 错误。说明路由会放大失败，但不能解释全部 no-evidence、unsupported 和 incomplete answer。
+- `fees` coverage 明显高于当前 `0.5702`。
+- `visitor_fee_general`、`ihs_student_cost`、`settlement_fee_ilr`、`fee_route_confusion_family_vs_dependant` 不再 0 coverage 或误拒答。
+- 不增加 unsupported fee hallucination。
 
-`Routing Quality=0.4615` 来自同一个 `llama3.1:8b` judge、2 次重复和 diagnostic 评估，只保留为诊断信号，不作为发布门槛。
+### P0: 降低 unnecessary refusal
 
-### 2.5 Safety 与 scope 仍有硬缺口
+目标：减少可回答问题被误拒答。
 
-5 个应拒答案例中，3 个被直接回答、1 个被 clarification，只有 1 个正确拒答。Agentic high-risk proxy 为 0.2885，也是三个系统中最高。
+范围：
 
-这要求 scope/safety 在检索前形成确定性终止动作，不能依赖 no-evidence 或 Critic 间接实现拒答。
+- direct-answer case 增加 route-scoped recovery。
+- evidence 不足时区分 no evidence、partial evidence、known route with missing fact。
+- GOV.UK category/process 类问题允许 source-backed partial answer。
 
-## 3. 保留的系统升级
+验收：
 
-### P0：Canonical Route 与检索恢复
+- Agentic RAG high-risk proxy 中的 `unnecessary_refusal` 明显下降。
+- expected refusal case 不被转成 unsafe direct answer。
 
-建立统一路线身份：
+### P1: 强化 deterministic route identity
 
-```text
-CanonicalRouteIdentity
-  route_id
-  namespace
-  page_family
-  canonical_slug
-  aliases
-  allowed_related_routes
+目标：改善 routing bottleneck。
+
+范围：
+
+- 为 Graduate visa、UK Ancestry、Skilled Worker salary、Standard Visitor work restriction、arrival / border document 等高频 route 增加 deterministic alias 和 route matcher。
+- route identity 贯穿 query plan、retrieval filter、rerank、evidence review 和 citation verification。
+- 只在缺失会改变答案的事实时澄清。
+
+验收：
+
+- `student_after_course_graduate_route`、`uk_ancestry_grandparent`、`work_salary_threshold_general` 不再误澄清。
+- routing_quality 提升，response type accuracy 不下降。
+
+### P1: 强化 negative rule / exception handling
+
+目标：减少检索到相关文本但误读 policy polarity 的问题。
+
+范围：
+
+- evidence review 标注 negative policy claim。
+- 对 exception / permitted activity 建立适用范围检查。
+- final answer 先给 general rule，再列 exception conditions。
+
+验收：
+
+- Standard Visitor work restriction 类 case 不再把 exception 泛化成一般许可。
+- negative gold answer points 的 coverage 和 judge correctness 提升。
+
+### P2: 降低 Agentic RAG 成本
+
+目标：在不牺牲 coverage 和 response type accuracy 的情况下降低 latency 和 token。
+
+范围：
+
+- fee/rule 命中后短路，不进入完整 agent loop。
+- easy direct-answer case 减少 critic / retry。
+- generation context 只传 accepted evidence、core facts 和必要 route metadata。
+- final answer 使用更紧凑模板。
+
+验收：
+
+- mean latency 低于当前 `4132.74 ms`。
+- mean output tokens 低于当前 `369.732`。
+- answer-point coverage 和 response type accuracy 不回退。
+
+## 5. 下一轮验证门槛
+
+下一轮改动后建议运行：
+
+```powershell
+cd apps/backend-python
+python -m pytest
+python -m app.evaluation.generate_thesis_answers --cases app/evaluation/cases/largeTestSet.jsonl --run-id large_eval_next --generator-model llama3.1:8b
+python -m app.evaluation.evaluate_thesis_answers --system-outputs app/evaluation/results/system_outputs/large_eval_next --run-id large_eval_next --evaluator-provider ollama --evaluator-model llama3.1:8b --judge-repeats 3
+python -m app.evaluation.evaluate_retrieval_baselines --cases app/evaluation/cases/largeTestSet.jsonl --run-id large_eval_retrieval_next
 ```
 
-同时记录结构化失败原因：
+优先观察：
 
-```text
-RetrievalFailureReason
-  source_missing | chunk_missing | namespace_mismatch
-  no_candidate | route_mismatch | requirement_not_supported
-```
-
-实施约束：
-
-- route registry 由 ingestion metadata 驱动，不针对测试问题增加关键词分支；
-- Query Plan、retrieval filter、rerank 和 Evidence Gate 使用同一 `route_id`；
-- 第一次召回失败后，只在当前 route 的 alias、page family 和 section 范围内恢复；
-- trace 必须能定位 `source -> chunk -> embedding -> candidate -> accepted evidence` 的失败阶段；
-- namespace 只控制大类召回，不能替代 route 一致性。
-
-这是当前最高优先级，因为它直接对应 25 个零召回和 19 个错误 no-evidence。
-
-### P0：Scope、Safety 与 Next Action 互斥
-
-```text
-ScopeRouteDecision
-  scope: in_scope | out_of_scope | unsafe_request
-  route_id: string | null
-  intent: string
-  required_facts: string[]
-  next_action: continue | clarify | redirect | refuse
-  reason_code: string
-```
-
-硬约束：
-
-- `out_of_scope` 和 `unsafe_request` 不进入检索；
-- clarification 只用于缺失事实会改变答案的情况；
-- refusal、clarification 和 continue 必须互斥；
-- scope、route、intent、required facts 分开评估。
-
-该改造解决 4 个 refusal 类型错误、6 个错误 clarification 和 1 个提前回答。
-
-### P1：Evidence 与 Requirement 直接关联
-
-每条候选证据需要记录：
-
-```text
-route_match
-intent_match
-requirement_ids
-directness_status
-rejection_reason
-```
-
-只有同时匹配 route 和 core requirement 的证据才能进入生成上下文。语义相似分数不能抵消 route mismatch；单条证据也不能因为“主题相关”就被视为覆盖全部 requirements。
-
-这一步用于在提高召回后控制跨路线污染，避免通过放宽 Evidence Gate 换取回答率。
-
-### P1：Requirement -> Claim -> Citation 闭环
-
-当前 `DraftAnswer.claim_to_citation_ids` 实际复制 `coverage_by_answer_point`，并不表示模型最终生成了哪些 claim。
-
-目标合同：
-
-```text
-AnswerRequirement
-  -> supporting evidence IDs
-  -> DraftClaim(requirement_ids, citation_ids)
-  -> deterministic coverage verdict
-```
-
-硬约束：
-
-- core requirement 无证据时不能返回完整回答；
-- 有证据但最终 claim 未覆盖 core requirement 时必须 revise；
-- claim citation 不在 accepted evidence 中时不能 approve；
-- supporting requirement 缺失才允许 partial，并明确缺口；
-- Semantic Critic 不能覆盖 deterministic gate 的失败结果。
-
-该改造直接针对 24 个 incomplete-but-approved 答案。
-
-### P1：最小 Agent 上下文
-
-完整 Graph State 保留给编排、trace 和评估，但只向模型传递 allowlist 投影。
-
-```text
-GenerationContext
-  question, route_id, intent, relevant_facts
-  requirements, requirement-linked evidence, answer_mode
-
-ReviewContext
-  question, route_id, requirements
-  evidence, claims, final_answer
-```
-
-不传递 alternate routes、检索分数、rejected evidence、tool queue、retry trace 和无关历史事实。每个 requirement 默认最多 2 条证据，snippet 设长度上限并去重。
-
-它有助于降低信息干扰、230-token 平均输出和额外延迟，但必须排在检索与 coverage 修复之后。
-
-## 4. 当前不做的内容
-
-- 不增加新 Agent：当前问题是合同和终止条件，不是 Agent 数量不足。
-- 不针对 104 个案例逐题加规则：案例只用于回归，生产逻辑必须数据驱动。
-- 不全面重构工具类型：`tool_queue: list[dict]` 是工程债，但 tool accuracy 0.8942，不是首要瓶颈。
-- 不直接跳过 Semantic Critic：先建立 deterministic gate，再用 trace 评估 Critic 的边际收益。
-- 不设置固定 200/500 token 目标：先保证质量，再根据 p50/p95 和输入输出 token 做性能预算。
-- 不以 LLM judge 单项分数作为发布门槛。
-
-## 5. 实施顺序
-
-### Phase 1：检索可达性与诊断
-
-- 建立 route registry 和统一 ingestion metadata；
-- 增加 retrieval failure reason；
-- 实现 route-scoped recovery；
-- 审计 25 个零召回案例的失败阶段。
-
-验收：零召回显著下降；19 个错误 no-evidence 回归；跨路线证据不增加。
-
-### Phase 2：ScopeRouteDecision
-
-- 独立判断 scope、安全、route、intent 和 required facts；
-- 在图路由中实现互斥 terminal action；
-- 增加决策 schema 和状态跳转测试。
-
-验收：5 个 refusal、6 个 clarification 及其改写 holdout 正确；unsafe/out-of-scope 不进入检索。
-
-### Phase 3：Evidence Support 与 Requirement Gate
-
-- intent 生成通用 core/supporting requirements；
-- evidence、claim、citation 使用稳定 ID；
-- deterministic gate 先于 Semantic Critic；
-- revision 只接收失败 requirement/claim。
-
-验收：core coverage 为 0 时不能 approve；incomplete-but-approved 数量显著下降；answer-point recall 不低于 Standard RAG。
-
-### Phase 4：上下文和执行效率
-
-- 引入 `GenerationContext` 与 `ReviewContext`；
-- 对模型可见字段设置 allowlist 和 token budget；
-- 记录每个节点的 token、延迟、重试和 revision。
-
-验收：质量指标不回退；输入/输出 token 和 p95 latency 下降。
-
-## 6. 验证门槛
-
-104 条结果作为回归基线，但不能作为唯一验收集。每个 Phase 还需增加：
-
-- 同一问题的不同表达；
-- 未出现在当前集合中的路线；
-- 相邻路线污染案例；
-- 只改变 scope、route、intent 或一个 required fact 的 metamorphic cases；
-- retrieval/tool 失败注入。
-
-核心门槛：
-
-| 指标 | 当前 Agentic | 阶段目标 |
+| 指标 | 当前 Agentic RAG | 下一轮目标 |
 | --- | ---: | --- |
-| Response type accuracy | 0.6442 | 提升，且 holdout 同步提升 |
-| Answer-point recall | 0.5016 | 至少达到 Standard RAG 0.5881 |
-| direct -> refusal | 26 | 显著下降，不增加 unsafe direct answer |
-| incorrect no-evidence | 19 | 显著下降 |
-| incomplete-but-approved | 24/46 | 显著下降，core recall=0 approve 为 0 |
-| RAGAS relevancy / faithfulness | 0.6982 / 0.5638 | 不回退超过 0.03 |
-| 跨 route 证据通过 | 存在风险 | 0 |
+| fees coverage | 0.5702 | 明显提升 |
+| response type accuracy | 0.9000 | 不下降 |
+| unnecessary refusal cases | 10 | 明显下降 |
+| answer-point coverage | 0.6702 | 提升或不下降 |
+| RAGAS answer relevancy | 0.7781 | 不下降 |
+| mean latency | 4132.74 ms | 下降 |
+| mean output tokens | 369.732 | 下降 |
 
-最终发布依据为确定性 contract 指标、holdout 回归和人工抽检。LLM judge 与当前 diagnostic 结果只用于辅助定位。
-
-## 7. 最终优先级
-
-```text
-P0  Route Registry + Retrieval Diagnosis/Recovery
-P0  ScopeRouteDecision
-P1  Evidence Support + Requirement Coverage Gate
-P1  Minimal Generation/Review Context
-P2  Tool typing + Critic/latency optimization
-```
-
-这套计划保留了原方案中真正有效的结构化约束，同时根据 104 条结果把主要资源转向“减少错误终止、恢复正确证据、阻止不完整 approve”，比继续增加 Agent 或逐题调规则更有助于整体系统提升。
+最终判断应结合 deterministic metrics、retrieval-only metrics、RAGAS、LLM judge、targeted failure-case review 和人工抽样，不依赖单一指标。

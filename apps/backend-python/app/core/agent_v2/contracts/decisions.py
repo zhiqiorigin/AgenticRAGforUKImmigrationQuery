@@ -4,8 +4,20 @@ from typing import Literal
 from app.core.agent_v2.contracts.evidence import EvidenceGap
 
 
-EvidenceGateVerdict = Literal["accept", "retry", "clarify", "no_evidence"]
+EvidenceGateVerdict = Literal["accept", "retry", "clarify", "no_evidence", "refuse"]
 ReflectionVerdict = Literal["approve", "revise", "partial", "refuse"]
+ScopeStatus = Literal["in_scope", "out_of_scope", "unsafe_request"]
+ScopeNextAction = Literal["continue", "clarify", "redirect", "refuse"]
+
+
+@dataclass(frozen=True)
+class ScopeRouteDecision:
+    scope: ScopeStatus
+    next_action: ScopeNextAction
+    reason_code: str
+    route_id: str | None = None
+    intent: str = "general"
+    required_facts: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

@@ -29,7 +29,11 @@ def test_fee_rule_service_matches_family_partner_inside_uk():
 
 
 def test_fee_rule_service_matches_standard_visitor_fee():
-    match = FeeRuleService().match(category="tourist-short-stay-visas", intent="fees", facts={})
+    match = FeeRuleService().match(
+        category="tourist-short-stay-visas",
+        intent="fees",
+        facts={"fee_kind": "application_fee"},
+    )
 
     assert match is not None
     assert match.rule.id == "standard_visitor_6_month_fee"
@@ -37,8 +41,22 @@ def test_fee_rule_service_matches_standard_visitor_fee():
 
 
 def test_fee_rule_service_matches_student_fee():
-    match = FeeRuleService().match(category="student-visas", intent="fees", facts={})
+    match = FeeRuleService().match(
+        category="student-visas",
+        intent="fees",
+        facts={"fee_kind": "application_fee"},
+    )
 
     assert match is not None
     assert match.rule.id == "student_visa_application_fee"
     assert match.rule.amount == "GBP 558"
+
+
+def test_fee_rule_service_does_not_match_student_ihs_to_application_fee():
+    match = FeeRuleService().match(
+        category="student-visas",
+        intent="fees",
+        facts={"fee_kind": "health_surcharge"},
+    )
+
+    assert match is None

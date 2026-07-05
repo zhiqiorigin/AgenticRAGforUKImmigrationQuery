@@ -39,6 +39,7 @@ class EvidencePolicy:
                     question=question,
                     answer_point=point.text,
                     citation=citation,
+                    route_id=query_plan.route_id,
                 )
                 previous = statuses.get(citation.source_id)
                 if previous != "supported" or status == "supported":

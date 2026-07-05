@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.domain.immigration.categories import VECTOR_NAMESPACES
+from app.domain.immigration.categories import RETRIEVAL_TOPIC_NAMESPACES
 
 
-# The current GOV.UK index stores category and topic_slug at the top-level
-# taxonomy boundary. Route page slugs such as ``global-talent`` are logical
-# route hints, not physical namespaces, and must never be used as DB filters.
-KNOWN_RETRIEVAL_NAMESPACES = frozenset(VECTOR_NAMESPACES.values())
+# The current GOV.UK index stores physical retrieval namespaces at the GOV.UK
+# Visas and immigration topic boundary. Route page slugs such as
+# ``global-talent`` are logical route ids, not DB namespaces.
+KNOWN_RETRIEVAL_NAMESPACES = frozenset(RETRIEVAL_TOPIC_NAMESPACES.values())
 
 
 @dataclass(frozen=True)
@@ -22,7 +22,12 @@ class RetrievalNamespaceRegistry:
         return normalized if normalized in self.known_namespaces else None
 
     def primary(self, *, route_namespace: str | None, category_namespace: str | None) -> str | None:
-        """Prefer a valid route namespace, then a valid category namespace."""
+        """Return the physical retrieval namespace.
+
+        Parameter names are kept for compatibility. Semantically,
+        ``category_namespace`` is the GOV.UK topic namespace. Route slugs should
+        normally fail normalization here and remain logical ``route_id`` values.
+        """
 
         return self.normalize(route_namespace) or self.normalize(category_namespace)
 

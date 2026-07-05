@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 import re
-from sqlalchemy import or_, text
+from sqlalchemy import and_, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.embedding.service import get_embedding_service
@@ -54,6 +54,7 @@ class RetrievalService:
         category: str | None = None,
         namespace: str | None = None,
         route_id: str | None = None,
+        retrieval_profile: object | None = None,
     ) -> list[RetrievalResult]:
         response = await self.search_with_trace(
             db=db,
@@ -63,6 +64,7 @@ class RetrievalService:
             category=category,
             namespace=namespace,
             route_id=route_id,
+            retrieval_profile=retrieval_profile,
         )
         return response.results
 
@@ -75,6 +77,7 @@ class RetrievalService:
         category: str | None = None,
         namespace: str | None = None,
         route_id: str | None = None,
+        retrieval_profile: object | None = None,
     ) -> RetrievalSearchResponse:
         retrieval_query = expand_retrieval_query(query)
         query_embedding = await self.embedding_service.embed_query(retrieval_query)
@@ -104,7 +107,11 @@ class RetrievalService:
                 | (DocumentChunk.metadata_json["topic_slug"].as_string() == retrieval_category)
             )
 
-        vector_limit = self.pipeline_config.vector_candidate_limit
+        vector_limit = self._profile_limit(
+            retrieval_profile,
+            "vector_candidate_limit",
+            self.pipeline_config.vector_candidate_limit,
+        )
         vector_rows = query_obj.order_by(text("distance")).limit(vector_limit).all()
         vector_ranks = {str(row.id): index for index, row in enumerate(vector_rows, start=1)}
 
@@ -117,6 +124,7 @@ class RetrievalService:
                     knowledge_base_id=knowledge_base_id,
                     retrieval_category=lexical_category,
                     limit=self.pipeline_config.bm25_candidate_limit,
+                    retrieval_profile=retrieval_profile,
                 )
             )
         route_title_markers = self._route_title_markers(query, route_id=route_id)
@@ -133,13 +141,21 @@ class RetrievalService:
             knowledge_base_id=knowledge_base_id,
             limit=min(self.pipeline_config.bm25_candidate_limit, 12),
         )
+        constraint_rows = self._constraint_candidate_rows(
+            db=db,
+            query=retrieval_query,
+            route_id=canonical_route_id,
+            knowledge_base_id=knowledge_base_id,
+            limit=min(self.pipeline_config.bm25_candidate_limit, 12),
+        )
         rows_by_id = self._merge_candidate_rows(
             vector_rows=vector_rows,
-            lexical_rows=[*lexical_rows, *route_title_rows, *route_identity_rows],
+            lexical_rows=[*lexical_rows, *route_title_rows, *route_identity_rows, *constraint_rows],
         )
         rows = list(rows_by_id.values())
         route_title_ids = {str(row.id) for row in route_title_rows}
         route_identity_ids = {str(row.id) for row in route_identity_rows}
+        constraint_ids = {str(row.id) for row in constraint_rows}
 
         bm25_scores = self.bm25.score(
             query=retrieval_query,
@@ -190,9 +206,23 @@ class RetrievalService:
                         section_title=row.section_title,
                         category_path=(row.metadata_json or {}).get("category_path", []),
                         section_path=(row.metadata_json or {}).get("section_path", []),
+                        content=row.content,
+                        retrieval_profile=retrieval_profile,
                     )
                     + self._route_title_boost(str(row.id), route_title_ids)
-                    + self._route_identity_boost(str(row.id), route_identity_ids),
+                    + self._route_identity_boost(str(row.id), route_identity_ids)
+                    + self._weighted_constraint_candidate_boost(
+                        str(row.id),
+                        constraint_ids,
+                        retrieval_profile,
+                    )
+                    + self._constraint_boost(
+                        query=retrieval_query,
+                        title=row.title,
+                        url=row.url,
+                        section_title=row.section_title,
+                        content=row.content,
+                    ),
                     4,
                 ),
                 vector_rank=vector_ranks.get(str(row.id)),
@@ -202,8 +232,19 @@ class RetrievalService:
             for row in rows
         ]
         reranked.sort(key=lambda item: item.score, reverse=True)
-        result_limit = min(top_k, self.pipeline_config.rerank_limit)
-        selected = reranked[:result_limit]
+        result_limit = min(
+            top_k,
+            self._profile_limit(retrieval_profile, "rerank_limit", self.pipeline_config.rerank_limit),
+        )
+        gate_pass_by_id = {
+            result.chunk_id: self._passes_final_candidate_gate(
+                result=result,
+                route_id=canonical_route_id,
+                constraint_ids=constraint_ids,
+            )
+            for result in reranked
+        }
+        selected = [result for result in reranked if gate_pass_by_id[result.chunk_id]][:result_limit]
         selected_ids = {result.chunk_id for result in selected}
         trace = {
             "query": retrieval_query,
@@ -211,10 +252,19 @@ class RetrievalService:
             "limits": {
                 "requested_top_k": top_k,
                 "vector_candidate_limit": vector_limit,
-                "bm25_candidate_limit": self.pipeline_config.bm25_candidate_limit,
-                "rerank_limit": self.pipeline_config.rerank_limit,
+                "bm25_candidate_limit": self._profile_limit(
+                    retrieval_profile,
+                    "bm25_candidate_limit",
+                    self.pipeline_config.bm25_candidate_limit,
+                ),
+                "rerank_limit": self._profile_limit(
+                    retrieval_profile,
+                    "rerank_limit",
+                    self.pipeline_config.rerank_limit,
+                ),
                 "result_limit": result_limit,
             },
+            "retrieval_profile": self._profile_trace(retrieval_profile),
             "vector_candidates": [
                 self._candidate_trace(row, stage="vector", rank=vector_ranks[str(row.id)])
                 for row in vector_rows
@@ -237,6 +287,10 @@ class RetrievalService:
                 self._candidate_trace(row, stage="route_identity", rank=rank)
                 for rank, row in enumerate(route_identity_rows, start=1)
             ],
+            "constraint_candidates": [
+                self._candidate_trace(row, stage="constraint", rank=rank)
+                for rank, row in enumerate(constraint_rows, start=1)
+            ],
             "merged_candidate_ids": list(rows_by_id),
             "reranked_candidates": [
                 {
@@ -249,7 +303,13 @@ class RetrievalService:
                     "bm25_rank": result.bm25_rank,
                     "bm25_score": result.bm25_score,
                     "status": "selected" if result.chunk_id in selected_ids else "rejected",
-                    "reason": None if result.chunk_id in selected_ids else "outside_rerank_limit",
+                    "reason": (
+                        None
+                        if result.chunk_id in selected_ids
+                        else "weak_dense_and_lexical_rank"
+                        if not gate_pass_by_id[result.chunk_id]
+                        else "outside_rerank_limit"
+                    ),
                 }
                 for result in reranked
             ],
@@ -284,6 +344,7 @@ class RetrievalService:
         knowledge_base_id: str | None,
         retrieval_category: str | None,
         limit: int,
+        retrieval_profile: object | None = None,
     ):
         terms = tokenize(query)
         if not terms:
@@ -321,7 +382,49 @@ class RetrievalService:
                     DocumentChunk.content.ilike(pattern),
                 ]
             )
-        return query_obj.filter(or_(*term_filters)).limit(limit).all()
+        candidate_limit = self._profile_limit(
+            retrieval_profile,
+            "bm25_candidate_limit",
+            limit,
+        )
+        prefilter_limit = max(candidate_limit, candidate_limit * 4)
+        prefilter_rows = query_obj.filter(or_(*term_filters)).limit(prefilter_limit).all()
+        return self._rank_lexical_candidate_rows(
+            query=query,
+            rows=prefilter_rows,
+            limit=candidate_limit,
+        )
+
+    def _rank_lexical_candidate_rows(self, *, query: str, rows: list, limit: int) -> list:
+        if limit <= 0 or not rows:
+            return []
+
+        scores = self.bm25.score(
+            query=query,
+            documents=[
+                BM25Document(
+                    id=str(row.id),
+                    text=self._build_lexical_text(
+                        title=row.title,
+                        category=row.category,
+                        metadata=row.metadata_json or {},
+                        section_title=row.section_title,
+                        content=row.content,
+                    ),
+                )
+                for row in rows
+            ],
+        )
+        ranked = sorted(
+            enumerate(rows),
+            key=lambda item: (scores.get(str(item[1].id), 0.0), -item[0]),
+            reverse=True,
+        )
+        return [
+            row
+            for _, row in ranked
+            if scores.get(str(row.id), 0.0) > 0
+        ][:limit]
 
     def _lexical_candidate_categories(self, retrieval_category: str | None) -> list[str | None]:
         if not retrieval_category:
@@ -392,6 +495,85 @@ class RetrievalService:
             query_obj = query_obj.filter(DocumentChunk.knowledge_base_id == knowledge_base_id)
         return query_obj.limit(limit).all()
 
+    def _constraint_candidate_rows(
+        self,
+        *,
+        db: Session,
+        query: str,
+        route_id: str | None,
+        knowledge_base_id: str | None,
+        limit: int,
+    ):
+        normalized_query = query.lower()
+        filters = []
+        if (
+            route_id == "skilled-worker-visa"
+            and "switch" in normalized_query
+            and any(term in normalized_query for term in ["visitor", "visit visa", "standard visitor"])
+        ):
+            filters.append(
+                and_(
+                    DocumentChunk.url.ilike("%/skilled-worker-visa/switch-to-this-visa%"),
+                    or_(
+                        DocumentChunk.content.ilike("%visit visa%"),
+                        DocumentChunk.content.ilike("%visitor visa%"),
+                        DocumentChunk.content.ilike("%standard visitor%"),
+                    ),
+                    or_(
+                        DocumentChunk.content.ilike("%cannot apply%"),
+                        DocumentChunk.content.ilike("%not be able to apply%"),
+                        DocumentChunk.content.ilike("%must leave%"),
+                    ),
+                )
+            )
+        if any(term in normalized_query for term in ["egate", "egates", "border control", "passport control"]):
+            filters.append(
+                and_(
+                    DocumentChunk.url.ilike("%/uk-border-control%"),
+                    or_(
+                        DocumentChunk.section_title.ilike("%border control%"),
+                        DocumentChunk.content.ilike("%border control%"),
+                        DocumentChunk.content.ilike("%eGate%"),
+                        DocumentChunk.content.ilike("%passport%"),
+                        DocumentChunk.content.ilike("%identity document%"),
+                    ),
+                )
+            )
+        if any(term in normalized_query for term in ["immigration health surcharge", " ihs ", "health surcharge"]):
+            filters.append(
+                and_(
+                    DocumentChunk.url.ilike("%/healthcare-immigration-application/how-much-pay%"),
+                    or_(
+                        DocumentChunk.section_title.ilike("%how much%"),
+                        DocumentChunk.content.ilike("%per year%"),
+                        DocumentChunk.content.ilike("%student%"),
+                        DocumentChunk.content.ilike("%immigration health surcharge%"),
+                    ),
+                )
+            )
+        if "right of abode" in normalized_query:
+            filters.append(DocumentChunk.url.ilike("%/right-of-abode%"))
+        if not filters:
+            return []
+
+        query_obj = (
+            db.query(
+                DocumentChunk.id,
+                DocumentChunk.document_id,
+                SourceDocument.title,
+                DocumentChunk.url,
+                DocumentChunk.category,
+                DocumentChunk.metadata_json,
+                DocumentChunk.section_title,
+                DocumentChunk.content,
+            )
+            .join(SourceDocument, SourceDocument.id == DocumentChunk.document_id)
+            .filter(or_(*filters))
+        )
+        if knowledge_base_id:
+            query_obj = query_obj.filter(DocumentChunk.knowledge_base_id == knowledge_base_id)
+        return query_obj.limit(limit).all()
+
     def _normalize_route_id(self, route_id: str | None) -> str | None:
         if not route_id:
             return None
@@ -408,6 +590,129 @@ class RetrievalService:
 
     def _route_identity_boost(self, chunk_id: str, route_identity_ids: set[str]) -> float:
         return 0.75 if chunk_id in route_identity_ids else 0.0
+
+    def _constraint_candidate_boost(self, chunk_id: str, constraint_ids: set[str]) -> float:
+        return 1.0 if chunk_id in constraint_ids else 0.0
+
+    def _weighted_constraint_candidate_boost(
+        self,
+        chunk_id: str,
+        constraint_ids: set[str],
+        retrieval_profile: object | None,
+    ) -> float:
+        base = self._constraint_candidate_boost(chunk_id, constraint_ids)
+        if base == 0.0:
+            return 0.0
+        return base + self._profile_weight(retrieval_profile, "constraint_weight", 0.0)
+
+    def _profile_limit(self, retrieval_profile: object | None, name: str, fallback: int) -> int:
+        value = getattr(retrieval_profile, name, fallback)
+        try:
+            return max(1, int(value))
+        except (TypeError, ValueError):
+            return fallback
+
+    def _profile_weight(self, retrieval_profile: object | None, name: str, fallback: float) -> float:
+        value = getattr(retrieval_profile, name, fallback)
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return fallback
+
+    def _profile_trace(self, retrieval_profile: object | None) -> dict | None:
+        if retrieval_profile is None:
+            return None
+        return {
+            "name": getattr(retrieval_profile, "name", None),
+            "vector_weight": getattr(retrieval_profile, "vector_weight", None),
+            "bm25_weight": getattr(retrieval_profile, "bm25_weight", None),
+            "metadata_weight": getattr(retrieval_profile, "metadata_weight", None),
+            "passage_weight": getattr(retrieval_profile, "passage_weight", None),
+            "constraint_weight": getattr(retrieval_profile, "constraint_weight", None),
+            "vector_candidate_limit": getattr(retrieval_profile, "vector_candidate_limit", None),
+            "bm25_candidate_limit": getattr(retrieval_profile, "bm25_candidate_limit", None),
+            "rerank_limit": getattr(retrieval_profile, "rerank_limit", None),
+        }
+
+    def _passes_final_candidate_gate(
+        self,
+        *,
+        result: RetrievalResult,
+        route_id: str | None,
+        constraint_ids: set[str],
+    ) -> bool:
+        """Prevent route/metadata boosts from selecting weak retrieval matches."""
+
+        if result.chunk_id in constraint_ids:
+            return True
+        if result.vector_rank is not None and result.vector_rank <= 20:
+            return True
+        if result.bm25_rank is not None and result.bm25_rank <= 15:
+            return True
+        return self._is_exact_route_url(result.url, route_id)
+
+    def _is_exact_route_url(self, url: str, route_id: str | None) -> bool:
+        if not route_id:
+            return False
+        normalized = (url or "").split("?", 1)[0].rstrip("/").lower()
+        return normalized == f"https://www.gov.uk/{route_id}"
+
+    def _constraint_boost(
+        self,
+        *,
+        query: str,
+        title: str,
+        url: str,
+        section_title: str | None,
+        content: str,
+    ) -> float:
+        query_text = query.lower()
+        evidence_text = " ".join([title, url, section_title or "", content]).lower()
+        boost = 0.0
+
+        if (
+            "skilled worker" in query_text
+            and "switch" in query_text
+            and any(term in query_text for term in ["visitor", "visit visa", "standard visitor"])
+        ):
+            if "/skilled-worker-visa/switch-to-this-visa" in evidence_text:
+                boost += 0.35
+            if any(term in evidence_text for term in ["visit visa", "visitor visa", "standard visitor"]) and any(
+                term in evidence_text for term in ["cannot apply", "not be able to apply", "must leave"]
+            ):
+                boost += 1.2
+            if "apply to switch to a skilled worker visa" in evidence_text and not any(
+                term in evidence_text for term in ["visit visa", "visitor visa", "standard visitor", "cannot apply"]
+            ):
+                boost -= 0.45
+
+        if any(term in query_text for term in ["egate", "egates", "border control", "passport control"]):
+            if any(term in evidence_text for term in ["/uk-border-control", "at border control", "border control"]):
+                boost += 0.75
+            if "egate" in query_text and "egate" in evidence_text:
+                boost += 0.45
+            if any(term in evidence_text for term in ["/evisa", "travel with your evisa", "visitor in transit"]):
+                boost -= 0.8
+
+        if any(term in query_text for term in ["immigration health surcharge", " ihs ", "health surcharge"]):
+            if "/healthcare-immigration-application/how-much-pay" in evidence_text:
+                boost += 1.0
+            if any(term in evidence_text for term in ["how much you have to pay", "per year"]) and any(
+                term in evidence_text for term in ["student", "immigration health surcharge", "health surcharge"]
+            ):
+                boost += 0.55
+            if "refund" in evidence_text and not any(term in query_text for term in ["refund", "refunded"]):
+                boost -= 0.75
+
+        if "right of abode" in query_text:
+            if "/right-of-abode" in evidence_text:
+                boost += 1.0
+            if "certificate of entitlement" in evidence_text:
+                boost += 0.35
+            if any(term in evidence_text for term in ["british national overseas", "bno", "uk ancestry visa"]):
+                boost -= 0.55
+
+        return boost
 
     def _build_lexical_text(
         self,

@@ -9,8 +9,18 @@ from app.core.retrieval.route_registry import DEFAULT_ROUTE_REGISTRY
 
 @dataclass(frozen=True)
 class RAGRouteHint:
+    # Backward-compatible storage fields. ``category`` is the GOV.UK topic slug;
+    # ``namespace`` is the canonical route id, not a physical DB namespace.
     category: str | None = None
     namespace: str | None = None
+
+    @property
+    def topic_slug(self) -> str | None:
+        return self.category
+
+    @property
+    def route_id(self) -> str | None:
+        return self.namespace
 
 
 class RAGRouteHintResolver:
@@ -20,4 +30,4 @@ class RAGRouteHintResolver:
         definition = DEFAULT_ROUTE_REGISTRY.resolve(question)
         if definition is None:
             return RAGRouteHint()
-        return RAGRouteHint(category=definition.category, namespace=definition.route_id)
+        return RAGRouteHint(category=definition.topic_slug, namespace=definition.route_id)

@@ -6,7 +6,7 @@ from app.core.agent_v2.contracts.plans import AnswerPoint, AnswerPointKind
 _KIND_MARKERS: tuple[tuple[AnswerPointKind, tuple[str, ...]], ...] = (
     ("fees", ("fee", "fees", "cost", "how much")),
     ("documents", ("document", "documents", "passport", "share code", "certificate")),
-    ("deadline", ("deadline", "how long", "when", "within")),
+    ("deadline", ("deadline", "how long", "when can", "when do", "when should", "within")),
     ("exception", ("exception", "unless", "exempt", "without")),
     ("next_step", ("next step", "how do i apply", "what should i do", "appeal")),
     ("eligibility", ("eligible", "eligibility", "can i", "who can")),

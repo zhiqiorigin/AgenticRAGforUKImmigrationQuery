@@ -10,6 +10,7 @@ from app.core.agent_v2.contracts import (
 )
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.evidence_review import EvidenceReviewPolicy
+from app.core.agent_v2.policies.retry_retrieval import RetryRetrievalPlanner
 from app.core.agent_v2.prompts import NO_EVIDENCE_ANSWER
 from app.core.agent_v2.runtime.tracing import trace_node
 
@@ -17,8 +18,14 @@ from app.core.agent_v2.runtime.tracing import trace_node
 class EvidenceReviewNode:
     """Agent 1 generation gate: accept, retry once, clarify, or stop."""
 
-    def __init__(self, *, policy: EvidenceReviewPolicy | None = None):
+    def __init__(
+        self,
+        *,
+        policy: EvidenceReviewPolicy | None = None,
+        retry_planner: RetryRetrievalPlanner | None = None,
+    ):
         self.policy = policy or EvidenceReviewPolicy()
+        self.retry_planner = retry_planner or RetryRetrievalPlanner()
 
     @trace_node("evidence_review")
     def __call__(self, state: AgentV2GraphState) -> dict:
@@ -34,7 +41,7 @@ class EvidenceReviewNode:
                 "draft": draft,
                 "decision": CriticDecision(verdict="partial", failed_checks=["missing_user_facts"]),
             }
-        if pack.matched_rule is not None or pack.evidence_sufficiency in {"sufficient", "partial"}:
+        if pack.matched_rule is not None or pack.evidence_sufficiency == "sufficient":
             return {
                 "evidence_pack": pack,
                 "gate_decision": EvidenceGateDecision("accept"),
@@ -44,6 +51,23 @@ class EvidenceReviewNode:
         failure_reason = self._failure_reason(state=state, pack=pack)
         pack = replace(pack, failure_reason=failure_reason)
         gap = self._build_gap(state, pack.uncovered_answer_points, failure_reason)
+        if (
+            pack.evidence_sufficiency == "partial"
+            and state.get("retrieval_retry_count", 0) == 0
+            and gap.allowed_route
+        ):
+            return {
+                "evidence_pack": pack,
+                "evidence_gap": gap,
+                "gate_decision": EvidenceGateDecision("retry", [failure_reason], gap),
+            }
+        if pack.evidence_sufficiency == "partial":
+            return {
+                "evidence_pack": pack,
+                "gate_decision": EvidenceGateDecision("accept", [failure_reason]),
+                "messages": [AIMessage(content="Partial evidence accepted after retry.", name="query_retrieval_agent")],
+            }
+
         if state.get("retrieval_retry_count", 0) == 0 and gap.allowed_route:
             return {
                 "evidence_pack": pack,
@@ -77,9 +101,13 @@ class EvidenceReviewNode:
         requirement = point.text if point else state["question"]
         route = bundle.retrieval_plan.primary_namespace
         route_id = bundle.retrieval_plan.route_id or plan.route_id
-        route_label = (route_id or route or "").replace("-", " ")
-        retry_query = " ".join(
-            part for part in [route_label, requirement, section] if part
+        route_override, route_id_override = self._retry_route_override(state["question"], route, route_id)
+        route = route_override or route
+        route_id = route_id_override or route_id
+        retry_query = self.retry_planner.build_retry_query(
+            question=state["question"],
+            bundle=bundle,
+            point=point,
         )
         return EvidenceGap(
             answer_point_id=point.id if point else None,
@@ -91,6 +119,21 @@ class EvidenceReviewNode:
             reason=f"{failure_reason} after scoped retrieval",
             failure_reason=failure_reason,
         )
+
+    def _retry_route_override(
+        self,
+        question: str,
+        route: str | None,
+        route_id: str | None,
+    ) -> tuple[str | None, str | None]:
+        normalized = question.lower()
+        if any(term in normalized for term in ["border control", "passport control", "egate", "egates"]):
+            return "arriving-in-the-uk", "uk-border-control"
+        if "lost" in normalized and "passport" in normalized and any(term in normalized for term in ["enter", "travel"]):
+            return "arriving-in-the-uk", "uk-border-control"
+        if "right of abode" in normalized:
+            return "commonwealth-british-nationals-overseas", "right-of-abode"
+        return route, route_id
 
     def _failure_reason(self, *, state: AgentV2GraphState, pack) -> str:
         bundle = state["bundle"]

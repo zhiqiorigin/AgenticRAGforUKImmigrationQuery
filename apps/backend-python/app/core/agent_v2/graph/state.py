@@ -7,6 +7,7 @@ from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 
 from app.core.agent_v2.contracts import (
+    AgentIORecord,
     CriticDecision,
     EvidenceGateDecision,
     EvidenceGap,
@@ -16,6 +17,7 @@ from app.core.agent_v2.contracts import (
     RetrievalBundle,
     RetrievalPlan,
     RetrievalPass,
+    ScopeRouteDecision,
 )
 from app.core.agent_v2.tools.schemas import ToolExecutionResult
 from app.core.agent_v2.runtime.tracing import NodeTrace
@@ -24,6 +26,7 @@ from app.schemas.chat import RAGQueryResponse
 
 class AgentV2GraphState(TypedDict, total=False):
     question: str
+    scope_decision: ScopeRouteDecision
     category: str | None
     known_facts: dict[str, Any]
     prior_intent: str | None
@@ -31,6 +34,7 @@ class AgentV2GraphState(TypedDict, total=False):
     asked_missing_facts: list[str]
     asked_missing_fact_keys: list[str]
     messages: Annotated[list[AnyMessage], add_messages]
+    agent_io: Annotated[list[AgentIORecord], operator.add]
     query_plan: QueryPlan
     retrieval_plan: RetrievalPlan
     tool_queue: list[dict[str, Any]]

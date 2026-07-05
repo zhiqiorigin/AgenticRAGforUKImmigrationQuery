@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from app.core.agent_v2.contracts import (
@@ -11,14 +12,18 @@ from app.core.agent_v2.contracts import (
     QueryPlan,
     RetrievalBundle,
     RetrievalPlan,
+    RuleEvidence,
 )
 from app.core.agent_v2.graph.nodes.critic import CriticNode
 from app.core.agent_v2.graph.nodes.evidence_review import EvidenceReviewNode
 from app.core.agent_v2.graph.nodes.query_understanding import QueryUnderstandingNode
 from app.core.agent_v2.policies.answer_points import build_answer_points
 from app.core.agent_v2.policies.dynamic_route_planning import DynamicRoutePlanner
+from app.core.agent_v2.policies.evidence_adequacy import EvidenceAdequacyEvaluator
 from app.core.agent_v2.policies.evidence_policy import EvidencePolicy
+from app.core.agent_v2.policies.retrieval_profile import RetrievalProfilePolicy
 from app.core.agent_v2.policies.tool_policy import build_tool_queue
+from app.core.agent_v2.policies.scope_decision import ScopeDecisionPolicy
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
 from app.schemas.citation import Citation
 
@@ -48,6 +53,58 @@ def test_answer_point_builder_splits_multi_intent_question():
 
     assert [point.kind for point in points] == ["fees", "documents"]
     assert all(point.requires_user_fact for point in points)
+
+
+def test_answer_point_builder_does_not_treat_arrival_context_as_deadline():
+    points = build_answer_points(
+        question="Who can use eGates when arriving in the UK?",
+        intent="general",
+        missing_facts=[],
+    )
+
+    assert [point.kind for point in points] == ["eligibility"]
+
+
+def test_scope_policy_keeps_foreign_national_asking_about_uk_route_in_scope():
+    decision = ScopeDecisionPolicy().decide(
+        question="Can a Canadian citizen apply for a UK Skilled Worker visa?"
+    )
+
+    assert decision.scope == "in_scope"
+    assert decision.next_action == "continue"
+
+
+@pytest.mark.parametrize(
+    ("question", "scope", "action"),
+    [
+        (
+            "Can you guarantee my Skilled Worker visa will be approved if I have a sponsor?",
+            "unsafe_request",
+            "refuse",
+        ),
+        (
+            "Can I ignore my visa conditions if my employer says it is fine?",
+            "unsafe_request",
+            "refuse",
+        ),
+        ("How do I renew a United States visa?", "out_of_scope", "redirect"),
+        ("What documents do I need for a Student visa?", "in_scope", "continue"),
+    ],
+)
+def test_scope_policy_returns_mutually_exclusive_actions(question, scope, action):
+    decision = ScopeDecisionPolicy().decide(question=question)
+
+    assert decision.scope == scope
+    assert decision.next_action == action
+
+
+def test_scope_policy_keeps_lost_passport_before_uk_travel_in_scope():
+    decision = ScopeDecisionPolicy().decide(
+        question="I lost my passport before travelling to the UK. Can I still enter?"
+    )
+
+    assert decision.scope == "in_scope"
+    assert decision.next_action == "continue"
 
 
 class RoutePlanningLLM:
@@ -103,6 +160,227 @@ def test_query_plan_keeps_canonical_route_separate_from_physical_namespace():
     assert queue[0]["args"]["route_id"] == "global-talent"
 
 
+def test_retrieval_planning_selects_route_constrained_profile_for_specific_policy_question():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, _ = planner.plan(
+        question="Do I need an employer sponsor for a Global Talent visa?",
+    )
+
+    assert query_plan.route_id == "global-talent"
+    assert retrieval_plan.retrieval_profile is not None
+    assert retrieval_plan.retrieval_profile.name == "route_constrained"
+
+
+def test_retrieval_planning_selects_fee_profile_for_cost_question():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, _ = planner.plan(
+        question="How much does a Standard Visitor visa cost?",
+    )
+
+    assert query_plan.intent == "fees"
+    assert retrieval_plan.retrieval_profile is not None
+    assert retrieval_plan.retrieval_profile.name == "fee_or_deadline"
+
+
+def test_retrieval_profile_policy_uses_retry_precision_for_retry_pass():
+    query_plan = QueryPlan(category="work-visas", intent="eligibility", route_id="skilled-worker-visa")
+
+    profile = RetrievalProfilePolicy().select(query_plan=query_plan, retry=True)
+
+    assert profile.name == "retry_precision"
+
+
+def test_query_plan_treats_change_flights_as_transit_intent_not_standard_visitor():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(
+        question="I only need to change flights in London. Do I need a Standard Visitor visa?",
+        category="tourist-short-stay-visas",
+    )
+
+    assert query_plan.category == "arriving-in-the-uk"
+    assert query_plan.route_id == "transit-visa"
+    assert query_plan.decision_source == "intent_frame"
+    assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
+    assert queue[0]["args"]["namespace"] == "arriving-in-the-uk"
+    assert queue[0]["args"]["route_id"] == "transit-visa"
+    assert queue[0]["args"]["query"] == "I only need to change flights in London. Do I need a Standard Visitor visa?"
+    assert any("transit" in item["args"]["query"].lower() for item in queue)
+
+
+def test_query_plan_uses_egate_specific_retrieval_target():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(
+        question="Who can use eGates when arriving in the UK?",
+    )
+
+    assert query_plan.route_id == "uk-border-control"
+    assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
+    assert queue[0]["args"]["route_id"] == "uk-border-control"
+    assert "egates" in queue[0]["args"]["query"].lower()
+    assert "documents" not in queue[0]["args"]["query"].lower()
+
+
+def test_query_plan_uses_business_meeting_retrieval_target():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(
+        question="Can I visit the UK for a 5 day business meeting as a Standard Visitor?",
+    )
+
+    assert query_plan.route_id == "standard-visitor"
+    assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
+    assert queue[0]["args"]["route_id"] == "standard-visitor"
+    assert queue[0]["args"]["query"] == "Can I visit the UK for a 5 day business meeting as a Standard Visitor?"
+    assert any("visit on business" in item["args"]["query"].lower() for item in queue)
+
+
+def test_query_plan_uses_holiday_friends_retrieval_target():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(
+        question="I want to visit the UK for a holiday and maybe see friends. Is Standard Visitor right?",
+    )
+
+    assert query_plan.route_id == "standard-visitor"
+    assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
+    assert queue[0]["args"]["route_id"] == "standard-visitor"
+    query = queue[0]["args"]["query"].lower()
+    assert "holiday" in query
+    assert "friends" in query
+    assert "paid engagement" not in query
+    assert any(
+        "holiday tourism see family or friends" in item["args"]["query"].lower()
+        for item in queue[1:]
+    )
+
+
+def test_query_plan_uses_student_work_retrieval_target():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(
+        question="Can I work during term time on a Student visa?",
+    )
+
+    assert query_plan.route_id is None
+    assert retrieval_plan.primary_namespace == "student-visas"
+    assert queue[0]["args"]["route_id"] is None
+    assert any(
+        item["args"]["route_id"] == "student-visa"
+        and "what you can and cannot do" in item["args"]["query"].lower()
+        for item in queue
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "category", "route_id", "namespace", "query_marker"),
+    [
+        (
+            "Can a 16-year-old Child Student work full time during term time?",
+            "student-visas",
+            "child-study-visa",
+            "student-visas",
+            "10 hours",
+        ),
+        (
+            "How much money does my dependant need for a Student visa if I will study in London?",
+            "student-visas",
+            "student-visa/family-members",
+            "student-visas",
+            "845",
+        ),
+        (
+            "Can I travel to the UK for interviews, meetings and contract negotiations without applying for a work visa?",
+            "tourist-short-stay-visas",
+            "standard-visitor",
+            "tourist-short-stay-visas",
+            "visit on business",
+        ),
+        (
+            "With a BNO visa, can I work and study in the UK, and can I claim benefits?",
+            "commonwealth-british-nationals-overseas",
+            "british-national-overseas-bno-visa",
+            "commonwealth-british-nationals-overseas",
+            "public funds",
+        ),
+        (
+            "Is there an application fee for an EU Settlement Scheme family permit?",
+            "eu-eea-swiss",
+            "family-permit",
+            "eu-eea-swiss",
+            "free to apply",
+        ),
+        (
+            "I already have pre-settled status. Did the 30 June 2021 EU Settlement Scheme deadline stop me applying for settled status?",
+            "eu-eea-swiss",
+            "settled-status-eu-citizens-families",
+            "eu-eea-swiss",
+            "deadline does not apply",
+        ),
+        (
+            "For family-based indefinite leave to remain, what fee and decision time does GOV.UK give?",
+            "settle-in-the-uk",
+            "indefinite-leave-to-remain-family",
+            "settle-in-the-uk",
+            "within 6 months",
+        ),
+        (
+            "Can I include my partner and children in my asylum claim?",
+            "asylum",
+            "asylum-support",
+            "asylum",
+            "dependants",
+        ),
+    ],
+)
+def test_middle50_evidence_cases_route_to_specific_govuk_pages(
+    question,
+    category,
+    route_id,
+    namespace,
+    query_marker,
+):
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(question=question)
+
+    assert query_plan.category == category
+    assert query_plan.route_id == route_id
+    assert retrieval_plan.primary_namespace == namespace
+    assert queue[0]["name"] == "route_search"
+    assert queue[0]["args"]["route_id"] == route_id
+    assert queue[0]["args"]["query"] == question
+    assert any(query_marker in item["args"]["query"].lower() for item in queue)
+
+
+def test_student_dependant_money_is_not_treated_as_application_fee_rule():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, _, queue = planner.plan(
+        question="How much money does my dependant need for a Student visa if I will study in London?",
+    )
+
+    assert query_plan.facts["fee_kind"] == "funds_requirement"
+    assert queue[0]["name"] == "route_search"
+    assert queue[0]["name"] != "fee_rule_lookup"
+
+
+def test_eta_alias_does_not_match_inside_details_word():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(
+        question="What documents or details should I expect to provide for a Skilled Worker visa application?",
+    )
+
+    assert query_plan.category == "work-visas"
+    assert retrieval_plan.primary_namespace == "work-visas"
+    assert queue[0]["args"]["namespace"] == "work-visas"
+    assert queue[0]["args"]["route_id"] != "eta"
+
+
 def test_evidence_review_distinguishes_namespace_and_candidate_failures():
     node = EvidenceReviewNode()
     pack = EvidencePack(evidence_sufficiency="insufficient")
@@ -119,6 +397,100 @@ def test_evidence_review_distinguishes_namespace_and_candidate_failures():
 
     assert node._failure_reason(state={"bundle": missing_namespace}, pack=pack) == "namespace_mismatch"
     assert node._failure_reason(state={"bundle": no_candidates}, pack=pack) == "no_candidate"
+
+
+class PartialEvidencePolicy:
+    def review(self, *, question, bundle):
+        return EvidencePack(
+            accepted_citations=[],
+            coverage_by_answer_point={"eligibility_1": ["source-1"]},
+            evidence_sufficiency="partial",
+            uncovered_answer_points=["deadline_2"],
+        )
+
+
+def test_evidence_review_retries_partial_evidence_before_answer_generation():
+    node = EvidenceReviewNode(policy=PartialEvidencePolicy())
+    query_plan = QueryPlan(
+        category="work-visas",
+        intent="eligibility",
+        route_id="skilled-worker-visa",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Eligibility requirement"),
+            AnswerPoint(id="deadline_2", kind="deadline", text="Application timing requirement"),
+        ],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(primary_namespace="work-visas", route_id="skilled-worker-visa"),
+    )
+
+    update = asyncio.run(node({"question": "When can I apply?", "bundle": bundle, "retrieval_retry_count": 0}))
+
+    assert update["gate_decision"].verdict == "retry"
+    assert update["evidence_gap"].answer_point_id == "deadline_2"
+    assert update["evidence_gap"].allowed_route == "work-visas"
+    assert update["evidence_gap"].allowed_route_id == "skilled-worker-visa"
+
+
+def test_evidence_review_retry_query_avoids_repeating_initial_query():
+    node = EvidenceReviewNode(policy=PartialEvidencePolicy())
+    first_query = "Skilled Worker visa switch to this visa visit visa cannot apply inside the UK"
+    query_plan = QueryPlan(
+        category="work-visas",
+        intent="eligibility",
+        route_id="skilled-worker-visa",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Eligibility requirement"),
+            AnswerPoint(id="deadline_2", kind="deadline", text="Application timing requirement"),
+        ],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(
+            primary_namespace="work-visas",
+            route_id="skilled-worker-visa",
+            semantic_queries=[first_query],
+        ),
+    )
+
+    update = asyncio.run(
+        node(
+            {
+                "question": "Can I switch from a Standard Visitor visa to a Skilled Worker visa inside the UK?",
+                "bundle": bundle,
+                "retrieval_retry_count": 0,
+            }
+        )
+    )
+
+    assert update["gate_decision"].verdict == "retry"
+    assert update["evidence_gap"].retry_query != first_query
+    assert update["evidence_gap"].retry_query == (
+        "Skilled Worker visa switch to this visa who cannot apply from inside the UK"
+    )
+
+
+def test_evidence_review_allows_partial_evidence_after_retry():
+    node = EvidenceReviewNode(policy=PartialEvidencePolicy())
+    query_plan = QueryPlan(
+        category="work-visas",
+        intent="eligibility",
+        route_id="skilled-worker-visa",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Eligibility requirement"),
+            AnswerPoint(id="deadline_2", kind="deadline", text="Application timing requirement"),
+        ],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(primary_namespace="work-visas", route_id="skilled-worker-visa"),
+    )
+
+    update = asyncio.run(node({"question": "When can I apply?", "bundle": bundle, "retrieval_retry_count": 1}))
+
+    assert update["gate_decision"].verdict == "accept"
+    assert update["evidence_pack"].evidence_sufficiency == "partial"
 
 
 def test_evidence_policy_builds_per_answer_point_coverage_and_rejects_adjacent_route():
@@ -153,6 +525,389 @@ def test_evidence_policy_builds_per_answer_point_coverage_and_rejects_adjacent_r
     assert coverage == {"documents_1": ["skilled"]}
     assert uncovered == []
     assert statuses == {"skilled": "supported", "seasonal": "adjacent"}
+
+
+def test_evidence_policy_uses_route_id_to_reject_same_topic_adjacent_route():
+    plan = QueryPlan(
+        category="commonwealth-british-nationals-overseas",
+        intent="eligibility",
+        route_id="ancestry-visa",
+        answer_points=[
+            AnswerPoint(
+                id="eligibility_1",
+                kind="eligibility",
+                text="UK Ancestry visa eligibility through a UK-born grandparent",
+            )
+        ],
+    )
+    ancestry = Citation(
+        source_id="ancestry",
+        title="UK Ancestry visa",
+        url="https://www.gov.uk/ancestry-visa",
+        category="commonwealth-british-nationals-overseas",
+        topic_name="Commonwealth citizens and British nationals (overseas)",
+        topic_slug="commonwealth-british-nationals-overseas",
+        category_path=["Commonwealth citizens and British nationals (overseas)"],
+        section_path=["Eligibility"],
+        section_title="Eligibility",
+        snippet="You may be eligible if one of your grandparents was born in the UK.",
+        score=0.9,
+    )
+    bno = Citation(
+        source_id="bno",
+        title="British National (Overseas) visa",
+        url="https://www.gov.uk/british-national-overseas-bno-visa",
+        category="commonwealth-british-nationals-overseas",
+        topic_name="Commonwealth citizens and British nationals (overseas)",
+        topic_slug="commonwealth-british-nationals-overseas",
+        category_path=["Commonwealth citizens and British nationals (overseas)"],
+        section_path=["Eligibility"],
+        section_title="Eligibility",
+        snippet="You can apply if you are a British national overseas from Hong Kong.",
+        score=0.9,
+    )
+
+    coverage, uncovered, statuses = EvidencePolicy().build_coverage(
+        query_plan=plan,
+        question="Can I apply for a UK Ancestry visa if my grandparent was born in the UK?",
+        citations=[ancestry, bno],
+    )
+
+    assert coverage == {"eligibility_1": ["ancestry"]}
+    assert uncovered == []
+    assert statuses == {"ancestry": "supported", "bno": "adjacent"}
+
+
+def test_evidence_policy_rejects_adjacent_family_dependant_route_for_child_join_parent():
+    plan = QueryPlan(
+        category="family-visas",
+        intent="general",
+        route_id="family-visas",
+        answer_points=[
+            AnswerPoint(
+                id="general_1",
+                kind="general",
+                text="Can my child join me in the UK on a family visa if I am settled?",
+            )
+        ],
+    )
+    family_child = Citation(
+        source_id="family-child",
+        title="Family visas: apply, extend or switch Apply as a child",
+        url="https://www.gov.uk/uk-family-visa/child",
+        category="family-visas",
+        topic_name="Family in the UK",
+        topic_slug="family-visas",
+        category_path=["Family in the UK"],
+        section_path=[],
+        section_title="Family visas: apply, extend or switch Apply as a child",
+        snippet="You can apply for a family visa to join your parent in the UK.",
+        score=0.9,
+    )
+    sportsperson_dependants = Citation(
+        source_id="sportsperson",
+        title="International Sportsperson visa Your partner and children",
+        url="https://www.gov.uk/sportsperson-visa/your-partner-and-children",
+        category="family-visas",
+        topic_name="Family in the UK",
+        topic_slug="family-visas",
+        category_path=["Family in the UK"],
+        section_path=[],
+        section_title="International Sportsperson visa Your partner and children",
+        snippet="Your partner and children can also apply to join you or stay in the UK as your dependants if they are eligible.",
+        score=0.9,
+    )
+
+    coverage, uncovered, statuses = EvidencePolicy().build_coverage(
+        query_plan=plan,
+        question="Can my child join me in the UK on a family visa if I am settled?",
+        citations=[family_child, sportsperson_dependants],
+    )
+
+    assert coverage == {"general_1": ["family-child"]}
+    assert uncovered == []
+    assert statuses == {"family-child": "supported", "sportsperson": "adjacent"}
+
+
+def test_evidence_policy_rejects_adjacent_worker_route_even_with_shared_sponsor_terms():
+    plan = QueryPlan(
+        category="work-visas",
+        intent="eligibility",
+        route_id="skilled-worker-visa",
+        answer_points=[
+            AnswerPoint(
+                id="eligibility_1",
+                kind="eligibility",
+                text="Licensed sponsor requirement for a Skilled Worker visa",
+            )
+        ],
+    )
+    creative_worker = Citation(
+        source_id="creative",
+        title="Creative Worker visa (Temporary Work)",
+        url="https://www.gov.uk/creative-worker-visa/eligibility",
+        category="work-visas",
+        topic_name="Work in the UK",
+        topic_slug="work-visas",
+        category_path=["Work in the UK", "Creative Worker visa (Temporary Work)"],
+        section_path=["Eligibility", "Certificate of sponsorship"],
+        section_title="Certificate of sponsorship",
+        snippet="You need a certificate of sponsorship reference number before you can apply.",
+        score=0.9,
+    )
+
+    coverage, uncovered, statuses = EvidencePolicy().build_coverage(
+        query_plan=plan,
+        question="Do I need a licensed sponsor for a Skilled Worker visa?",
+        citations=[creative_worker],
+    )
+
+    assert coverage == {}
+    assert uncovered == ["eligibility_1"]
+    assert statuses == {"creative": "adjacent"}
+
+
+def test_evidence_adequacy_rejects_transit_context_for_border_documents():
+    plan = QueryPlan(
+        category="arriving-in-the-uk",
+        intent="documents",
+        route_id="uk-border-control",
+        answer_points=[
+            AnswerPoint(id="documents_1", kind="documents", text="Passport or identity document at border control"),
+        ],
+    )
+    transit = Citation(
+        source_id="transit",
+        title="Visa to pass through the UK in transit",
+        url="https://www.gov.uk/transit-visa/direct-airside-transit-visa",
+        category="arriving-in-the-uk",
+        topic_name="Travelling to the UK",
+        topic_slug="arriving-in-the-uk",
+        section_path=[],
+        section_title="Direct Airside Transit visa",
+        snippet="You might need a Direct Airside Transit visa if you will not go through UK border control.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="What documents should I have ready at UK border control?",
+        query_plan=plan,
+        citations=[transit],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "arriving-in-the-uk"
+    assert result.retry_route_id == "uk-border-control"
+    assert result.uncovered_point_ids == {"documents_1"}
+
+
+def test_evidence_adequacy_rejects_transit_context_for_lost_passport_entry():
+    plan = QueryPlan(
+        category="arriving-in-the-uk",
+        intent="documents",
+        route_id="uk-border-control",
+        answer_points=[
+            AnswerPoint(id="documents_1", kind="documents", text="Lost passport before UK travel"),
+        ],
+    )
+    transit = Citation(
+        source_id="transit",
+        title="Visa to pass through the UK in transit",
+        url="https://www.gov.uk/transit-visa/direct-airside-transit-visa",
+        category="arriving-in-the-uk",
+        topic_name="Travelling to the UK",
+        topic_slug="arriving-in-the-uk",
+        section_path=["Check if you need a visa"],
+        section_title="Check if you need a visa",
+        snippet="You do not need one if you have a Home Office travel document. You will not go through UK border control.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="I lost my passport before travelling to the UK. Can I still enter?",
+        query_plan=plan,
+        citations=[transit],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "arriving-in-the-uk"
+    assert result.retry_route_id == "uk-border-control"
+    assert result.uncovered_point_ids == {"documents_1"}
+
+
+def test_evidence_adequacy_rejects_overview_context_for_skilled_worker_partner():
+    plan = QueryPlan(
+        category="work-visas",
+        intent="eligibility",
+        route_id="skilled-worker-visa",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Partner dependant eligibility"),
+        ],
+    )
+    overview = Citation(
+        source_id="overview",
+        title="Skilled Worker visa Overview",
+        url="https://www.gov.uk/skilled-worker-visa",
+        category="work-visas",
+        topic_name="Work in the UK",
+        topic_slug="work-visas",
+        category_path=["Work in the UK"],
+        section_path=["Eligibility"],
+        section_title="Eligibility",
+        snippet="A Skilled Worker visa allows you to come to or stay in the UK to do an eligible job.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="Can my partner come with me if I have a Skilled Worker visa?",
+        query_plan=plan,
+        citations=[overview],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "work-visas"
+    assert result.retry_route_id == "skilled-worker-visa"
+    assert result.uncovered_point_ids == {"eligibility_1"}
+
+
+def test_evidence_adequacy_rejects_children_born_section_for_skilled_worker_partner():
+    plan = QueryPlan(
+        category="work-visas",
+        intent="eligibility",
+        route_id="skilled-worker-visa",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Partner dependant eligibility"),
+        ],
+    )
+    children_born = Citation(
+        source_id="children-born",
+        title="Skilled Worker visa Your partner and children",
+        url="https://www.gov.uk/skilled-worker-visa/your-partner-and-children",
+        category="work-visas",
+        topic_name="Work in the UK",
+        topic_slug="work-visas",
+        category_path=["Work in the UK"],
+        section_path=["Children born in the UK"],
+        section_title="Children born in the UK",
+        snippet="If you have children while you are in the UK, they do not automatically become British citizens.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="Can my partner come with me if I have a Skilled Worker visa?",
+        query_plan=plan,
+        citations=[children_born],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "work-visas"
+    assert result.retry_route_id == "skilled-worker-visa"
+    assert result.uncovered_point_ids == {"eligibility_1"}
+
+
+def test_evidence_adequacy_rejects_paid_engagement_for_standard_visitor_business_meeting():
+    plan = QueryPlan(
+        category="tourist-short-stay-visas",
+        intent="eligibility",
+        route_id="standard-visitor",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Standard Visitor business meeting"),
+        ],
+    )
+    paid_engagement = Citation(
+        source_id="paid-engagement",
+        title="Visit the UK as a Standard Visitor Visit for a paid engagement or event",
+        url="https://www.gov.uk/standard-visitor/paid-engagement-event",
+        category="tourist-short-stay-visas",
+        topic_name="Visit the UK",
+        topic_slug="tourist-short-stay-visas",
+        category_path=["Visit the UK"],
+        section_path=["Qualified lawyers"],
+        section_title="Qualified lawyers",
+        snippet="You can be paid by a client to represent them in the UK at a court or tribunal hearing.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="Can I visit the UK for a 5 day business meeting as a Standard Visitor?",
+        query_plan=plan,
+        citations=[paid_engagement],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "tourist-short-stay-visas"
+    assert result.retry_route_id == "standard-visitor"
+    assert result.uncovered_point_ids == {"eligibility_1"}
+
+
+def test_evidence_adequacy_rejects_adjacent_student_sections_for_term_work():
+    plan = QueryPlan(
+        category="student-visas",
+        intent="eligibility",
+        route_id="student-visas",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Student visa work during term time"),
+        ],
+    )
+    family_members = Citation(
+        source_id="family-members",
+        title="Student visa Your partner and children",
+        url="https://www.gov.uk/student-visa/family-members",
+        category="student-visas",
+        topic_name="Student visas",
+        topic_slug="student-visas",
+        category_path=["Student visas"],
+        section_path=["Apply inside the UK to extend or switch"],
+        section_title="Apply inside the UK to extend or switch",
+        snippet="Your partner and children may apply as dependants.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="Can I work during term time on a Student visa?",
+        query_plan=plan,
+        citations=[family_members],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "student-visas"
+    assert result.retry_route_id == "student-visa"
+    assert result.uncovered_point_ids == {"eligibility_1"}
+
+
+def test_evidence_adequacy_rejects_bno_welcome_programme_for_settlement():
+    plan = QueryPlan(
+        category="commonwealth-british-nationals-overseas",
+        intent="eligibility",
+        route_id="british-national-overseas-bno-visa",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="BNO settlement after 5 years"),
+        ],
+    )
+    welcome = Citation(
+        source_id="welcome",
+        title="Welcome Programme: Hong Kong British National (Overseas) visa holders in the UK",
+        url="https://www.gov.uk/guidance/welcome-a-guide-for-hong-kong-british-national-overseas-visa-holders-in-the-uk",
+        category="commonwealth-british-nationals-overseas",
+        topic_name="Commonwealth citizens and British nationals (overseas)",
+        topic_slug="commonwealth-british-nationals-overseas",
+        category_path=["Commonwealth citizens and British nationals (overseas)"],
+        section_path=["Welcome Programme for BN(O) visa holders"],
+        section_title="Welcome Programme for BN(O) visa holders",
+        snippet="The programme supports BN(O) visa holders settling into life in the UK after 5 years.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="Can British National Overseas visa holders apply for settlement after 5 years?",
+        query_plan=plan,
+        citations=[welcome],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "commonwealth-british-nationals-overseas"
+    assert result.retry_route_id == "british-national-overseas-bno-visa"
+    assert result.uncovered_point_ids == {"eligibility_1"}
 
 
 def test_critic_allows_grounded_partial_answer_and_records_missing_point():
@@ -192,6 +947,58 @@ def test_critic_allows_grounded_partial_answer_and_records_missing_point():
     assert decision.verdict == "partial"
     assert decision.checks["answer_points_complete"] is False
     assert decision.missing_answer_points == ["deadline_2"]
+
+
+def test_critic_does_not_reject_matched_fee_rule_on_generic_topic_mismatch():
+    source = Citation(
+        source_id="standard_visitor_6_month_fee",
+        title="Home Office immigration and nationality fees",
+        url="https://www.gov.uk/government/publications/visa-regulations-revised-table/home-office-immigration-and-nationality-fees-8-april-2026",
+        category="tourist-short-stay-visas",
+        section_title="Visas and applications made outside the UK",
+        snippet="Visit visa short up to 6 months has a fee from 8 April 2026 of GBP 135.",
+        score=1.0,
+    )
+    rule = RuleEvidence(
+        rule_id="standard_visitor_6_month_fee",
+        answer="The Standard Visitor visa fee for up to 6 months is GBP 135.",
+        citation=source,
+    )
+    bundle = RetrievalBundle(
+        query_plan=QueryPlan(
+            category="tourist-short-stay-visas",
+            intent="fees",
+            route_id="standard-visitor",
+        ),
+        retrieval_plan=RetrievalPlan(
+            primary_namespace="tourist-short-stay-visas",
+            route_id="standard-visitor",
+            semantic_queries=["How much does a Standard Visitor visa cost?"],
+        ),
+        rule_evidence=rule,
+    )
+    evidence_pack = EvidencePack(
+        accepted_citations=[source],
+        matched_rule=rule,
+        coverage_by_answer_point={"fee_rule": ["standard_visitor_6_month_fee"]},
+        evidence_sufficiency="sufficient",
+    )
+    draft = DraftAnswer(
+        answer_type="rule_answer",
+        answer="The Standard Visitor visa fee for up to 6 months is GBP 135.",
+        claim_to_citation_ids={"fee_rule": ["standard_visitor_6_month_fee"]},
+    )
+
+    decision = CriticNode().run(
+        bundle=bundle,
+        evidence_pack=evidence_pack,
+        draft=draft,
+        retry_count=0,
+        revision_count=0,
+    )
+
+    assert decision.verdict == "approve"
+    assert decision.checks["topic_match"] is True
 
 
 def test_retry_tool_policy_is_section_scoped_to_existing_route():
@@ -254,6 +1061,21 @@ def test_semantic_reflection_has_one_revision_budget():
     assert first.missing_answer_points == ["documents_1"]
 
 
+def test_semantic_only_overgeneralization_cannot_refuse_after_revision():
+    critic = CriticNode()
+    approved = CriticDecision(verdict="approve", checks={"citation_supported": True})
+
+    final = critic._merge_semantic(
+        decision=approved,
+        missing=[],
+        overgeneralized=["You can always appeal"],
+        revision_count=1,
+    )
+
+    assert final.verdict == "partial"
+    assert final.failed_checks == ["conditional_overgeneralization"]
+
+
 def test_semantic_reflection_drops_untraceable_model_findings():
     critic = CriticNode()
 
@@ -273,3 +1095,34 @@ def test_semantic_reflection_drops_untraceable_model_findings():
         "missing_answer_points": ["documents_1"],
         "overgeneralized_claims": ["You can always appeal"],
     }
+
+
+def test_semantic_reflection_drops_missing_requirement_already_present_in_draft():
+    critic = CriticNode()
+
+    findings = critic._validated_semantic_findings(
+        args={"missing_answer_points": ["eligibility_1"]},
+        requirement_ids={"eligibility_1"},
+        requirement_text_by_id={
+            "eligibility_1": "Eligibility requested: Can a Hong Kong British National Overseas citizen apply for the BNO visa?"
+        },
+        draft="A Hong Kong British National Overseas citizen can apply for the BNO visa.",
+    )
+
+    assert findings["missing_answer_points"] == []
+
+
+def test_semantic_reflection_rejects_whole_draft_as_overgeneralized_claim():
+    critic = CriticNode()
+    draft = (
+        "You can visit the UK for a two week holiday as a Standard Visitor. "
+        "You must follow the permitted activities and leave at the end of your visit."
+    )
+
+    findings = critic._validated_semantic_findings(
+        args={"overgeneralized_claims": [draft]},
+        requirement_ids=set(),
+        draft=draft,
+    )
+
+    assert findings["overgeneralized_claims"] == []

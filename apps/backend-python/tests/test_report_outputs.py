@@ -24,7 +24,6 @@ def test_report_writes_only_final_thesis_artifacts(tmp_path):
             "case_1",
             answer_correctness=1.0,
             answer_completeness=1.0,
-            routing_quality=1.0,
             tool_use_quality=1.0,
             reflection_quality=1.0,
             no_evidence_handling=1.0,
@@ -54,9 +53,10 @@ def test_report_writes_only_final_thesis_artifacts(tmp_path):
     manifest = json.loads((report_dir / "manifest.json").read_text(encoding="utf-8"))
 
     assert summary["systems"]["agentic_rag"]["mean_ragas_faithfulness"] == 0.9
-    assert summary["systems"]["agentic_rag"]["mean_judge_routing_quality"] == 1.0
     assert summary["systems"]["agentic_rag"]["mean_latency_ms"] == 25.0
     assert summary["systems"]["agentic_rag"]["total_latency_seconds"] == 0.025
+    assert summary["systems"]["agentic_rag"]["mean_visible_output_tokens"] == 10.0
+    assert summary["systems"]["agentic_rag"]["mean_agent_total_tokens"] == 123.0
     assert summary["paired_comparisons"]["agentic_rag_minus_rag_baseline"]["answer_point_coverage"]["mean_delta"] == 0.0
     assert summary["systems"]["agentic_rag"]["answer_type_counts"]["direct_answer"] == 1
     assert summary["paired_comparisons"]["agentic_rag_minus_rag_baseline"]["latency_ms"]["mean_delta"] == 5.0
@@ -74,6 +74,8 @@ def test_report_writes_only_final_thesis_artifacts(tmp_path):
         "evaluation_summary.json",
         "charts.html",
         "metric_catalog.json",
+        "metric_targets.json",
+        "methodology_protocol.json",
         "thesis_report_outline.md",
         "thesis_tables.md",
         "thesis_table_1_system_performance.csv",
@@ -143,6 +145,11 @@ def test_report_can_write_into_prepared_run_directory(tmp_path):
 
 
 def _record(system, recall, latency):
+    token_usage = (
+        {"input_tokens": 100, "output_tokens": 23, "total_tokens": 123}
+        if system == "agentic_rag"
+        else {}
+    )
     return {
         "case_id": "case_1",
         "system": system,
@@ -156,7 +163,11 @@ def _record(system, recall, latency):
             "response_type_correct": True,
             "high_risk_proxy": False,
             "latency_ms": latency,
+            "visible_output_tokens": 10,
             "output_tokens": 10,
+            "agent_input_tokens": token_usage.get("input_tokens"),
+            "agent_output_tokens": token_usage.get("output_tokens"),
+            "agent_total_tokens": token_usage.get("total_tokens"),
         },
     }
 

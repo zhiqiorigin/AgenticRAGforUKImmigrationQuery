@@ -1,7 +1,10 @@
 from app.domain.immigration.categories import (
+    GOVUK_TOPICS,
     detect_category,
     detect_intent,
+    detect_topic,
     missing_required_facts,
+    retrieval_namespace_for_topic,
     vector_namespace_for_category,
 )
 
@@ -22,6 +25,15 @@ def test_vector_namespace_matches_supported_category_slug():
     assert vector_namespace_for_category("work-visas") == "work-visas"
     assert vector_namespace_for_category(None) is None
     assert vector_namespace_for_category("unknown") is None
+
+
+def test_topic_terminology_aliases_match_govuk_topics():
+    question = "What documents do I need for a Student visa?"
+
+    assert len(GOVUK_TOPICS) == 12
+    assert detect_topic(question) == "student-visas"
+    assert detect_category(question) == detect_topic(question)
+    assert retrieval_namespace_for_topic("work-visas") == "work-visas"
 
 
 def test_family_spouse_question_with_location_can_retrieve():

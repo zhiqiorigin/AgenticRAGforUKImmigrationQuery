@@ -1,6 +1,6 @@
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from app.core.agent_v2.contracts import AnswerContract, DraftAnswer, EvidencePack, RetrievalBundle
+from app.core.agent_v2.contracts import AgentIORecord, AnswerContract, DraftAnswer, EvidencePack, RetrievalBundle
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.evidence_policy import EvidencePolicy
 from app.core.agent_v2.policies.evidence_review import EvidenceReviewPolicy
@@ -49,6 +49,30 @@ class EvidenceAnswerNode:
                 model_message.model_copy(update={"name": "evidence_answer_agent"})
                 if model_message is not None
                 else AIMessage(content=draft.answer, name="evidence_answer_agent")
+            ],
+            "agent_io": [
+                AgentIORecord(
+                    agent="evidence_answer",
+                    input={
+                        "question": state["question"],
+                        "intent": state["bundle"].query_plan.intent,
+                        "intent_summary": state["bundle"].query_plan.intent_summary,
+                        "accepted_evidence_count": len(evidence_pack.accepted_citations),
+                        "evidence_sufficiency": evidence_pack.evidence_sufficiency,
+                        "uncovered_answer_points": evidence_pack.uncovered_answer_points,
+                        "revision_instruction": (
+                            state["decision"].revision_instruction
+                            if state.get("answer_revision_count", 0) > 0 and state.get("decision")
+                            else None
+                        ),
+                    },
+                    output={
+                        "answer_type": draft.answer_type,
+                        "claim_to_citation_ids": draft.claim_to_citation_ids,
+                        "warnings": draft.warnings,
+                    },
+                    tool_requests=[],
+                )
             ],
         }
 
@@ -110,6 +134,21 @@ class EvidenceAnswerNode:
             uncovered=evidence_pack.uncovered_answer_points,
             answer_contract=answer_contract,
             previous_draft=previous_draft,
+            task_frame={
+                "intent_summary": bundle.query_plan.intent_summary,
+                "intent": bundle.query_plan.intent,
+                "mentioned_entities": bundle.query_plan.mentioned_entities,
+                "retrieval_targets": [
+                    {
+                        "query": target.query,
+                        "namespace": target.namespace,
+                        "route_id": target.route_id,
+                        "purpose": target.purpose,
+                        "required": target.required,
+                    }
+                    for target in bundle.query_plan.retrieval_targets
+                ],
+            },
         )
         return evidence_pack, DraftAnswer(
             answer_type="direct",
@@ -129,6 +168,7 @@ class EvidenceAnswerNode:
         uncovered: list[str],
         answer_contract: AnswerContract,
         previous_draft: DraftAnswer | None,
+        task_frame: dict | None,
     ) -> AIMessage:
         context = "\n\n".join(
             f"[{index}] {citation.title} - {citation.section_title or 'Source'}\n"
@@ -140,6 +180,7 @@ class EvidenceAnswerNode:
         prompt = build_evidence_answer_prompt(
             question=question,
             accepted_evidence=context,
+            task_frame=task_frame,
             coverage=coverage,
             uncovered_answer_points=uncovered,
             answer_requirements=[

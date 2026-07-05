@@ -12,6 +12,13 @@ def extract_user_facts(question: str, category: str | None) -> dict[str, Any]:
     if application_location:
         facts["application_location"] = application_location
 
+    if _has_any(normalized, ["immigration health surcharge", "ihs", "health surcharge"]):
+        facts["fee_kind"] = "health_surcharge"
+    elif _has_any(normalized, ["maintenance", "financial requirement", "money", "funds", "support yourself"]):
+        facts["fee_kind"] = "funds_requirement"
+    elif _has_any(normalized, ["application fee", "visa fee", "visa cost", "cost", "fee", "fees", "how much"]):
+        facts["fee_kind"] = "application_fee"
+
     if category == "family-visas":
         _add_if_present(facts, "relationship", _extract_family_relationship(normalized))
         _add_if_present(facts, "sponsor_status", _extract_sponsor_status(normalized))
@@ -20,6 +27,12 @@ def extract_user_facts(question: str, category: str | None) -> dict[str, Any]:
     elif category == "work-visas":
         if _has_any(normalized, ["graduate visa", "graduate route"]):
             facts["work_route"] = "graduate"
+        if _has_any(normalized, ["skilled worker"]):
+            facts["work_route"] = "skilled_worker"
+        if _has_any(normalized, ["partner", "dependant", "dependent"]):
+            facts["relationship"] = "partner"
+        if _has_any(normalized, ["same as a family visa", "same as family visa", "family visa"]):
+            facts["route_comparison"] = "family_visa"
         if _has_any(normalized, ["job offer", "sponsored", "licensed sponsor", "certificate of sponsorship"]):
             facts["has_job_offer_or_sponsor"] = True
         if "salary" in normalized:
@@ -123,6 +136,8 @@ def _asks_work_general_rule(normalized: str) -> bool:
         normalized,
         [
             "salary threshold",
+            "salary requirement",
+            "salary requirements",
             "going rate",
             "minimum salary",
             "certificate of sponsorship",
@@ -147,6 +162,10 @@ def _asks_student_general_rule(normalized: str) -> bool:
             "graduate route",
             "graduate visa",
             "after my course",
+            "after my degree",
+            "finished a uk degree",
+            "finished uk degree",
+            "completed a uk degree",
         ],
     )
 

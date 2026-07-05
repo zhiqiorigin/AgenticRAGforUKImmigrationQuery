@@ -11,7 +11,7 @@ def build_tool_queue(
     """Return the bounded, policy-approved tool sequence for one retrieval pass."""
     if query_plan.requires_clarification:
         return []
-    if query_plan.intent == "fees" and not retry:
+    if query_plan.intent == "fees" and not retry and _has_deterministic_fee_rule(query_plan):
         return [{"name": "fee_rule_lookup", "args": {}}]
 
     query = retrieval_plan.semantic_queries[0]
@@ -31,13 +31,66 @@ def build_tool_queue(
         ]
     if retrieval_plan.primary_namespace is None:
         return []
-    return [
-        {
-            "name": "route_search",
-            "args": {
-                "query": query,
-                "namespace": retrieval_plan.primary_namespace,
-                "route_id": retrieval_plan.route_id,
-            },
+    queue = []
+    seen = set()
+
+    def append_route_search(
+        *,
+        search_query: str,
+        namespace: str,
+        route_id: str | None,
+        purpose: str | None = None,
+    ) -> None:
+        key = (search_query.strip().lower(), namespace, route_id)
+        if key in seen:
+            return
+        seen.add(key)
+        args = {
+            "query": search_query,
+            "namespace": namespace,
+            "route_id": route_id,
         }
-    ]
+        if purpose is not None:
+            args["purpose"] = purpose
+        queue.append({"name": "route_search", "args": args})
+
+    append_route_search(
+        search_query=query,
+        namespace=retrieval_plan.primary_namespace,
+        route_id=retrieval_plan.route_id,
+    )
+    for semantic_query in retrieval_plan.semantic_queries[1:]:
+        append_route_search(
+            search_query=semantic_query,
+            namespace=retrieval_plan.primary_namespace,
+            route_id=retrieval_plan.route_id,
+            purpose="source_context",
+        )
+    if not retry and retrieval_plan.targets:
+        for target in retrieval_plan.targets:
+            if target.namespace is None:
+                continue
+            append_route_search(
+                search_query=target.query,
+                namespace=target.namespace,
+                route_id=target.route_id,
+                purpose=target.purpose,
+            )
+    return queue
+
+
+def _has_deterministic_fee_rule(query_plan: QueryPlan) -> bool:
+    facts = query_plan.facts
+    if facts.get("fee_kind") == "funds_requirement":
+        return False
+    if facts.get("fee_kind") == "health_surcharge":
+        return False
+    if facts.get("route_comparison"):
+        return False
+    if query_plan.category == "tourist-short-stay-visas":
+        return True
+    if query_plan.category == "student-visas":
+        return facts.get("fee_kind") == "application_fee"
+    if query_plan.category == "family-visas":
+        return bool(facts.get("relationship") and facts.get("application_location"))
+    return False

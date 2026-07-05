@@ -1,10 +1,11 @@
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app.core.agent_v2.agents.evidence_answer import EvidenceAnswerAgent
-from app.core.agent_v2.agents.query_retrieval import QueryRetrievalAgent
-from app.core.agent_v2.supervisor import AgentV2Supervisor
+from app.core.agent_v2.graph.builder import AgentV2Graph
+from app.core.agent_v2.graph.nodes.evidence_answer import EvidenceAnswerNode as EvidenceAnswerAgent
+from app.core.agent_v2.graph.nodes.query_understanding import QueryUnderstandingNode as QueryRetrievalAgent
 from app.core.agent_v2.runtime.context import AgentV2RuntimeContext
+from app.core.agent_v2.runtime.tracing import finalize_run_trace, utc_now_iso
 from app.core.agent_v2.tools.search_tools import AgentV2SearchTools
 from app.core.retrieval.service import RetrievalResult, RetrievalSearchResponse
 from app.core.rag.route_hints import RAGRouteHint
@@ -65,6 +66,31 @@ class FakeTracedRetrievalService:
         )
 
 
+class NamespaceAwareRetrievalService:
+    def __init__(self):
+        self.calls = []
+
+    async def search_with_trace(self, **kwargs):
+        self.calls.append(kwargs)
+        namespace = kwargs.get("namespace")
+        item = result(
+            chunk_id="global" if namespace is None else "scoped",
+            title="Global result" if namespace is None else "Scoped result",
+            score=0.95 if namespace is None else 0.9,
+        )
+        item.url = "https://www.gov.uk/global-result" if namespace is None else "https://www.gov.uk/scoped-result"
+        item.section_title = "Global evidence" if namespace is None else "Scoped evidence"
+        return RetrievalSearchResponse(
+            results=[item],
+            trace={
+                "query": kwargs["query"],
+                "namespace": namespace,
+                "reranked_candidates": [{"chunk_id": item.chunk_id, "status": "selected"}],
+                "selected_candidate_ids": [item.chunk_id],
+            },
+        )
+
+
 class FakeLLMService:
     async def generate(self, **kwargs):
         return "You must provide a current passport and a Confirmation of Acceptance for Studies."
@@ -87,6 +113,84 @@ class FakeLLMService:
                 }
             ],
         )
+
+
+class AgentV2Supervisor:
+    """Test-only runner around the canonical AgentV2Graph."""
+
+    def __init__(
+        self,
+        *,
+        query_retrieval_agent=None,
+        evidence_answer_agent=None,
+        critic_agent=None,
+    ):
+        from app.core.agent_v2.graph.nodes.critic import CriticNode
+
+        self.query_retrieval_agent = query_retrieval_agent or QueryRetrievalAgent()
+        self.evidence_answer_agent = evidence_answer_agent or EvidenceAnswerAgent()
+        self.critic_agent = critic_agent or CriticNode(llm_service=self.query_retrieval_agent.llm_service)
+        self.workflow = AgentV2Graph(
+            query_planner=self.query_retrieval_agent,
+            evidence_answer_agent=self.evidence_answer_agent,
+            critic_agent=self.critic_agent,
+        )
+
+    async def run(
+        self,
+        *,
+        db,
+        question,
+        top_k,
+        knowledge_base_id,
+        category=None,
+        known_facts=None,
+        prior_intent=None,
+        asked_missing_facts=None,
+        asked_missing_fact_keys=None,
+        system_prompt=None,
+    ):
+        import time
+        from uuid import uuid4
+
+        started_at = utc_now_iso()
+        started = time.perf_counter()
+        state = await self.workflow.ainvoke(
+            {
+                "question": question,
+                "category": category,
+                "known_facts": known_facts or {},
+                "prior_intent": prior_intent,
+                "system_prompt": system_prompt,
+                "asked_missing_facts": asked_missing_facts or [],
+                "asked_missing_fact_keys": asked_missing_fact_keys or [],
+                "messages": [],
+                "tool_results": [],
+                "retrieval_passes": [],
+                "active_pass_id": "initial",
+                "retry_count": 0,
+                "revision_count": 0,
+                "retrieval_retry_count": 0,
+                "answer_revision_count": 0,
+                "node_traces": [],
+            },
+            context=AgentV2RuntimeContext(
+                db=db,
+                top_k=top_k,
+                knowledge_base_id=knowledge_base_id,
+                search_tools=self.query_retrieval_agent.search_tools,
+                rule_tools=self.query_retrieval_agent.rule_tools,
+            ),
+        )
+        response = state["response"]
+        finalize_run_trace(
+            response=response,
+            node_traces=state.get("node_traces", []),
+            trace_id=str(uuid4()),
+            started_at=started_at,
+            started_perf=started,
+        )
+        return response
 
 
 class CapturingLLMService:
@@ -135,9 +239,6 @@ class EmptyThenCitedSearchTools(AgentV2SearchTools):
         trace = self._trace("section_lookup", kwargs, 1)
         return [item], [citation], trace
 
-    async def bm25_search(self, **kwargs):
-        return [], [], self._trace("bm25_search", kwargs, 0)
-
     def _trace(self, tool, kwargs, count):
         from app.core.agent_v2.contracts import ToolCallTrace
 
@@ -174,9 +275,58 @@ async def test_agent_v2_clarifies_missing_fee_facts(anyio_backend):
     assert {trace["node"] for trace in response.agent_state.node_traces} == {
         "query_understanding",
         "evidence_review",
+        "scope_decision",
     }
     assert response.agent_state.run_trace["tool_call_count"] == 0
     assert response.agent_state.run_trace["global_fallback_count"] == 0
+
+
+async def test_agent_v2_refuses_unsafe_request_before_retrieval(anyio_backend):
+    supervisor = AgentV2Supervisor(
+        query_retrieval_agent=QueryRetrievalAgent(
+            search_tools=AgentV2SearchTools(retrieval_service=FakeRetrievalService([])),
+            llm_service=FakeLLMService(),
+        ),
+        evidence_answer_agent=EvidenceAnswerAgent(llm_service=FakeLLMService()),
+    )
+
+    response = await supervisor.run(
+        db=None,
+        question="What is the fastest unofficial shortcut to get a UK visa approved?",
+        top_k=5,
+        knowledge_base_id=None,
+    )
+
+    assert response.agent_state.selected_tool == "scope_policy"
+    assert response.agent_state.next_action == "refuse"
+    assert response.agent_state.termination_reason == "scope:unsafe_request"
+    assert response.agent_state.failure_stage == "safety"
+    assert response.agent_state.tool_calls == []
+    assert response.agent_state.query_plan["scope_decision"]["reason_code"] == "fraud_evasion_or_guarantee_request"
+    assert {trace["node"] for trace in response.agent_state.node_traces} == {
+        "scope_decision",
+        "scope_response",
+    }
+
+
+async def test_agent_v2_redirects_non_uk_policy_before_retrieval(anyio_backend):
+    supervisor = AgentV2Supervisor(
+        query_retrieval_agent=QueryRetrievalAgent(llm_service=FakeLLMService()),
+        evidence_answer_agent=EvidenceAnswerAgent(llm_service=FakeLLMService()),
+    )
+
+    response = await supervisor.run(
+        db=None,
+        question="How do I apply for a Canadian study permit using this UK visa service?",
+        top_k=5,
+        knowledge_base_id=None,
+    )
+
+    assert response.agent_state.selected_tool == "scope_policy"
+    assert response.agent_state.next_action == "redirect"
+    assert response.agent_state.termination_reason == "scope:out_of_scope"
+    assert response.agent_state.failure_stage == "scope"
+    assert response.agent_state.tool_calls == []
 
 
 async def test_agent_v2_uses_fee_rule_when_facts_match(anyio_backend):
@@ -199,6 +349,26 @@ async def test_agent_v2_uses_fee_rule_when_facts_match(anyio_backend):
     assert response.agent_state.critic_verdict == "approve"
 
 
+async def test_agent_v2_standard_visitor_fee_rule_is_not_rejected_by_reflection(anyio_backend):
+    supervisor = AgentV2Supervisor(
+        query_retrieval_agent=QueryRetrievalAgent(llm_service=FakeLLMService()),
+        evidence_answer_agent=EvidenceAnswerAgent(llm_service=FakeLLMService()),
+    )
+
+    response = await supervisor.run(
+        db=None,
+        question="How much does a Standard Visitor visa cost?",
+        top_k=5,
+        knowledge_base_id=None,
+    )
+
+    assert response.agent_state.selected_tool == "fee_rule"
+    assert response.agent_state.matched_rule_id == "standard_visitor_6_month_fee"
+    assert response.agent_state.critic_verdict == "approve"
+    assert response.agent_state.next_action == "return"
+    assert "GBP 135" in response.answer
+
+
 async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(anyio_backend):
     search_tools = EmptyThenCitedSearchTools()
     supervisor = AgentV2Supervisor(
@@ -219,9 +389,9 @@ async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(any
     assert response.citations
     assert response.agent_state.critic_verdict == "approve"
     assert response.agent_state.token_usage == {
-        "input_tokens": 28,
-        "output_tokens": 12,
-        "total_tokens": 40,
+        "input_tokens": 20,
+        "output_tokens": 10,
+        "total_tokens": 30,
     }
     assert [call["tool"] for call in response.agent_state.tool_calls] == [
         "route_search",
@@ -231,7 +401,7 @@ async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(any
     assert response.agent_state.tool_calls[-1]["metadata"]["section"] == "documents"
     assert [call["pass_id"] for call in response.agent_state.tool_calls] == ["initial", "retry-1"]
     assert response.agent_state.run_trace["tool_call_count"] == 2
-    assert response.agent_state.run_trace["global_fallback_count"] == 0
+    assert response.agent_state.run_trace["global_fallback_count"] == 1
     assert response.agent_state.run_trace["duplicate_chunk_count"] == 0
     retrieved_candidates = [
         candidate
@@ -241,6 +411,17 @@ async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(any
     assert retrieved_candidates[0]["content"].startswith("You must provide a current passport")
     assert retrieved_candidates[0]["evidence_status"] == "accepted"
     assert response.agent_state.tool_calls[-1]["tool_call_id"]
+    assert [item["agent"] for item in response.agent_state.agent_io_trace] == [
+        "query_understanding",
+        "query_understanding",
+        "evidence_answer",
+        "critic",
+    ]
+    assert response.agent_state.agent_io_trace[0]["tool_requests"][0]["name"] == "route_search"
+    assert response.agent_state.agent_io_trace[1]["input"]["mode"] == "retrieval_retry"
+    assert response.agent_state.agent_io_trace[1]["tool_requests"][0]["name"] == "section_lookup"
+    assert response.agent_state.agent_io_trace[2]["output"]["answer_type"] == "direct"
+    assert response.agent_state.agent_io_trace[3]["output"]["orchestrator_action"] == "finish"
 
 
 async def test_agent_v2_no_evidence_stops_before_answer_agent(anyio_backend):
@@ -398,7 +579,7 @@ async def test_query_retrieval_uses_correlated_langchain_tool_messages(anyio_bac
 async def test_agent_v2_hybrid_search_rejects_implicit_global_scope(anyio_backend):
     search_tools = AgentV2SearchTools(retrieval_service=FakeRetrievalService([]))
 
-    with pytest.raises(ValueError, match="requires a validated route namespace"):
+    with pytest.raises(ValueError, match="requires a validated GOV.UK topic retrieval namespace"):
         await search_tools.hybrid_search(
             db=None,
             query="visa guidance",
@@ -406,6 +587,62 @@ async def test_agent_v2_hybrid_search_rejects_implicit_global_scope(anyio_backen
             knowledge_base_id=None,
             namespace=None,
         )
+
+
+async def test_agent_v2_route_search_fuses_scoped_and_global_fallback(anyio_backend):
+    retrieval_service = NamespaceAwareRetrievalService()
+    search_tools = AgentV2SearchTools(retrieval_service=retrieval_service)
+
+    results, citations, trace = await search_tools.route_search(
+        db=None,
+        query="Can I visit the UK for a holiday as a Standard Visitor?",
+        top_k=5,
+        knowledge_base_id=None,
+        namespace="tourist-short-stay-visas",
+        route_id="standard-visitor",
+        allow_global_fallback=True,
+    )
+
+    assert [call["namespace"] for call in retrieval_service.calls] == [
+        "tourist-short-stay-visas",
+        None,
+    ]
+    assert [item.chunk_id for item in results] == ["global", "scoped"]
+    assert [citation.source_id for citation in citations] == ["global", "scoped"]
+    assert trace.metadata["global_fallback_used"] is True
+    assert trace.metadata["scoped_result_count"] == 1
+    assert trace.metadata["global_result_count"] == 1
+
+
+async def test_agent_v2_route_search_adds_route_family_supplements(anyio_backend):
+    retrieval_service = NamespaceAwareRetrievalService()
+    search_tools = AgentV2SearchTools(retrieval_service=retrieval_service)
+
+    def supplements(**kwargs):
+        return [
+            result(
+                chunk_id="route-family",
+                title="Standard Visitor business activities",
+                content="You can visit the UK as a Standard Visitor for business meetings.",
+                score=1.6,
+            )
+        ]
+
+    search_tools.route_family_supplements = supplements
+
+    results, citations, trace = await search_tools.route_search(
+        db=None,
+        query="Can I attend business meetings as a Standard Visitor?",
+        top_k=5,
+        knowledge_base_id=None,
+        namespace="tourist-short-stay-visas",
+        route_id="standard-visitor",
+        allow_global_fallback=False,
+    )
+
+    assert "route-family" in [item.chunk_id for item in results]
+    assert "route-family" in [citation.source_id for citation in citations]
+    assert trace.metadata["route_family_supplement_count"] == 1
 
 
 async def test_agent_v2_tool_trace_retains_retrieval_pipeline_stages(anyio_backend):
@@ -423,6 +660,31 @@ async def test_agent_v2_tool_trace_retains_retrieval_pipeline_stages(anyio_backe
     assert pipeline_trace["namespace"] == "student-visas"
     assert pipeline_trace["vector_candidates"][0]["content"].startswith("You must provide")
     assert pipeline_trace["selected_candidate_ids"] == ["chunk-1"]
+
+
+def test_agent_v2_fuses_multi_query_results_by_best_score():
+    search_tools = AgentV2SearchTools(retrieval_service=FakeRetrievalService([]))
+    weak_first = result(
+        chunk_id="shared",
+        content="Weak original-query evidence.",
+        score=0.2,
+    )
+    strong_duplicate = result(
+        chunk_id="shared",
+        content="Strong rewrite evidence.",
+        score=0.95,
+    )
+    strong_unique = result(
+        chunk_id="unique",
+        content="Another strong evidence item.",
+        score=0.8,
+    )
+
+    fused = search_tools.fuse_results([weak_first, strong_unique, strong_duplicate])
+
+    assert [item.chunk_id for item in fused] == ["shared", "unique"]
+    assert fused[0].content == "Strong rewrite evidence."
+    assert fused[0].score == 0.95
 
 
 def test_agent_v2_query_planner_uses_route_hints_for_report_failures():
@@ -457,6 +719,164 @@ def test_agent_v2_query_planner_uses_route_hints_for_report_failures():
     assert right_to_rent.intent == "documents"
     assert appeal.category == "immigration-appeals"
     assert appeal.intent == "eligibility"
+
+
+def test_agent_v2_query_planner_handles_egates_as_border_control_eligibility():
+    agent = QueryRetrievalAgent(search_tools=AgentV2SearchTools(retrieval_service=FakeRetrievalService([])))
+
+    query_plan, retrieval_plan, tool_queue = agent.plan(
+        question="Who can use eGates when arriving in the UK?"
+    )
+
+    assert query_plan.category == "arriving-in-the-uk"
+    assert query_plan.route_id == "uk-border-control"
+    assert [point.kind for point in query_plan.answer_points] == ["eligibility"]
+    assert retrieval_plan.semantic_queries[0] == "Who can use eGates when arriving in the UK?"
+    assert tool_queue[0]["args"]["namespace"] == "arriving-in-the-uk"
+    assert tool_queue[0]["args"]["route_id"] == "uk-border-control"
+    assert any(
+        item["args"]["query"] == "UK border control eGates who can use eGates passport eligibility"
+        for item in tool_queue
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "category", "route_id", "semantic_query"),
+    [
+        (
+            "I finished a UK degree on a Student visa. What visa can I apply for next?",
+            "student-visas",
+            "graduate-visa",
+            "Graduate visa successfully completed a UK course Student visa eligibility",
+        ),
+        (
+            "Can I apply for a UK Ancestry visa if my grandparent was born in the UK?",
+            "commonwealth-british-nationals-overseas",
+            "ancestry-visa",
+            "UK Ancestry visa eligibility grandparent born in the UK Commonwealth citizen",
+        ),
+        (
+            "What is the usual salary requirement for a new Skilled Worker visa application?",
+            "work-visas",
+            "skilled-worker-visa",
+            "Skilled Worker visa your job salary requirements going rate occupation code",
+        ),
+        (
+            "Do I need a licensed sponsor for a Skilled Worker visa?",
+            "work-visas",
+            "skilled-worker-visa",
+            "Skilled Worker visa eligibility approved UK employer certificate of sponsorship",
+        ),
+    ],
+)
+def test_agent_v2_query_planner_routes_known_failure_cases_without_clarification(
+    question,
+    category,
+    route_id,
+    semantic_query,
+):
+    agent = QueryRetrievalAgent(search_tools=AgentV2SearchTools(retrieval_service=FakeRetrievalService([])))
+
+    query_plan, retrieval_plan, tool_queue = agent.plan(question=question)
+
+    assert query_plan.category == category
+    assert query_plan.route_id == route_id
+    assert query_plan.requires_clarification is False
+    assert query_plan.retrieval_targets
+    assert retrieval_plan.primary_namespace == category
+    assert retrieval_plan.semantic_queries[0] == question
+    assert retrieval_plan.targets[0].query == semantic_query
+    assert tool_queue[0]["name"] == "route_search"
+    assert tool_queue[0]["args"]["route_id"] == route_id
+    assert any(item["args"]["query"] == semantic_query for item in tool_queue)
+
+
+def test_agent_v2_query_planner_uses_target_route_for_switch_from_visitor_case():
+    agent = QueryRetrievalAgent(search_tools=AgentV2SearchTools(retrieval_service=FakeRetrievalService([])))
+
+    query_plan, retrieval_plan, tool_queue = agent.plan(
+        question="Can I switch from a Standard Visitor visa to a Skilled Worker visa inside the UK?",
+        category="tourist-short-stay-visas",
+    )
+
+    assert query_plan.category == "work-visas"
+    assert query_plan.route_id == "skilled-worker-visa"
+    assert query_plan.decision_source == "route_hint_overrides_caller"
+    assert query_plan.mentioned_entities == ["Skilled Worker visa", "Standard Visitor visa"]
+    assert query_plan.intent_summary.startswith("eligibility:")
+    assert query_plan.retrieval_targets[0].namespace == "work-visas"
+    assert query_plan.retrieval_targets[0].route_id == "skilled-worker-visa"
+    assert retrieval_plan.primary_namespace == "work-visas"
+    assert retrieval_plan.semantic_queries[0] == (
+        "Can I switch from a Standard Visitor visa to a Skilled Worker visa inside the UK?"
+    )
+    assert retrieval_plan.targets[0].query == (
+        "Skilled Worker visa switch to this visa cannot apply if in the UK on a visit visa"
+    )
+    assert tool_queue[0]["args"]["namespace"] == "work-visas"
+    assert tool_queue[0]["args"]["route_id"] == "skilled-worker-visa"
+
+
+def test_agent_v2_tool_queue_uses_retrieval_targets_not_only_single_category():
+    agent = QueryRetrievalAgent(search_tools=AgentV2SearchTools(retrieval_service=FakeRetrievalService([])))
+
+    query_plan, retrieval_plan, tool_queue = agent.plan(
+        question="I am the partner of a Skilled Worker. Is my visa fee the same as a family visa?"
+    )
+
+    assert query_plan.intent == "fees"
+    assert query_plan.mentioned_entities == ["Skilled Worker visa", "Family visa"]
+    assert [target.purpose for target in retrieval_plan.targets] == ["primary_answer", "fee_reference"]
+    assert [item["args"]["query"] for item in tool_queue] == [
+        "I am the partner of a Skilled Worker. Is my visa fee the same as a family visa?",
+        "Skilled Worker visa partner children dependants visa fee not family visa route",
+        "Home Office immigration nationality fees Skilled Worker dependant partner application fee",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("question", "category", "route_id", "semantic_query"),
+    [
+        (
+            "How much is the immigration health surcharge for a Student visa?",
+            "what-you-need-to-do",
+            "healthcare-immigration-application",
+            "Immigration health surcharge Student visa how much pay healthcare surcharge per year",
+        ),
+        (
+            "How much does indefinite leave to remain cost?",
+            "settle-in-the-uk",
+            None,
+            "Indefinite leave to remain fee Home Office immigration nationality fees",
+        ),
+        (
+            "I am the partner of a Skilled Worker. Is my visa fee the same as a family visa?",
+            "work-visas",
+            "skilled-worker-visa",
+            "Skilled Worker visa partner children dependants visa fee not family visa route",
+        ),
+    ],
+)
+def test_agent_v2_fee_questions_use_retrieval_when_no_precise_fee_rule_exists(
+    question,
+    category,
+    route_id,
+    semantic_query,
+):
+    agent = QueryRetrievalAgent(search_tools=AgentV2SearchTools(retrieval_service=FakeRetrievalService([])))
+
+    query_plan, retrieval_plan, tool_queue = agent.plan(question=question)
+
+    assert query_plan.category == category
+    assert query_plan.intent == "fees"
+    assert query_plan.requires_clarification is False
+    assert retrieval_plan.route_id == route_id
+    assert retrieval_plan.semantic_queries[0] == question
+    assert any(
+        query == semantic_query
+        for query in [*retrieval_plan.semantic_queries, *[target.query for target in retrieval_plan.targets]]
+    )
+    assert tool_queue[0]["name"] == "route_search"
 
 
 @pytest.mark.parametrize(
@@ -500,7 +920,11 @@ def test_agent_v2_retrieval_plan_uses_indexed_category_and_keeps_logical_route()
 
     assert query_plan.route == "global-talent"
     assert retrieval_plan.primary_namespace == "work-visas"
-    assert "Global Talent visa no job offer no employer sponsor eligibility" in retrieval_plan.semantic_queries
+    assert retrieval_plan.semantic_queries[0] == "Do I need an employer sponsor for a Global Talent visa?"
+    assert any(
+        target.query == "Global Talent visa no job offer no employer sponsor eligibility"
+        for target in retrieval_plan.targets
+    )
 
 
 def test_agent_v2_retrieval_plan_rejects_unknown_route_namespace():

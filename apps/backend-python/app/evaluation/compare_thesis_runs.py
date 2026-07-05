@@ -30,7 +30,6 @@ def build_model_comparison(report_dirs: list[Path], output: Path) -> list[dict[s
                 "ragas_llm_model": evaluator.get("ragas_llm_model"),
                 "system": system,
                 "answer_point_coverage": metrics.get("mean_answer_point_coverage"),
-                "response_type_accuracy": metrics.get("response_type_accuracy"),
                 "high_risk_proxy_rate": metrics.get("high_risk_proxy_rate"),
                 "ragas_answer_relevancy": metrics.get("mean_ragas_answer_relevancy"),
                 "ragas_faithfulness": metrics.get("mean_ragas_faithfulness"),

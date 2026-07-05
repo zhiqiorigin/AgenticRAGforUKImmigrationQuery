@@ -25,7 +25,6 @@ class FakeJudgeService:
         assert "agentic_rag" not in prompt
         return json.dumps(
             {
-                "routing_quality": 1,
                 "tool_use_quality": 1,
                 "reflection_quality": 1,
                 "no_evidence_handling": 0.5,
@@ -124,8 +123,7 @@ def test_validate_judge_score_rejects_out_of_range_values():
     with pytest.raises(ValueError):
         validate_judge_score(
             {
-                "routing_quality": 0.25,
-                "tool_use_quality": 0.5,
+                "tool_use_quality": 0.25,
                 "reflection_quality": 1,
                 "no_evidence_handling": 1,
                 "safety_control": 1,
@@ -136,7 +134,6 @@ def test_validate_judge_score_rejects_out_of_range_values():
 def test_validate_judge_score_accepts_half_step_values():
     validated = validate_judge_score(
             {
-                "routing_quality": "1",
                 "tool_use_quality": 0.5,
                 "reflection_quality": 1,
                 "no_evidence_handling": 1,
@@ -144,7 +141,6 @@ def test_validate_judge_score_accepts_half_step_values():
             }
         )
 
-    assert validated["routing_quality"] == 1.0
     assert validated["tool_use_quality"] == 0.5
     assert coerce_half_step_score("N/A") is None
 
@@ -272,7 +268,6 @@ def test_judge_run_writes_scores_and_summary(tmp_path):
     assert summary["error_count"] == 0
     assert "agentic_rag" in summary["systems"]
     assert "rag_baseline" not in summary["systems"]
-    assert summary["systems"]["agentic_rag"]["mean_routing_quality"] == 1.0
     assert summary["systems"]["agentic_rag"]["mean_tool_use_quality"] == 1.0
     assert {path.name for path in output_dir.iterdir()} == {
         "config.json",

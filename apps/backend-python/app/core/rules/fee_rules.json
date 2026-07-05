@@ -35,7 +35,9 @@
     "id": "standard_visitor_6_month_fee",
     "category": "tourist-short-stay-visas",
     "intent": "fees",
-    "facts": {},
+    "facts": {
+      "fee_kind": "application_fee"
+    },
     "amount": "GBP 135",
     "answer_template": "The current GOV.UK application fee for a Standard Visitor visa for up to 6 months is {amount}. Check the official GOV.UK fee table before applying, because fees can change.",
     "route_label": "Standard Visitor visa",
@@ -48,7 +50,9 @@
     "id": "student_visa_application_fee",
     "category": "student-visas",
     "intent": "fees",
-    "facts": {},
+    "facts": {
+      "fee_kind": "application_fee"
+    },
     "amount": "GBP 558",
     "answer_template": "The current GOV.UK application fee for a Student visa main applicant or dependant is {amount}. Check the official GOV.UK fee table before applying, because fees can change.",
     "route_label": "Student visa",

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.evaluation.thesis_config import METRIC_CATALOG
+from app.evaluation.thesis_config import METRIC_CATALOG, METRIC_TARGETS, thesis_evaluation_protocol
 
 
 SYSTEM_LABELS = {
@@ -25,6 +25,14 @@ def write_thesis_artifacts(*, output_dir: Path, summary: dict[str, Any]) -> None
         json.dumps(METRIC_CATALOG, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
+    (output_dir / "metric_targets.json").write_text(
+        json.dumps(METRIC_TARGETS, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    (output_dir / "methodology_protocol.json").write_text(
+        json.dumps(thesis_evaluation_protocol(), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
 
 
 def build_thesis_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -42,7 +50,8 @@ def build_thesis_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any
                 "judge_conditional_accuracy": values.get("mean_judge_conditional_accuracy"),
                 "mean_latency_ms": values.get("mean_latency_ms"),
                 "total_latency_seconds": values.get("total_latency_seconds"),
-                "output_tokens": values.get("mean_output_tokens"),
+                "visible_answer_tokens": values.get("mean_visible_output_tokens"),
+                "agent_total_tokens": values.get("mean_agent_total_tokens"),
             }
             for system, values in _ordered_systems(systems)
         ],
@@ -60,7 +69,6 @@ def build_thesis_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any
         "table_3_response_behavior": [
             {
                 "system": SYSTEM_LABELS.get(system, system),
-                "response_type_accuracy": values.get("response_type_accuracy"),
                 "clarification_n": (values.get("answer_type_counts") or {}).get("clarification"),
                 "clarification_success_rate": values.get("clarification_success_rate"),
                 "clarification_relevance": values.get("mean_judge_clarification_relevance"),
@@ -76,7 +84,6 @@ def build_thesis_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any
         ],
         "table_4_agentic_process": [
             {
-                "routing_quality": systems.get("agentic_rag", {}).get("mean_judge_routing_quality"),
                 "tool_use_quality": systems.get("agentic_rag", {}).get("mean_judge_tool_use_quality"),
                 "reflection_quality": systems.get("agentic_rag", {}).get("mean_judge_reflection_quality"),
                 "no_evidence_handling": systems.get("agentic_rag", {}).get("mean_judge_no_evidence_handling"),
@@ -117,7 +124,8 @@ def render_thesis_report_outline() -> str:
 ## 2. Experimental setup
 
 Report dataset version and strata, knowledge-base snapshot, generator and evaluator models, temperature,
-embedding model, retrieval parameters, prompt/version identifiers, random seed, and execution date.
+embedding model, retrieval parameters, prompt/version identifiers, random seed, execution date, and the
+exported `methodology_protocol.json` schema version.
 
 ## 3. Systems compared
 
@@ -137,7 +145,8 @@ and win/loss/tie counts. Do not claim superiority from means alone.
 ## 6. Model comparison and ablations
 
 Compare generator models under identical retrieval settings. Keep the evaluator model independent and
-fixed. Report retrieval-only, no-critic, and full-agent ablations when available.
+fixed. Report retrieval-only, Standard RAG, full-agent, and no-critic ablations when available. If an
+ablation is not implemented, mark it as unavailable rather than treating the missing result as neutral.
 
 ## 7. Error analysis
 
@@ -146,7 +155,7 @@ generation, routing/tool, reflection, and safety failures with trace evidence.
 
 ## 8. Efficiency and reliability
 
-Report per-system mean latency, cumulative processing time, input/output tokens, failed-run rate,
+Report per-system mean latency, cumulative processing time, visible answer tokens, agent total tokens, failed-run rate,
 judge repeatability, and operational constraints. Use paired latency differences and confidence intervals
 when comparing systems; cumulative time depends on the number of completed cases and is not concurrent
 wall-clock runtime.

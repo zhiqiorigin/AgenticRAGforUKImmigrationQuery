@@ -1,12 +1,14 @@
 import json
+import re
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
-from app.core.agent_v2.contracts import CriticDecision, DraftAnswer, EvidencePack, RetrievalBundle
+from app.core.agent_v2.contracts import AgentIORecord, CriticDecision, DraftAnswer, EvidencePack, RetrievalBundle
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.evidence_support import AnswerEvidenceSupport
+from app.core.agent_v2.prompts.critic import CRITIC_SYSTEM_PROMPT, build_critic_prompt
 from app.core.agent_v2.tools.citations import CitationTools
 from app.core.agent_v2.runtime.tracing import trace_node
 from app.core.llm.service import LLMService, get_llm_service
@@ -51,7 +53,7 @@ class CriticNode:
             revision_count=state.get("answer_revision_count", 0),
         )
         model_message = None
-        if decision.verdict in {"approve", "partial"} and state["draft"].answer_type == "direct":
+        if decision.verdict == "partial" and state["draft"].answer_type == "direct":
             semantic, model_message = await self._semantic_review(state)
             decision = self._merge_semantic(
                 decision=decision,
@@ -64,7 +66,32 @@ class CriticNode:
             name="reflection_agent",
         )
         messages = [model_message.model_copy(update={"name": "reflection_agent"})] if model_message else [message]
-        return {"decision": decision, "messages": messages}
+        return {
+            "decision": decision,
+            "messages": messages,
+            "agent_io": [
+                AgentIORecord(
+                    agent="critic",
+                    input={
+                        "draft_answer_type": state["draft"].answer_type,
+                        "accepted_evidence_count": len(state["evidence_pack"].accepted_citations),
+                        "evidence_sufficiency": state["evidence_pack"].evidence_sufficiency,
+                        "uncovered_answer_points": state["evidence_pack"].uncovered_answer_points,
+                        "revision_count": state.get("answer_revision_count", 0),
+                        "retry_count": state.get("retrieval_retry_count", 0),
+                    },
+                    output=self._decision_payload(decision)
+                    | {
+                        "orchestrator_action": (
+                            "revise_answer"
+                            if decision.verdict == "revise" and state.get("answer_revision_count", 0) == 0
+                            else "finish"
+                        )
+                    },
+                    tool_requests=[],
+                )
+            ],
+        }
 
     def run(
         self,
@@ -83,10 +110,13 @@ class CriticNode:
             selected_tool=selected_tool,
             matched_rule_id=matched_rule_id,
         )
-        topic_match = evidence_pack.topic_match and not self.answer_support.topic_mismatch(
-            question=self._question_from_bundle(bundle),
-            citations=evidence_pack.accepted_citations,
-        )
+        if evidence_pack.matched_rule is not None:
+            topic_match = True
+        else:
+            topic_match = evidence_pack.topic_match and not self.answer_support.topic_mismatch(
+                question=self._question_from_bundle(bundle),
+                citations=evidence_pack.accepted_citations,
+            )
         accepted_ids = {citation.source_id for citation in evidence_pack.accepted_citations}
         claim_coverage = bool(draft.claim_to_citation_ids) and all(
             source_ids and set(source_ids) <= accepted_ids
@@ -132,29 +162,36 @@ class CriticNode:
         ]
         response = await self.llm_service.ainvoke(
             [
-                SystemMessage(
-                    content=(
-                        "Audit only completeness and conditional over-generalisation. "
-                        "Do not add policy facts and do not re-evaluate retrieval. "
-                        "Return missing requirement IDs only. Return over-generalised "
-                        "claims as exact contiguous quotes from the draft."
-                    )
-                ),
+                SystemMessage(content=CRITIC_SYSTEM_PROMPT),
                 HumanMessage(
-                    content=json.dumps(
-                        {
-                            "question": state["question"],
-                            "required_points": requirements,
-                            "draft": state["draft"].answer,
-                            "accepted_evidence": [
+                    content=build_critic_prompt(
+                        question=state["question"],
+                        task_frame={
+                            "intent_summary": plan.intent_summary,
+                            "intent": plan.intent,
+                            "mentioned_entities": plan.mentioned_entities,
+                            "retrieval_targets": [
                                 {
-                                    "source_id": item.source_id,
-                                    "section": item.section_title,
-                                    "snippet": item.snippet,
+                                    "query": target.query,
+                                    "namespace": target.namespace,
+                                    "route_id": target.route_id,
+                                    "purpose": target.purpose,
+                                    "required": target.required,
                                 }
-                                for item in state["evidence_pack"].accepted_citations
+                                for target in plan.retrieval_targets
                             ],
-                        }
+                            "uncovered_answer_points": state["evidence_pack"].uncovered_answer_points,
+                        },
+                        required_points=requirements,
+                        draft=state["draft"].answer,
+                        accepted_evidence=[
+                            {
+                                "source_id": item.source_id,
+                                "section": item.section_title,
+                                "snippet": item.snippet,
+                            }
+                            for item in state["evidence_pack"].accepted_citations
+                        ],
                     )
                 ),
             ],
@@ -169,6 +206,7 @@ class CriticNode:
         return self._validated_semantic_findings(
             args=args,
             requirement_ids={item["id"] for item in requirements},
+            requirement_text_by_id={item["id"]: item["requirement"] for item in requirements},
             draft=state["draft"].answer,
         ), response
 
@@ -177,24 +215,52 @@ class CriticNode:
         *,
         args: dict,
         requirement_ids: set[str],
+        requirement_text_by_id: dict[str, str] | None = None,
         draft: str,
     ) -> dict[str, list[str]]:
+        requirement_text_by_id = requirement_text_by_id or {}
         missing = [
             str(item)
             for item in args.get("missing_answer_points", [])
             if str(item) in requirement_ids
+            and not self._requirement_is_present(
+                requirement=requirement_text_by_id.get(str(item)),
+                draft=draft,
+            )
         ]
         normalized_draft = " ".join(draft.lower().split())
         overgeneralized = [
             str(item)
             for item in args.get("overgeneralized_claims", [])
-            if len(str(item).split()) >= 3
+            if 3 <= len(str(item).split()) <= 40
             and " ".join(str(item).lower().split()) in normalized_draft
+            and len(" ".join(str(item).split())) < max(1, int(len(" ".join(draft.split())) * 0.6))
         ]
         return {
             "missing_answer_points": list(dict.fromkeys(missing)),
             "overgeneralized_claims": list(dict.fromkeys(overgeneralized)),
         }
+
+    def _requirement_is_present(self, *, requirement: str | None, draft: str) -> bool:
+        if not requirement:
+            return False
+        stopwords = {
+            "answer", "asked", "can", "does", "eligibility", "evidence", "for", "from",
+            "need", "next", "requested", "requirement", "the", "user", "visa", "what",
+            "when", "with", "you", "your",
+        }
+        requirement_terms = {
+            token
+            for token in re.findall(r"[a-z0-9]+", requirement.lower())
+            if len(token) >= 3 and token not in stopwords
+        }
+        draft_terms = set(re.findall(r"[a-z0-9]+", draft.lower()))
+        if not requirement_terms:
+            return False
+        overlap = requirement_terms & draft_terms
+        return len(overlap) >= min(2, len(requirement_terms)) and (
+            len(overlap) / len(requirement_terms) >= 0.25
+        )
 
     def _merge_semantic(
         self,
@@ -206,7 +272,9 @@ class CriticNode:
     ) -> CriticDecision:
         if not missing and not overgeneralized:
             return decision
-        verdict = "revise" if revision_count == 0 else ("partial" if missing and not overgeneralized else "refuse")
+        # Semantic findings are advisory: deterministic evidence failures may
+        # refuse, but a second model opinion must not override passing hard checks.
+        verdict = "revise" if revision_count == 0 else "partial"
         failed = [*decision.failed_checks]
         if missing:
             failed.append("semantic_completeness")

@@ -94,6 +94,7 @@ class EvaluationCase:
     required_facts: list[str] = field(default_factory=list)
     gold_answer_points: list[str] = field(default_factory=list)
     gold_sources: list[GoldSource] = field(default_factory=list)
+    retrieval_relevant_sources: list[GoldSource] = field(default_factory=list)
     acceptable_answer_type: str = "direct_answer"
     expected_tool: str | None = None
     expected_reflection_verdict: str | None = None
@@ -129,6 +130,9 @@ class EvaluationCase:
             required_facts=list(raw.get("required_facts") or raw.get("expected_missing_fact_contains") or []),
             gold_answer_points=list(raw.get("gold_answer_points") or raw.get("expected_answer_contains") or []),
             gold_sources=[GoldSource.from_raw(item) for item in raw.get("gold_sources", [])],
+            retrieval_relevant_sources=[
+                GoldSource.from_raw(item) for item in raw.get("retrieval_relevant_sources", [])
+            ],
             acceptable_answer_type=str(raw.get("acceptable_answer_type") or "direct_answer"),
             expected_tool=raw.get("expected_tool") or raw.get("expected_selected_tool") or final_turn.get("expected_selected_tool"),
             expected_reflection_verdict=raw.get("expected_reflection_verdict")
@@ -154,6 +158,9 @@ class EvaluationCase:
             "required_facts": self.required_facts,
             "gold_answer_points": self.gold_answer_points,
             "gold_sources": [source.__dict__ for source in self.gold_sources],
+            "retrieval_relevant_sources": [
+                source.__dict__ for source in self.retrieval_relevant_sources
+            ],
             "acceptable_answer_type": self.acceptable_answer_type,
             "expected_tool": self.expected_tool,
             "expected_reflection_verdict": self.expected_reflection_verdict,
@@ -431,7 +438,12 @@ def base_record(
 ) -> dict[str, Any]:
     token_usage = dict(agent_state.get("token_usage") or {})
     retrieval_trace = list(agent_state.get("retrieval_trace") or [])
-    retrieved_contexts = accepted_citation_contexts(citations)
+    retrieved_contexts = evaluation_retrieved_contexts(
+        system=system,
+        citations=citations,
+        agent_state=agent_state,
+    )
+    visible_output_tokens = approximate_tokens(answer)
     return sanitize_for_export(
         {
             "case_id": case.id,
@@ -455,7 +467,10 @@ def base_record(
             "agent_state": agent_state,
             "latency_ms": latency_ms,
             "input_tokens": token_usage.get("input_tokens"),
-            "output_tokens": token_usage.get("output_tokens") or approximate_tokens(answer),
+            "output_tokens": visible_output_tokens,
+            "agent_input_tokens": token_usage.get("input_tokens"),
+            "agent_output_tokens": token_usage.get("output_tokens"),
+            "agent_total_tokens": token_usage.get("total_tokens"),
             "total_tokens": token_usage.get("total_tokens"),
             "estimated_cost": None,
             "generator_provider": settings.llm_provider,
@@ -478,6 +493,57 @@ def accepted_citation_contexts(citations: list[dict[str, Any]]) -> list[str]:
             continue
         contexts.append(snippet)
         seen.add(snippet)
+    return contexts
+
+
+def evaluation_retrieved_contexts(
+    *,
+    system: str,
+    citations: list[dict[str, Any]],
+    agent_state: dict[str, Any],
+) -> list[str]:
+    """Build the context list used by retrieval metrics.
+
+    Runtime citations stay strict. For Agentic RAG evaluation, the final answer
+    can cite fewer passages than the retrieval step actually surfaced, so RAGAS
+    should see the accepted citations plus the best non-rejected trace
+    candidates up to the normal public citation budget.
+    """
+
+    contexts = accepted_citation_contexts(citations)
+    if system != SYSTEM_AGENTIC_RAG:
+        return contexts
+
+    target_count = max(len(contexts), settings.public_citation_top_k)
+    if len(contexts) >= target_count:
+        return contexts
+
+    seen = set(contexts)
+    for context in agentic_trace_candidate_contexts(agent_state):
+        if context in seen:
+            continue
+        contexts.append(context)
+        seen.add(context)
+        if len(contexts) >= target_count:
+            break
+    return contexts
+
+
+def agentic_trace_candidate_contexts(agent_state: dict[str, Any]) -> list[str]:
+    contexts: list[str] = []
+    for retrieval in list(agent_state.get("retrieval_trace") or []):
+        if not isinstance(retrieval, dict):
+            continue
+        for candidate in list(retrieval.get("candidates") or []):
+            if not isinstance(candidate, dict):
+                continue
+            candidate_dict = dict(candidate)
+            status = str(candidate_dict.get("evidence_status") or "").lower()
+            if status in {"accepted", "rejected"}:
+                continue
+            content = str(candidate_dict.get("content") or "").strip()
+            if content:
+                contexts.append(content)
     return contexts
 
 

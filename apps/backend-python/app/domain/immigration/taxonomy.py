@@ -3,9 +3,20 @@ from __future__ import annotations
 import re
 
 
-VISA_CATEGORIES = {
+GOVUK_TOPICS = {
     "tourist-short-stay-visas": {
-        "keywords": ["visitor", "tourist", "short stay", "visit visa", "holiday", "business meeting", "medical treatment", "transit"],
+        "keywords": [
+            "visitor",
+            "tourist",
+            "short stay",
+            "visit visa",
+            "holiday",
+            "business meeting",
+            "business meetings",
+            "contract negotiations",
+            "medical treatment",
+            "transit",
+        ],
         "required_fact_questions": {
             "duration": "How long do you plan to stay in the UK?",
             "purpose": "What is the main purpose of your visit?",
@@ -31,7 +42,7 @@ VISA_CATEGORIES = {
         },
     },
     "student-visas": {
-        "keywords": ["student visa", "study", "cas", "course", "university"],
+        "keywords": ["student visa", "study", "cas", "course", "university", "child student", "child study"],
         "required_fact_questions": {
             "cas": "Have you received a CAS from a licensed student sponsor?",
             "location": "Are you applying from inside or outside the UK?",
@@ -81,6 +92,9 @@ VISA_CATEGORIES = {
             "right to rent",
             "prove your right",
             "view and prove",
+            "prove immigration status",
+            "biometric residence permit",
+            "brp",
             "immigration health surcharge",
             "ihs",
             "priority service",
@@ -106,12 +120,12 @@ TOPIC_NAMES = {
 }
 
 
-VECTOR_NAMESPACES = {
-    category: category for category in VISA_CATEGORIES
+RETRIEVAL_TOPIC_NAMESPACES = {
+    topic_slug: topic_slug for topic_slug in GOVUK_TOPICS
 }
 
-STRONG_CATEGORY_SIGNALS = {
-    "student-visas": ["cas", "confirmation of acceptance for studies", "student visa"],
+STRONG_TOPIC_SIGNALS = {
+    "student-visas": ["cas", "confirmation of acceptance for studies", "student visa", "child student"],
     "settle-in-the-uk": ["ilr", "indefinite leave to remain", "indefinite leave", "settlement"],
     "tourist-short-stay-visas": ["standard visitor", "visitor visa", "visit visa"],
     "work-visas": ["skilled worker visa", "certificate of sponsorship", "graduate visa", "graduate route"],
@@ -122,23 +136,36 @@ STRONG_CATEGORY_SIGNALS = {
 }
 
 
-def detect_category(question: str) -> str | None:
-    ranked = ranked_category_candidates(question, limit=1)
+VISA_CATEGORIES = GOVUK_TOPICS
+VECTOR_NAMESPACES = RETRIEVAL_TOPIC_NAMESPACES
+STRONG_CATEGORY_SIGNALS = STRONG_TOPIC_SIGNALS
+
+
+def detect_topic(question: str) -> str | None:
+    ranked = ranked_topic_candidates(question, limit=1)
     return ranked[0] if ranked else None
 
 
-def ranked_category_candidates(question: str, *, limit: int = 3) -> list[str]:
+def ranked_topic_candidates(question: str, *, limit: int = 3) -> list[str]:
     normalized = question.lower()
-    scores = _category_scores(normalized)
+    scores = _topic_scores(normalized)
 
     ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
     return [slug for slug, score in ranked[:limit] if score > 0]
 
 
-def _category_scores(normalized: str) -> dict[str, int]:
+def detect_category(question: str) -> str | None:
+    return detect_topic(question)
+
+
+def ranked_category_candidates(question: str, *, limit: int = 3) -> list[str]:
+    return ranked_topic_candidates(question, limit=limit)
+
+
+def _topic_scores(normalized: str) -> dict[str, int]:
     scores = {
-        slug: _category_score(normalized, slug, config["keywords"])
-        for slug, config in VISA_CATEGORIES.items()
+        slug: _topic_score(normalized, slug, config["keywords"])
+        for slug, config in GOVUK_TOPICS.items()
     }
 
     if "not standard visitor" in normalized or "not a standard visitor" in normalized:
@@ -174,6 +201,39 @@ def _category_scores(normalized: str) -> dict[str, int]:
         scores["student-visas"] += 6
         scores["family-visas"] = max(0, scores["family-visas"] - 2)
 
+    if _has_any(normalized, ["child student", "child study visa", "child student visa"]):
+        scores["student-visas"] += 9
+        scores["family-visas"] = max(0, scores["family-visas"] - 5)
+
+    if _has_any(normalized, ["interview", "interviews", "business meeting", "business meetings", "contract negotiation", "contract negotiations"]):
+        scores["tourist-short-stay-visas"] += 6
+        if "work visa" in normalized:
+            scores["work-visas"] = max(0, scores["work-visas"] - 3)
+
+    if _has_any(normalized, ["bno", "bn(o)", "british national overseas"]):
+        scores["commonwealth-british-nationals-overseas"] += 9
+        scores["student-visas"] = max(0, scores["student-visas"] - 3)
+
+    if _has_any(normalized, ["evisa", "share code", "biometric residence permit", "brp", "prove immigration status"]):
+        scores["what-you-need-to-do"] += 8
+
+    if _has_any(normalized, ["graduate visa", "graduate route"]) and _has_any(
+        normalized,
+        ["student visa", "uk degree", "finished", "completed", "after my course", "after my degree"],
+    ):
+        scores["student-visas"] += 8
+        scores["work-visas"] = max(0, scores["work-visas"] - 3)
+
+    if _has_any(normalized, ["uk ancestry", "ancestry visa"]) or (
+        "ancestry" in normalized and _has_any(normalized, ["grandparent", "grandparents"])
+    ):
+        scores["commonwealth-british-nationals-overseas"] += 10
+        scores["family-visas"] = max(0, scores["family-visas"] - 5)
+
+    if _has_any(normalized, ["skilled worker partner", "partner of a skilled worker", "skilled worker dependant", "skilled worker dependent"]):
+        scores["work-visas"] += 8
+        scores["family-visas"] = max(0, scores["family-visas"] - 5)
+
     # Settlement/ILR questions often mention the underlying work route. The
     # target route is still settlement when the user asks about ILR timing.
     if _has_any(normalized, ["ilr", "indefinite leave", "settlement"]) and _has_any(
@@ -195,9 +255,13 @@ def _category_scores(normalized: str) -> dict[str, int]:
 
 
 def vector_namespace_for_category(category: str | None) -> str | None:
-    if not category:
+    return retrieval_namespace_for_topic(category)
+
+
+def retrieval_namespace_for_topic(topic_slug: str | None) -> str | None:
+    if not topic_slug:
         return None
-    return VECTOR_NAMESPACES.get(category)
+    return RETRIEVAL_TOPIC_NAMESPACES.get(topic_slug)
 
 
 def topic_name_for_slug(topic_slug: str | None) -> str | None:
@@ -206,14 +270,14 @@ def topic_name_for_slug(topic_slug: str | None) -> str | None:
     return TOPIC_NAMES.get(topic_slug)
 
 
-def _category_score(normalized: str, slug: str, keywords: list[str]) -> int:
+def _topic_score(normalized: str, slug: str, keywords: list[str]) -> int:
     score = 0
     for keyword in keywords:
         if keyword in normalized:
             score += 3 if " " in keyword else 1
             if _is_negated_route_mention(normalized, keyword):
                 score -= 4
-    for phrase in STRONG_CATEGORY_SIGNALS.get(slug, []):
+    for phrase in STRONG_TOPIC_SIGNALS.get(slug, []):
         if phrase in normalized:
             score += 4
     return score

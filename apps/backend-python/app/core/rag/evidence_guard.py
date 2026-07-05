@@ -49,7 +49,7 @@ class RAGEvidenceGuard:
         positive = [
             (score, result)
             for score, status, result in scored
-            if score > 0 and status == "supported"
+            if score > 0 and (status == "supported" or (score >= 2 and status == "irrelevant"))
         ]
         strong_negative_count = sum(
             1

@@ -1,6 +1,10 @@
+from types import SimpleNamespace
+
 from app.core.retrieval.bm25 import BM25Document, BM25Scorer, tokenize
 from app.core.retrieval.query_expansion import expand_retrieval_query
+from app.core.retrieval.pipeline import RetrievalEvidenceSelector
 from app.core.retrieval.reranker import RetrievalReranker
+from app.core.retrieval.service import RetrievalResult, RetrievalService
 
 
 def test_tokenize_removes_common_stopwords():
@@ -83,6 +87,64 @@ def test_hybrid_reranker_can_score_lexical_only_candidate():
     )
 
     assert lexical_only > weak_vector
+
+
+def test_reranker_uses_passage_content_as_query_document_signal():
+    reranker = RetrievalReranker()
+
+    relevant_content = reranker.score(
+        query="certificate of sponsorship skilled worker documents",
+        title="Documents you must provide",
+        distance=0.4,
+        vector_rank=10,
+        bm25_rank=10,
+        bm25_score=2.0,
+        topic_name="Work in the UK",
+        section_title="Documents you must provide",
+        category_path=["Work in the UK", "Skilled Worker visa"],
+        section_path=["Skilled Worker visa", "Documents you must provide"],
+        content="You need a certificate of sponsorship reference number for a Skilled Worker visa.",
+    )
+    generic_content = reranker.score(
+        query="certificate of sponsorship skilled worker documents",
+        title="Documents you must provide",
+        distance=0.4,
+        vector_rank=10,
+        bm25_rank=10,
+        bm25_score=2.0,
+        topic_name="Work in the UK",
+        section_title="Documents you must provide",
+        category_path=["Work in the UK", "Skilled Worker visa"],
+        section_path=["Skilled Worker visa", "Documents you must provide"],
+        content="You must provide documents before you apply online.",
+    )
+
+    assert relevant_content > generic_content
+
+
+def test_lexical_candidate_rows_are_ranked_before_merge():
+    service = RetrievalService.__new__(RetrievalService)
+    service.bm25 = BM25Scorer()
+    weak = _row(
+        "weak",
+        title="Skilled Worker visa",
+        section_title="Overview",
+        content="You can apply online.",
+    )
+    strong = _row(
+        "strong",
+        title="Skilled Worker visa",
+        section_title="Documents you must provide",
+        content="You need a certificate of sponsorship reference number. The certificate of sponsorship is required.",
+    )
+
+    ranked = service._rank_lexical_candidate_rows(
+        query="certificate of sponsorship skilled worker",
+        rows=[weak, strong],
+        limit=1,
+    )
+
+    assert [row.id for row in ranked] == ["strong"]
 
 
 def test_query_expansion_adds_route_specific_govuk_terms():
@@ -684,6 +746,93 @@ def test_reranker_prefers_ihs_cost_over_refund_context():
     assert cost_score > refund_score
 
 
+def test_retrieval_service_boosts_skilled_worker_visitor_switch_restriction():
+    service = RetrievalService.__new__(RetrievalService)
+    query = expand_retrieval_query(
+        "Can I switch from a Standard Visitor visa to a Skilled Worker visa inside the UK?"
+    )
+
+    restriction_boost = service._constraint_boost(
+        query=query,
+        title="Skilled Worker visa",
+        url="https://www.gov.uk/skilled-worker-visa/switch-to-this-visa",
+        section_title="Who cannot apply to switch to this visa",
+        content="You cannot apply to switch to this visa if you are currently in the UK on a visit visa.",
+    )
+    generic_switch_boost = service._constraint_boost(
+        query=query,
+        title="Skilled Worker visa",
+        url="https://www.gov.uk/skilled-worker-visa/switch-to-this-visa",
+        section_title="Apply to switch to a Skilled Worker visa",
+        content="You must apply online before your current visa expires.",
+    )
+
+    assert restriction_boost > generic_switch_boost
+
+
+def test_retrieval_service_boosts_border_control_over_evisa_noise():
+    service = RetrievalService.__new__(RetrievalService)
+    query = expand_retrieval_query("Who can use eGates when arriving in the UK?")
+
+    border_boost = service._constraint_boost(
+        query=query,
+        title="UK border control",
+        url="https://www.gov.uk/uk-border-control/at-border-control",
+        section_title="At border control",
+        content="You may be able to use eGates at border control if you have an eligible passport.",
+    )
+    evisa_boost = service._constraint_boost(
+        query=query,
+        title="eVisas: access and use your online immigration status",
+        url="https://www.gov.uk/evisa/travel-with-evisa",
+        section_title="If you have a biometric passport",
+        content="You can update your passport details when you are outside the UK.",
+    )
+
+    assert border_boost > evisa_boost
+
+
+def test_evidence_selector_prefers_ihs_cost_over_refund_slot():
+    selector = RetrievalEvidenceSelector()
+    refund = RetrievalResult(
+        chunk_id="refund",
+        document_id="health",
+        title="Pay for UK healthcare as part of your immigration application",
+        url="https://www.gov.uk/healthcare-immigration-application/refunds",
+        category="what-you-need-to-do",
+        topic_name="What you need to do",
+        topic_slug="what-you-need-to-do",
+        category_path=["What you need to do"],
+        section_path=["Immigration health surcharge", "Refunds"],
+        section_title="Refunds",
+        content="You may get a refund if your application is refused.",
+        score=1.2,
+    )
+    cost = RetrievalResult(
+        chunk_id="cost",
+        document_id="health",
+        title="Pay for UK healthcare as part of your immigration application",
+        url="https://www.gov.uk/healthcare-immigration-application/how-much-pay",
+        category="what-you-need-to-do",
+        topic_name="What you need to do",
+        topic_slug="what-you-need-to-do",
+        category_path=["What you need to do"],
+        section_path=["Immigration health surcharge", "How much you have to pay"],
+        section_title="How much you have to pay",
+        content="Students pay the immigration health surcharge per year of permission.",
+        score=0.8,
+    )
+
+    selected = selector.select(
+        question="How much is the immigration health surcharge for a Student visa?",
+        results=[refund, cost],
+        limit=1,
+        route_id="healthcare-immigration-application",
+    )
+
+    assert [item.chunk_id for item in selected] == ["cost"]
+
+
 def test_reranker_generic_penalty_suppresses_route_mismatch():
     reranker = RetrievalReranker()
 
@@ -707,6 +856,21 @@ def test_reranker_generic_penalty_suppresses_route_mismatch():
     )
 
     assert graduate_score > student_score
+
+
+def _row(id_: str, *, title: str, section_title: str, content: str):
+    return SimpleNamespace(
+        id=id_,
+        title=title,
+        category="work-visas",
+        metadata_json={
+            "topic_name": "Work in the UK",
+            "category_path": ["Work in the UK", "Skilled Worker visa"],
+            "section_path": ["Skilled Worker visa", section_title],
+        },
+        section_title=section_title,
+        content=content,
+    )
 
 
 def test_reranker_generic_penalty_suppresses_intent_mismatch():
