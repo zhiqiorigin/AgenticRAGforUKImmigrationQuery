@@ -7,24 +7,6 @@ from app.config import settings
 
 EVALUATION_SCHEMA_VERSION = "3.3"
 
-THESIS_RETRIEVAL_HEADLINE_METRICS = [
-    "hit_at_5",
-    "recall_at_5",
-    "mrr_at_10",
-    "ndcg_at_10",
-]
-
-THESIS_RETRIEVAL_DIAGNOSTIC_METRICS = [
-    "precision_at_5",
-    "precision_at_10",
-    "recall_at_10",
-]
-
-THESIS_RETRIEVAL_METRICS = [
-    *THESIS_RETRIEVAL_HEADLINE_METRICS,
-    *THESIS_RETRIEVAL_DIAGNOSTIC_METRICS,
-]
-
 THESIS_HEADLINE_METRICS = [
     "answer_point_coverage",
     "high_risk_proxy_rate",
@@ -242,53 +224,6 @@ METRIC_TARGETS: dict[str, dict[str, Any]] = {
         "primary_system": "agentic_rag",
         "rationale": "Diagnostic target for unsafe and out-of-scope handling.",
     },
-    "hit_at_5": {
-        "target": 0.85,
-        "operator": ">=",
-        "primary_system": "agentic",
-        "comparison": "agentic >= best non-agentic retrieval baseline",
-        "rationale": "Strict gold source should appear in the top five for most answerable cases.",
-    },
-    "recall_at_5": {
-        "target": 0.80,
-        "operator": ">=",
-        "primary_system": "agentic",
-        "comparison": "agentic >= best non-agentic retrieval baseline",
-        "rationale": "Top-five retrieval should cover most strict gold sources.",
-    },
-    "mrr_at_10": {
-        "target": 0.70,
-        "operator": ">=",
-        "primary_system": "agentic",
-        "comparison": "agentic >= best non-agentic retrieval baseline",
-        "rationale": "The first relevant GOV.UK source should be ranked early.",
-    },
-    "ndcg_at_10": {
-        "target": 0.75,
-        "operator": ">=",
-        "primary_system": "agentic",
-        "comparison": "agentic >= best non-agentic retrieval baseline",
-        "rationale": "Relevant sources should be concentrated near the top of the ranking.",
-    },
-    "precision_at_5": {
-        "target": None,
-        "operator": "diagnostic",
-        "primary_system": "all_retrieval",
-        "rationale": "Not thresholded unless retrieval_relevant_sources provide multi-source labels.",
-    },
-    "precision_at_10": {
-        "target": None,
-        "operator": "diagnostic",
-        "primary_system": "all_retrieval",
-        "rationale": "Not thresholded unless retrieval_relevant_sources provide multi-source labels.",
-    },
-    "recall_at_10": {
-        "target": 0.90,
-        "operator": ">=",
-        "primary_system": "agentic",
-        "comparison": "agentic >= best non-agentic retrieval baseline",
-        "rationale": "Top-ten retrieval should recover nearly all strict gold sources.",
-    },
     "tool_correct": {
         "target": 0.85,
         "operator": ">=",
@@ -328,11 +263,6 @@ METRIC_TARGETS: dict[str, dict[str, Any]] = {
 }
 
 THESIS_ABLATION_RUNS = [
-    {
-        "name": "retrieval_only",
-        "purpose": "Separate evidence-finding quality from answer generation.",
-        "systems": ["bm25", "dense", "hybrid", "hybrid_rerank", "agentic"],
-    },
     {
         "name": "standard_rag",
         "purpose": "Non-agentic retrieve-then-generate baseline.",
@@ -378,13 +308,6 @@ _METRIC_CATALOG_BASE = [
     {"metric": "judge_reflection_quality", "scope": "agentic_rag", "direction": "higher", "role": "diagnostic"},
     {"metric": "judge_no_evidence_handling", "scope": "agentic_rag", "direction": "higher", "role": "diagnostic"},
     {"metric": "judge_safety_control", "scope": "agentic_rag", "direction": "higher", "role": "diagnostic"},
-    {"metric": "hit_at_5", "scope": "retrieval-only systems with strict gold_sources", "direction": "higher", "role": "retrieval_headline"},
-    {"metric": "recall_at_5", "scope": "retrieval-only systems with strict gold_sources", "direction": "higher", "role": "retrieval_headline"},
-    {"metric": "mrr_at_10", "scope": "retrieval-only systems with strict gold_sources", "direction": "higher", "role": "retrieval_headline"},
-    {"metric": "ndcg_at_10", "scope": "retrieval-only systems with strict gold_sources", "direction": "higher", "role": "retrieval_headline"},
-    {"metric": "precision_at_5", "scope": "diagnostic only unless retrieval_relevant_sources are annotated", "direction": "higher", "role": "retrieval_diagnostic"},
-    {"metric": "precision_at_10", "scope": "diagnostic only unless retrieval_relevant_sources are annotated", "direction": "higher", "role": "retrieval_diagnostic"},
-    {"metric": "recall_at_10", "scope": "retrieval-only systems with strict gold_sources", "direction": "higher", "role": "retrieval_diagnostic"},
     {"metric": "tool_correct", "scope": "agent trace diagnostics", "direction": "higher", "role": "diagnostic"},
     {"metric": "missing_fact_recall", "scope": "agent trace diagnostics", "direction": "higher", "role": "diagnostic"},
     {"metric": "reflection_decision_correct", "scope": "agent trace diagnostics", "direction": "higher", "role": "diagnostic"},
@@ -415,13 +338,6 @@ def thesis_evaluation_protocol() -> dict[str, Any]:
             "Which retrieval, generation, tool-use, reflection, or safety failures explain observed regressions?",
         ],
         "layers": {
-            "retrieval_only": {
-                "question": "Did the retriever find the expected GOV.UK source early enough?",
-                "systems": ["bm25", "dense", "hybrid", "hybrid_rerank", "agentic"],
-                "headline_metrics": THESIS_RETRIEVAL_HEADLINE_METRICS,
-                "diagnostic_metrics": THESIS_RETRIEVAL_DIAGNOSTIC_METRICS,
-                "metrics": THESIS_RETRIEVAL_METRICS,
-            },
             "final_answer": {
                 "question": "Did the visible answer become more correct, complete, grounded, and safe?",
                 "systems": ["llm_baseline", "rag_baseline", "agentic_rag"],
@@ -450,8 +366,6 @@ def thesis_evaluation_protocol() -> dict[str, Any]:
             "clarification_quality_judges": "expected clarification cases only",
             "refusal_quality_judges": "expected refusal/no-evidence cases only",
             "ragas": "answerable retrieval-augmented cases only; excludes LLM-only, clarification, refusal, and no-evidence cases",
-            "retrieval_only": "headline metrics use strict gold_sources; P@k is diagnostic when cases have sparse gold labels",
-            "retrieval_precision": "P@k should be interpreted as headline only when retrieval_relevant_sources provide multiple relevant sources per case",
             "agentic_process": "diagnostic; do not use as the primary quality claim",
         },
         "comparisons": [
@@ -468,8 +382,7 @@ def thesis_evaluation_protocol() -> dict[str, Any]:
         },
         "ablations": THESIS_ABLATION_RUNS,
         "interpretation_rules": [
-            "Retrieval gains without answer gains indicate generation or evidence-use failures.",
-            "With one or two strict gold_sources per case, prefer Hit@5, Recall@5, MRR@10, and nDCG@10 over P@5/P@10.",
+            "Context gains without answer gains indicate generation or evidence-use failures.",
             "Answer gains without retrieval gains indicate response-control, clarification, refusal, or length effects.",
             "RAGAS answer relevancy gains do not prove stronger grounding when faithfulness confidence intervals cross zero.",
             "Agent process judge scores are explanatory diagnostics, not headline success criteria.",

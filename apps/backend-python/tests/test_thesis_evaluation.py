@@ -7,7 +7,6 @@ from app.evaluation.thesis_config import (
     THESIS_AGENTIC_PROCESS_METRICS,
     THESIS_DIAGNOSTIC_METRICS,
     THESIS_HEADLINE_METRICS,
-    THESIS_RETRIEVAL_METRICS,
     grounding_applicable,
     runtime_provenance,
     thesis_evaluation_protocol,
@@ -58,28 +57,14 @@ def test_runtime_provenance_does_not_export_api_keys():
 
     assert provenance["generator"]["model"]
     assert provenance["embedding"]["model"]
-    assert provenance["evaluation_protocol"]["layers"]["retrieval_only"]["metrics"]
+    assert provenance["evaluation_protocol"]["layers"]["final_answer"]["headline_metrics"]
     assert "api_key" not in json.dumps(provenance).lower()
 
 
-def test_thesis_protocol_separates_retrieval_answer_and_agent_process_metrics():
+def test_thesis_protocol_separates_answer_and_agent_process_metrics():
     protocol = thesis_evaluation_protocol()
 
-    assert protocol["layers"]["retrieval_only"]["systems"] == [
-        "bm25",
-        "dense",
-        "hybrid",
-        "hybrid_rerank",
-        "agentic",
-    ]
-    assert protocol["layers"]["retrieval_only"]["headline_metrics"] == [
-        "hit_at_5",
-        "recall_at_5",
-        "mrr_at_10",
-        "ndcg_at_10",
-    ]
-    assert "precision_at_5" in protocol["layers"]["retrieval_only"]["diagnostic_metrics"]
-    assert "sparse gold labels" in protocol["metric_applicability"]["retrieval_only"]
+    assert set(protocol["layers"]) == {"final_answer", "agentic_process"}
     assert "response_type_accuracy" not in protocol["layers"]["final_answer"]["headline_metrics"]
     assert "response_type_accuracy" in protocol["layers"]["final_answer"]["diagnostic_metrics"]
     assert "ragas" in protocol["metric_applicability"]
@@ -93,12 +78,10 @@ def test_every_evaluation_metric_has_target_definition():
     expected = {
         *THESIS_HEADLINE_METRICS,
         *THESIS_DIAGNOSTIC_METRICS,
-        *THESIS_RETRIEVAL_METRICS,
         *THESIS_AGENTIC_PROCESS_METRICS,
     }
 
     assert expected <= set(METRIC_TARGETS)
-    assert METRIC_TARGETS["precision_at_5"]["operator"] == "diagnostic"
     assert METRIC_TARGETS["latency_ms"]["operator"] == "<="
     assert METRIC_TARGETS["false_refusal"]["target"] == 0.08
 
