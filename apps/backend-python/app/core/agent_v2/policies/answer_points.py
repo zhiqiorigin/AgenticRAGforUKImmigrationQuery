@@ -4,7 +4,7 @@ from app.core.agent_v2.contracts.plans import AnswerPoint, AnswerPointKind
 
 
 _KIND_MARKERS: tuple[tuple[AnswerPointKind, tuple[str, ...]], ...] = (
-    ("fees", ("fee", "fees", "cost", "how much")),
+    ("fees", ("fee", "fees", "cost", "how much", "minimum income", "income requirement", "financial requirement")),
     ("documents", ("document", "documents", "passport", "share code", "certificate")),
     ("deadline", ("deadline", "how long", "when can", "when do", "when should", "within")),
     ("exception", ("exception", "unless", "exempt", "without")),

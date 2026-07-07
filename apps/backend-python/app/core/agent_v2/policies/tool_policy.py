@@ -57,7 +57,7 @@ def build_tool_queue(
     append_route_search(
         search_query=query,
         namespace=retrieval_plan.primary_namespace,
-        route_id=retrieval_plan.route_id,
+        route_id=None,
     )
     for semantic_query in retrieval_plan.semantic_queries[1:]:
         append_route_search(

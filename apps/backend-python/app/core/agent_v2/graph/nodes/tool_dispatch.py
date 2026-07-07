@@ -18,4 +18,4 @@ class ToolDispatchNode:
             "id": f"tool-{uuid4()}",
             "type": "tool_call",
         }
-        return {"messages": [AIMessage(content="", tool_calls=[call], name="query_retrieval_agent")]}
+        return {"messages": [AIMessage(content="", tool_calls=[call], name="policy_evidence_agent")]}

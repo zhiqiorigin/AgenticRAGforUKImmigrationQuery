@@ -235,6 +235,9 @@ class FinalResponseNode:
         return {
             "accepted_count": len(evidence_pack.accepted_citations),
             "rejected_count": len(evidence_pack.rejected_citations),
+            "selected_citation_ids": evidence_pack.selected_citation_ids,
+            "guarded_candidate_count": len(evidence_pack.guarded_candidate_ids),
+            "evidence_guard_ran": evidence_pack.evidence_guard_ran,
             "matched_rule_id": evidence_pack.matched_rule.rule_id if evidence_pack.matched_rule else None,
             "topic_match": evidence_pack.topic_match,
             "evidence_sufficiency": evidence_pack.evidence_sufficiency,
@@ -267,6 +270,9 @@ class FinalResponseNode:
     def _retrieval_trace(self, state: AgentV2GraphState, evidence_pack) -> list[dict]:
         accepted_ids = {citation.source_id for citation in evidence_pack.accepted_citations}
         rejected_ids = {citation.source_id for citation in evidence_pack.rejected_citations}
+        selected_ids = set(evidence_pack.selected_citation_ids)
+        guarded_ids = set(evidence_pack.guarded_candidate_ids)
+        evidence_guard_ran = evidence_pack.evidence_guard_ran
         retrievals = []
         for result in state.get("tool_results", []):
             if not result.candidates:
@@ -296,19 +302,22 @@ class FinalResponseNode:
                             "vector_rank": candidate.vector_rank,
                             "bm25_rank": candidate.bm25_rank,
                             "bm25_score": candidate.bm25_score,
-                            "evidence_status": (
-                                "accepted"
-                                if candidate.chunk_id in accepted_ids
-                                else "rejected"
-                                if candidate.chunk_id in rejected_ids
-                                else "unselected"
+                            "evidence_status": self._candidate_evidence_status(
+                                candidate_id=candidate.chunk_id,
+                                accepted_ids=accepted_ids,
+                                rejected_ids=rejected_ids,
+                                selected_ids=selected_ids,
+                                guarded_ids=guarded_ids,
+                                evidence_guard_ran=evidence_guard_ran,
                             ),
-                            "evidence_rejection_reason": (
-                                None
-                                if candidate.chunk_id in accepted_ids
-                                else "evidence_guard_or_budget_rejected"
-                                if candidate.chunk_id in rejected_ids
-                                else "not_selected_for_answer"
+                            "selected_for_evidence_review": candidate.chunk_id in selected_ids,
+                            "evidence_rejection_reason": self._candidate_rejection_reason(
+                                candidate_id=candidate.chunk_id,
+                                accepted_ids=accepted_ids,
+                                rejected_ids=rejected_ids,
+                                selected_ids=selected_ids,
+                                guarded_ids=guarded_ids,
+                                evidence_guard_ran=evidence_guard_ran,
                             ),
                         }
                         for candidate in result.candidates
@@ -316,3 +325,41 @@ class FinalResponseNode:
                 }
             )
         return retrievals
+
+    def _candidate_evidence_status(
+        self,
+        *,
+        candidate_id: str,
+        accepted_ids: set[str],
+        rejected_ids: set[str],
+        selected_ids: set[str],
+        guarded_ids: set[str],
+        evidence_guard_ran: bool,
+    ) -> str:
+        if candidate_id in accepted_ids:
+            return "accepted"
+        if evidence_guard_ran and candidate_id not in guarded_ids:
+            return "rejected"
+        if candidate_id in rejected_ids:
+            return "selected_unsupported"
+        if candidate_id in selected_ids:
+            return "selected_unsupported"
+        return "unselected"
+
+    def _candidate_rejection_reason(
+        self,
+        *,
+        candidate_id: str,
+        accepted_ids: set[str],
+        rejected_ids: set[str],
+        selected_ids: set[str],
+        guarded_ids: set[str],
+        evidence_guard_ran: bool,
+    ) -> str | None:
+        if candidate_id in accepted_ids:
+            return None
+        if evidence_guard_ran and candidate_id not in guarded_ids:
+            return "evidence_guard_rejected"
+        if candidate_id in rejected_ids or candidate_id in selected_ids:
+            return "selected_but_not_supported_by_answer_points"
+        return "not_selected_for_answer"

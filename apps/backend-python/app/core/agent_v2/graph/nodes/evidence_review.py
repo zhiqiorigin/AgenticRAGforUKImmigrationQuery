@@ -45,7 +45,7 @@ class EvidenceReviewNode:
             return {
                 "evidence_pack": pack,
                 "gate_decision": EvidenceGateDecision("accept"),
-                "messages": [AIMessage(content="Evidence accepted for answer generation.", name="query_retrieval_agent")],
+                "messages": [AIMessage(content="Evidence accepted for answer generation.", name="policy_evidence_agent")],
             }
 
         failure_reason = self._failure_reason(state=state, pack=pack)
@@ -65,7 +65,7 @@ class EvidenceReviewNode:
             return {
                 "evidence_pack": pack,
                 "gate_decision": EvidenceGateDecision("accept", [failure_reason]),
-                "messages": [AIMessage(content="Partial evidence accepted after retry.", name="query_retrieval_agent")],
+                "messages": [AIMessage(content="Partial evidence accepted after retry.", name="policy_evidence_agent")],
             }
 
         if state.get("retrieval_retry_count", 0) == 0 and gap.allowed_route:

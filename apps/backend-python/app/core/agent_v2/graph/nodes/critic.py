@@ -16,17 +16,20 @@ from app.core.llm.service import LLMService, get_llm_service
 
 class SemanticReflectionInput(BaseModel):
     missing_answer_points: list[str] = Field(default_factory=list)
+    unsupported_claims: list[str] = Field(default_factory=list)
     overgeneralized_claims: list[str] = Field(default_factory=list)
 
 
 @tool(args_schema=SemanticReflectionInput)
 def submit_semantic_reflection(
     missing_answer_points: list[str] | None = None,
+    unsupported_claims: list[str] | None = None,
     overgeneralized_claims: list[str] | None = None,
 ) -> dict:
     """Return bounded semantic omissions and over-generalised claims."""
     return {
         "missing_answer_points": missing_answer_points or [],
+        "unsupported_claims": unsupported_claims or [],
         "overgeneralized_claims": overgeneralized_claims or [],
     }
 
@@ -53,13 +56,21 @@ class CriticNode:
             revision_count=state.get("answer_revision_count", 0),
         )
         model_message = None
-        if decision.verdict == "partial" and state["draft"].answer_type == "direct":
+        semantic_reflection_run = False
+        semantic_review_required = state["draft"].answer_type == "direct" and decision.verdict in {
+            "approve",
+            "partial",
+            "revise",
+        }
+        if semantic_review_required:
+            semantic_reflection_run = True
             semantic, model_message = await self._semantic_review(state)
             decision = self._merge_semantic(
                 decision=decision,
                 missing=semantic["missing_answer_points"],
                 overgeneralized=semantic["overgeneralized_claims"],
                 revision_count=state.get("answer_revision_count", 0),
+                unsupported=semantic["unsupported_claims"],
             )
         message = AIMessage(
             content=json.dumps(self._decision_payload(decision)),
@@ -71,14 +82,20 @@ class CriticNode:
             "messages": messages,
             "agent_io": [
                 AgentIORecord(
-                    agent="critic",
+                    agent="reflection_agent",
                     input={
+                        "phase": "draft_reflection",
                         "draft_answer_type": state["draft"].answer_type,
                         "accepted_evidence_count": len(state["evidence_pack"].accepted_citations),
                         "evidence_sufficiency": state["evidence_pack"].evidence_sufficiency,
                         "uncovered_answer_points": state["evidence_pack"].uncovered_answer_points,
                         "revision_count": state.get("answer_revision_count", 0),
                         "retry_count": state.get("retrieval_retry_count", 0),
+                        "semantic_reflection_run": semantic_reflection_run,
+                        "semantic_review_focus": self._review_focus(
+                            bundle=state["bundle"],
+                            draft=state["draft"],
+                        ),
                     },
                     output=self._decision_payload(decision)
                     | {
@@ -122,21 +139,32 @@ class CriticNode:
             source_ids and set(source_ids) <= accepted_ids
             for source_ids in draft.claim_to_citation_ids.values()
         )
+        first_sentence_check = self._first_sentence_grounding_check(
+            bundle=bundle,
+            evidence_pack=evidence_pack,
+            draft=draft,
+        )
         checks = {
             "citation_supported": verification.status == "approved",
             "evidence_sufficient": evidence_pack.evidence_sufficiency in {"sufficient", "partial"},
             "answer_points_complete": not evidence_pack.uncovered_answer_points,
             "claim_citation_coverage": claim_coverage,
             "high_risk_claims_supported": verification.status == "approved",
+            "first_sentence_grounded": first_sentence_check["passed"],
             "topic_match": topic_match,
             "missing_facts_resolved": not bundle.query_plan.requires_clarification,
         }
         failed = [name for name, passed in checks.items() if not passed and name != "answer_points_complete"]
         unsupported = list(verification.unsupported_claims)
+        unsupported.extend(first_sentence_check["unsupported_claims"])
         if not topic_match:
             unsupported.append("accepted evidence is unrelated to the question topic")
         if failed:
-            verdict = "revise" if revision_count == 0 and checks["evidence_sufficient"] else "refuse"
+            first_sentence_only = set(failed) == {"first_sentence_grounded"}
+            if first_sentence_only:
+                verdict = "revise" if revision_count == 0 else "partial"
+            else:
+                verdict = "revise" if revision_count == 0 and checks["evidence_sufficient"] else "refuse"
             return CriticDecision(
                 verdict=verdict,
                 checks=checks,
@@ -192,6 +220,7 @@ class CriticNode:
                             }
                             for item in state["evidence_pack"].accepted_citations
                         ],
+                        review_focus=self._review_focus(bundle=state["bundle"], draft=state["draft"]),
                     )
                 ),
             ],
@@ -229,6 +258,12 @@ class CriticNode:
             )
         ]
         normalized_draft = " ".join(draft.lower().split())
+        unsupported = self._validated_exact_claims(
+            args.get("unsupported_claims", []),
+            draft=draft,
+            normalized_draft=normalized_draft,
+            allow_first_sentence=True,
+        )
         overgeneralized = [
             str(item)
             for item in args.get("overgeneralized_claims", [])
@@ -238,7 +273,186 @@ class CriticNode:
         ]
         return {
             "missing_answer_points": list(dict.fromkeys(missing)),
+            "unsupported_claims": unsupported,
             "overgeneralized_claims": list(dict.fromkeys(overgeneralized)),
+        }
+
+    def _validated_exact_claims(
+        self,
+        claims: list,
+        *,
+        draft: str,
+        normalized_draft: str,
+        allow_first_sentence: bool,
+    ) -> list[str]:
+        first_sentence = self._first_sentence(draft)
+        valid: list[str] = []
+        for item in claims:
+            claim = str(item)
+            normalized_claim = " ".join(claim.lower().split())
+            if not (2 <= len(claim.split()) <= 50):
+                continue
+            if normalized_claim not in normalized_draft:
+                continue
+            if not allow_first_sentence and len(" ".join(claim.split())) >= max(1, int(len(" ".join(draft.split())) * 0.6)):
+                continue
+            if normalized_claim == " ".join(draft.lower().split()) and claim.strip() != first_sentence:
+                continue
+            valid.append(claim)
+        return list(dict.fromkeys(valid))
+
+    def _first_sentence(self, draft: str) -> str:
+        stripped = " ".join(draft.strip().split())
+        if not stripped:
+            return ""
+        match = re.match(r"^.+?(?:[.!?](?:\s|$)|$)", stripped)
+        return match.group(0).strip() if match else stripped
+
+    def _first_sentence_grounding_check(
+        self,
+        *,
+        bundle: RetrievalBundle,
+        evidence_pack: EvidencePack,
+        draft: DraftAnswer,
+    ) -> dict:
+        if draft.answer_type != "direct" or not self._is_high_risk_answer(bundle=bundle):
+            return {"passed": True, "unsupported_claims": []}
+
+        first_sentence = self._first_sentence(draft.answer)
+        if not first_sentence:
+            return {"passed": True, "unsupported_claims": []}
+
+        normalized_sentence = " ".join(first_sentence.lower().split())
+        evidence_text = " ".join(citation.snippet for citation in evidence_pack.accepted_citations).lower()
+        unsupported: list[str] = []
+
+        if evidence_pack.evidence_sufficiency == "sufficient" and self._has_meta_no_evidence_phrase(normalized_sentence):
+            unsupported.append(first_sentence)
+
+        has_negative_conclusion = self._has_negative_policy_conclusion(normalized_sentence)
+        has_yes_no_conclusion = normalized_sentence.startswith(("yes", "no", "it depends"))
+
+        if has_negative_conclusion and not self._has_negative_policy_support(evidence_text):
+            unsupported.append(first_sentence)
+
+        if (has_negative_conclusion or has_yes_no_conclusion) and not self._first_sentence_entities_supported(
+            sentence=first_sentence,
+            evidence_text=evidence_text,
+        ):
+            unsupported.append(first_sentence)
+
+        missing_sensitive_values = self._missing_sensitive_values(
+            sentence=first_sentence,
+            evidence_text=evidence_text,
+        )
+        if missing_sensitive_values:
+            unsupported.append(first_sentence)
+
+        return {
+            "passed": not unsupported,
+            "unsupported_claims": list(dict.fromkeys(unsupported)),
+        }
+
+    def _is_high_risk_answer(self, *, bundle: RetrievalBundle) -> bool:
+        plan = bundle.query_plan
+        high_risk_kinds = {"fees", "eligibility", "documents", "deadline", "exception", "settlement"}
+        answer_point_kinds = {point.kind for point in plan.answer_points}
+        if plan.intent in high_risk_kinds or bool(answer_point_kinds & high_risk_kinds):
+            return True
+        question = self._question_from_bundle(bundle).lower()
+        return question.startswith(("can ", "do ", "does ", "is ", "are ", "should ", "must "))
+
+    def _has_meta_no_evidence_phrase(self, normalized_sentence: str) -> bool:
+        return any(
+            marker in normalized_sentence
+            for marker in [
+                "there is no information",
+                "there's no information",
+                "the evidence does not mention",
+                "the evidence doesn't mention",
+                "the guidance does not mention",
+                "the guidance doesn't mention",
+                "does not cover",
+                "doesn't cover",
+            ]
+        )
+
+    def _has_negative_policy_conclusion(self, normalized_sentence: str) -> bool:
+        return any(
+            marker in normalized_sentence
+            for marker in [
+                "cannot",
+                "can't",
+                "can not",
+                "do not need",
+                "don't need",
+                "does not need",
+                "doesn't need",
+                "does not apply",
+                "doesn't apply",
+                "not eligible",
+                "not allowed",
+                "not apply",
+                "no application",
+            ]
+        )
+
+    def _has_negative_policy_support(self, evidence_text: str) -> bool:
+        return any(
+            marker in evidence_text
+            for marker in [
+                "cannot",
+                "can't",
+                "can not",
+                "must not",
+                "do not need",
+                "don't need",
+                "does not need",
+                "doesn't need",
+                "does not apply",
+                "doesn't apply",
+                "do not have to",
+                "don't have to",
+                "not eligible",
+                "not allowed",
+                "will not",
+                "you'll need to apply",
+                "instead of",
+            ]
+        )
+
+    def _missing_sensitive_values(self, *, sentence: str, evidence_text: str) -> list[str]:
+        values = re.findall(r"(?:£|gbp\s*)\s*\d[\d,]*(?:\.\d+)?|\d+\s*(?:days?|weeks?|months?|years?)", sentence.lower())
+        normalized_evidence = evidence_text.replace(",", "")
+        missing = []
+        for value in values:
+            normalized_value = value.replace(",", "").strip()
+            if normalized_value not in normalized_evidence:
+                missing.append(value)
+        return missing
+
+    def _first_sentence_entities_supported(self, *, sentence: str, evidence_text: str) -> bool:
+        sentence_terms = self._faithfulness_terms(sentence)
+        if len(sentence_terms) < 4:
+            return True
+        evidence_terms = self._faithfulness_terms(evidence_text)
+        if not evidence_terms:
+            return False
+        overlap = sentence_terms & evidence_terms
+        return len(overlap) / len(sentence_terms) >= 0.5
+
+    def _faithfulness_terms(self, value: str) -> set[str]:
+        stopwords = {
+            "about", "after", "also", "apply", "applying", "because", "before", "check",
+            "could", "does", "from", "gov", "govuk", "have", "need", "needs", "must",
+            "only", "says", "source", "that", "their", "there", "this", "through",
+            "visa", "when", "with", "would", "your",
+        }
+        short_terms = {"eta", "ilr", "euss", "bno", "cas", "brp", "ihs"}
+        return {
+            token
+            for token in re.findall(r"[a-z0-9]+", value.lower())
+            if (len(token) >= 4 or token in short_terms) and token not in stopwords
         }
 
     def _requirement_is_present(self, *, requirement: str | None, draft: str) -> bool:
@@ -269,8 +483,10 @@ class CriticNode:
         missing: list[str],
         overgeneralized: list[str],
         revision_count: int,
+        unsupported: list[str] | None = None,
     ) -> CriticDecision:
-        if not missing and not overgeneralized:
+        unsupported = unsupported or []
+        if not missing and not unsupported and not overgeneralized:
             return decision
         # Semantic findings are advisory: deterministic evidence failures may
         # refuse, but a second model opinion must not override passing hard checks.
@@ -278,6 +494,8 @@ class CriticNode:
         failed = [*decision.failed_checks]
         if missing:
             failed.append("semantic_completeness")
+        if unsupported:
+            failed.append("semantic_support")
         if overgeneralized:
             failed.append("conditional_overgeneralization")
         return CriticDecision(
@@ -285,15 +503,20 @@ class CriticNode:
             checks=decision.checks,
             failed_checks=failed,
             missing_answer_points=[*decision.missing_answer_points, *missing],
-            unsupported_claims=decision.unsupported_claims,
+            unsupported_claims=[*decision.unsupported_claims, *unsupported],
             overgeneralized_claims=overgeneralized,
-            revision_instruction=self._revision_instruction(failed, missing, overgeneralized),
+            revision_instruction=self._revision_instruction(failed, missing, [*unsupported, *overgeneralized]),
         )
 
     def _revision_instruction(self, failed: list[str], missing: list[str], claims: list[str]) -> str:
         parts = []
         if failed:
             parts.append(f"Fix failed checks: {', '.join(failed)}.")
+        if "first_sentence_grounded" in failed:
+            parts.append(
+                "Rewrite the first sentence using wording directly supported by accepted evidence; "
+                "avoid inverse conclusions unless the evidence states that inverse wording."
+            )
         if missing:
             parts.append(f"Add supported required points: {'; '.join(missing)}.")
         if claims:
@@ -313,3 +536,20 @@ class CriticNode:
 
     def _question_from_bundle(self, bundle: RetrievalBundle) -> str:
         return bundle.retrieval_plan.semantic_queries[0] if bundle.retrieval_plan.semantic_queries else ""
+
+    def _review_focus(self, *, bundle: RetrievalBundle, draft: DraftAnswer) -> dict:
+        plan = bundle.query_plan
+        high_risk_kinds = {"fees", "eligibility", "documents", "deadline", "exception", "settlement"}
+        answer_point_kinds = [point.kind for point in plan.answer_points]
+        high_risk = plan.intent in high_risk_kinds or bool(set(answer_point_kinds) & high_risk_kinds)
+        return {
+            "always_check_first_sentence": draft.answer_type == "direct",
+            "high_risk_answer": high_risk,
+            "high_risk_items_to_verify": (
+                ["amounts", "timeframes", "route names", "documents", "conditions", "exceptions"]
+                if high_risk
+                else []
+            ),
+            "answer_point_kinds": answer_point_kinds,
+            "intent": plan.intent,
+        }

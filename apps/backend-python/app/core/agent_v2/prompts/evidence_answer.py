@@ -84,11 +84,19 @@ Before answering:
 7. Do not use the retrieval query text, route id, task frame, or answer requirement wording as evidence for a policy claim.
 
 For a supported direct answer:
-1. Answer the user's question in the first sentence.
-2. Add only the conditions, requirements, amounts, documents, deadlines, or next actions that are directly useful for the question.
-3. Mention the GOV.UK source naturally only when it helps the user verify the answer.
-4. Keep routine eligibility, fee, and yes/no answers to 2-4 short sentences.
-5. Use bullets only for document lists, multi-step processes, or route comparisons; keep bullets short.
+1. Answer the user's exact question in the first sentence, using the same route, person, amount, document, or time-frame the user asked about.
+2. For yes/no questions, start with "Yes", "No", or "It depends" when the accepted evidence supports that conclusion.
+3. For fee, income, deadline, or decision-time questions, put the amount or time-frame in the first sentence.
+4. Add only the conditions, requirements, amounts, documents, deadlines, or next actions that are directly useful for the question.
+5. Mention the GOV.UK source naturally only when it helps the user verify the answer.
+6. Keep routine eligibility, fee, and yes/no answers to 2-4 short sentences.
+7. Use bullets only for document lists, multi-step processes, or route comparisons; keep bullets short.
+
+Faithfulness-friendly wording:
+- For fee, deadline, eligibility, document, decision-time, and yes/no route questions, make the first sentence follow the wording of accepted evidence as closely as natural English allows.
+- Do not rewrite accepted evidence into the opposite form. For example, prefer "GOV.UK says you must be in the UK when you apply" over "You cannot apply from outside the UK" unless the accepted evidence explicitly says "cannot apply from outside the UK".
+- If the answer starts with "Yes", "No", or "It depends", the same first sentence must include the condition, route, amount, document, or time-frame that appears in accepted evidence.
+- Avoid "there is no information", "the evidence does not mention", or similar meta-statements unless the evidence pack is partial and the user asked for that uncovered point.
 
 Omit a section when the accepted evidence contains nothing relevant for it. Do not pad the response, repeat the
 question, or add generic caveats. If evidence supports only part of the question, give the supported conclusion first

@@ -215,13 +215,16 @@ class EmptyThenCitedSearchTools(AgentV2SearchTools):
     def __init__(self):
         super().__init__(retrieval_service=FakeRetrievalService([]))
         self.calls = 0
+        self.call_kwargs = []
 
     async def hybrid_search(self, **kwargs):
         self.calls += 1
+        self.call_kwargs.append(dict(kwargs))
         return [], [], self._trace("hybrid_search", kwargs, 0)
 
     async def section_lookup(self, **kwargs):
         self.calls += 1
+        self.call_kwargs.append(dict(kwargs))
         item = result()
         citation = Citation(
             source_id=item.chunk_id,
@@ -389,9 +392,9 @@ async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(any
     assert response.citations
     assert response.agent_state.critic_verdict == "approve"
     assert response.agent_state.token_usage == {
-        "input_tokens": 20,
-        "output_tokens": 10,
-        "total_tokens": 30,
+        "input_tokens": 28,
+        "output_tokens": 12,
+        "total_tokens": 40,
     }
     assert [call["tool"] for call in response.agent_state.tool_calls] == [
         "route_search",
@@ -399,6 +402,8 @@ async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(any
     ]
     assert response.agent_state.tool_calls[-1]["namespace"] == "student-visas"
     assert response.agent_state.tool_calls[-1]["metadata"]["section"] == "documents"
+    assert search_tools.call_kwargs[0]["route_id"] is None
+    assert search_tools.call_kwargs[-1]["route_id"] is None
     assert [call["pass_id"] for call in response.agent_state.tool_calls] == ["initial", "retry-1"]
     assert response.agent_state.run_trace["tool_call_count"] == 2
     assert response.agent_state.run_trace["global_fallback_count"] == 1
@@ -412,10 +417,16 @@ async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(any
     assert retrieved_candidates[0]["evidence_status"] == "accepted"
     assert response.agent_state.tool_calls[-1]["tool_call_id"]
     assert [item["agent"] for item in response.agent_state.agent_io_trace] == [
+        "policy_evidence_agent",
+        "policy_evidence_agent",
+        "policy_evidence_agent",
+        "reflection_agent",
+    ]
+    assert [item["input"]["phase"] for item in response.agent_state.agent_io_trace] == [
         "query_understanding",
-        "query_understanding",
-        "evidence_answer",
-        "critic",
+        "retrieval_retry_planning",
+        "draft_answer_generation",
+        "draft_reflection",
     ]
     assert response.agent_state.agent_io_trace[0]["tool_requests"][0]["name"] == "route_search"
     assert response.agent_state.agent_io_trace[1]["input"]["mode"] == "retrieval_retry"
@@ -733,9 +744,10 @@ def test_agent_v2_query_planner_handles_egates_as_border_control_eligibility():
     assert [point.kind for point in query_plan.answer_points] == ["eligibility"]
     assert retrieval_plan.semantic_queries[0] == "Who can use eGates when arriving in the UK?"
     assert tool_queue[0]["args"]["namespace"] == "arriving-in-the-uk"
-    assert tool_queue[0]["args"]["route_id"] == "uk-border-control"
+    assert tool_queue[0]["args"]["route_id"] is None
     assert any(
         item["args"]["query"] == "UK border control eGates who can use eGates passport eligibility"
+        and item["args"]["route_id"] == "uk-border-control"
         for item in tool_queue
     )
 
@@ -787,8 +799,11 @@ def test_agent_v2_query_planner_routes_known_failure_cases_without_clarification
     assert retrieval_plan.semantic_queries[0] == question
     assert retrieval_plan.targets[0].query == semantic_query
     assert tool_queue[0]["name"] == "route_search"
-    assert tool_queue[0]["args"]["route_id"] == route_id
-    assert any(item["args"]["query"] == semantic_query for item in tool_queue)
+    assert tool_queue[0]["args"]["route_id"] is None
+    assert any(
+        item["args"]["query"] == semantic_query and item["args"]["route_id"] == route_id
+        for item in tool_queue
+    )
 
 
 def test_agent_v2_query_planner_uses_target_route_for_switch_from_visitor_case():
@@ -814,7 +829,8 @@ def test_agent_v2_query_planner_uses_target_route_for_switch_from_visitor_case()
         "Skilled Worker visa switch to this visa cannot apply if in the UK on a visit visa"
     )
     assert tool_queue[0]["args"]["namespace"] == "work-visas"
-    assert tool_queue[0]["args"]["route_id"] == "skilled-worker-visa"
+    assert tool_queue[0]["args"]["route_id"] is None
+    assert any(item["args"]["route_id"] == "skilled-worker-visa" for item in tool_queue[1:])
 
 
 def test_agent_v2_tool_queue_uses_retrieval_targets_not_only_single_category():

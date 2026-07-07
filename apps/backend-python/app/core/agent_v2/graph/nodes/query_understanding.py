@@ -74,8 +74,9 @@ class QueryUnderstandingNode:
                 "tool_queue": tool_queue,
                 "agent_io": [
                     AgentIORecord(
-                        agent="query_understanding",
+                        agent="policy_evidence_agent",
                         input={
+                            "phase": "retrieval_retry_planning",
                             "question": state["question"],
                             "mode": "retrieval_retry",
                             "evidence_gap": {
@@ -150,8 +151,9 @@ class QueryUnderstandingNode:
             "messages": [HumanMessage(content=state["question"], id="current-user-question")],
             "agent_io": [
                 AgentIORecord(
-                    agent="query_understanding",
+                    agent="policy_evidence_agent",
                     input={
+                        "phase": "query_understanding",
                         "question": state["question"],
                         "category_hint": state.get("category"),
                         "known_fact_keys": sorted((state.get("known_facts") or {}).keys()),
@@ -387,6 +389,37 @@ class QueryUnderstandingNode:
                     query="EU Settlement Scheme family permit free to apply outside the UK",
                     namespace="eu-eea-swiss",
                     route_id="family-permit",
+                    purpose="primary_answer",
+                )
+            ]
+        if route_id == "eta" and any(term in normalized for term in ["child", "children", "baby", "family"]):
+            return [
+                RetrievalTarget(
+                    query="Electronic travel authorisation ETA children babies need their own ETA apply for someone else",
+                    namespace="arriving-in-the-uk",
+                    route_id="eta",
+                    purpose="primary_answer",
+                )
+            ]
+        if route_id == "uk-family-visa" and any(
+            term in normalized for term in ["minimum income", "income requirement", "financial requirement"]
+        ):
+            return [
+                RetrievalTarget(
+                    query="Family visa proof of income partner minimum income combined income at least 29000 a year",
+                    namespace="family-visas",
+                    route_id="uk-family-visa",
+                    purpose="primary_answer",
+                )
+            ]
+        if route_id == "uk-family-visa" and any(term in normalized for term in ["spouse", "partner"]) and any(
+            term in normalized for term in ["more than 6 months", "live with", "live together", "permanently"]
+        ):
+            return [
+                RetrievalTarget(
+                    query="Family visas apply extend or switch live with partner spouse in the UK for more than 6 months",
+                    namespace="family-visas",
+                    route_id="uk-family-visa",
                     purpose="primary_answer",
                 )
             ]
@@ -638,6 +671,16 @@ class QueryUnderstandingNode:
             return "Ask for a visa administrative review if visa application refused decision"
         if query_plan.route_id == "family-permit":
             return "EU Settlement Scheme family permit free to apply outside the UK"
+        if query_plan.route_id == "eta" and any(term in normalized for term in ["child", "children", "baby", "family"]):
+            return "Electronic travel authorisation ETA children babies need their own ETA apply for someone else"
+        if query_plan.route_id == "uk-family-visa" and any(
+            term in normalized for term in ["minimum income", "income requirement", "financial requirement"]
+        ):
+            return "Family visa proof of income partner minimum income combined income at least 29000 a year"
+        if query_plan.route_id == "uk-family-visa" and any(term in normalized for term in ["spouse", "partner"]) and any(
+            term in normalized for term in ["more than 6 months", "live with", "live together", "permanently"]
+        ):
+            return "Family visas apply extend or switch live with partner spouse in the UK for more than 6 months"
         if query_plan.route_id == "settled-status-eu-citizens-families" and "pre-settled" in normalized:
             return "EU Settlement Scheme pre-settled status applying for settled status deadline does not apply free to apply"
         if query_plan.route_id == "indefinite-leave-to-remain-family":
@@ -830,4 +873,8 @@ class QueryUnderstandingNode:
                     "job offer",
                 ]
             )
+        if route_hint_namespace == "eta" and any(
+            marker in normalized for marker in ["eta", "electronic travel authorisation"]
+        ):
+            return True
         return False

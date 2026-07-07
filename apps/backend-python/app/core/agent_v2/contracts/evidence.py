@@ -63,6 +63,9 @@ class EvidenceGap:
 class EvidencePack:
     accepted_citations: list[Citation] = field(default_factory=list)
     rejected_citations: list[Citation] = field(default_factory=list)
+    selected_citation_ids: list[str] = field(default_factory=list)
+    guarded_candidate_ids: list[str] = field(default_factory=list)
+    evidence_guard_ran: bool = False
     matched_rule: RuleEvidence | None = None
     coverage_by_answer_point: dict[str, list[str]] = field(default_factory=dict)
     topic_match: bool = True

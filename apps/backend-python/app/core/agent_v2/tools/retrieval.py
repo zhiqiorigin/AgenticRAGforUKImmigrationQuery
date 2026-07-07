@@ -21,7 +21,7 @@ async def route_search(
     plan = runtime.state["retrieval_plan"]
     allowed = {plan.primary_namespace, *plan.alternate_namespaces} - {None}
     safe_namespace = namespace if namespace in allowed else plan.primary_namespace
-    safe_route_id = route_id if route_id == plan.route_id else plan.route_id
+    safe_route_id = route_id if route_id in {None, plan.route_id} else plan.route_id
     context: AgentV2RuntimeContext = runtime.context
     results, citations, trace = await context.search_tools.route_search(
         db=context.db,

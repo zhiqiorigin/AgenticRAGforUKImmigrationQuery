@@ -1,6 +1,6 @@
 import json
 
-from app.evaluation.pipelines.ragas_outputs import (
+from app.evaluation.core.ragas import (
     DEFAULT_RAGAS_METRICS,
     RAGAS_MAX_RETRIES,
     RAGAS_MAX_WORKERS,
@@ -173,6 +173,16 @@ def test_ragas_step_defaults_to_rag_systems_only(tmp_path):
             "reference_contexts": ["Reference context."],
             "metadata": {},
         },
+        {
+            "case_id": "case_1",
+            "system": "hybrid_rerank_rag",
+            "user_input": "Question?",
+            "response": "Grounded hybrid RAG answer.",
+            "retrieved_contexts": ["Context."],
+            "reference": "Reference.",
+            "reference_contexts": ["Reference context."],
+            "metadata": {},
+        },
     ]
     (input_dir / "ragas_dataset.jsonl").write_text(
         "\n".join(json.dumps(row) for row in rows) + "\n",
@@ -180,7 +190,7 @@ def test_ragas_step_defaults_to_rag_systems_only(tmp_path):
     )
 
     def fake_evaluator(rows, metrics):
-        assert {row["system"] for row in rows} == {"agentic_rag", "rag_baseline"}
+        assert {row["system"] for row in rows} == {"agentic_rag", "hybrid_rerank_rag", "rag_baseline"}
         return [
             {
                 "case_id": row["case_id"],
@@ -199,7 +209,7 @@ def test_ragas_step_defaults_to_rag_systems_only(tmp_path):
     )
     summary = json.loads((output_dir / "ragas_summary.json").read_text(encoding="utf-8"))
 
-    assert set(summary["systems"]) == {"agentic_rag", "rag_baseline"}
+    assert set(summary["systems"]) == {"agentic_rag", "hybrid_rerank_rag", "rag_baseline"}
 
 
 def test_summarize_ragas_scores_groups_by_system():

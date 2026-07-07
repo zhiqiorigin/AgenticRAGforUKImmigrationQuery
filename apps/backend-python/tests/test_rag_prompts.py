@@ -61,7 +61,9 @@ def test_evidence_answer_prompt_enforces_accepted_evidence_only():
     assert "natural, direct, user-facing style" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "respond as a knowledgeable assistant" in prompt
     assert "omit commentary about the internal answering process" in prompt
-    assert "Answer the user's question in the first sentence" in prompt
+    assert "Answer the user's exact question in the first sentence" in prompt
+    assert 'start with "Yes", "No", or "It depends"' in prompt
+    assert "put the amount or time-frame in the first sentence" in prompt
     assert "directly useful for the question" in prompt
     assert "Mention the GOV.UK source naturally" in prompt
     assert "Omit a section when the accepted evidence contains nothing relevant" in prompt
@@ -94,12 +96,16 @@ def test_query_understanding_prompt_is_task_planning_not_only_routing():
 
 
 def test_critic_prompt_verifies_task_completion_from_accepted_evidence():
-    assert "Verification Agent" in CRITIC_SYSTEM_PROMPT
+    assert "Reflection Agent" in CRITIC_SYSTEM_PROMPT
     assert "task frame and accepted GOV.UK evidence only" in CRITIC_SYSTEM_PROMPT
     assert "Do not re-run retrieval" in CRITIC_SYSTEM_PROMPT
     assert "requirement IDs" in CRITIC_SYSTEM_PROMPT
+    assert "unsupported_claims" in CRITIC_SYSTEM_PROMPT
     assert "exact contiguous quotes" in CRITIC_SYSTEM_PROMPT
+    assert "inspect the first sentence first" in CRITIC_SYSTEM_PROMPT
     assert "Verification contract" in CRITIC_SYSTEM_PROMPT
-    assert "Flag unsupported or over-broad policy claims" in CRITIC_SYSTEM_PROMPT
+    assert "Verify that each material answer claim is supported" in CRITIC_SYSTEM_PROMPT
+    assert "Verify the first-sentence conclusion" in CRITIC_SYSTEM_PROMPT
     assert "Flag supported required points" in CRITIC_SYSTEM_PROMPT
+    assert "Flag route or topic mismatch" in CRITIC_SYSTEM_PROMPT
     assert "Distinguish answer-generation issues from retrieval gaps" in CRITIC_SYSTEM_PROMPT

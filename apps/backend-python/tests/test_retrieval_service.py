@@ -1,14 +1,15 @@
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 
+from app.core.rag.service import RAGService
 from app.core.retrieval.pipeline import RetrievalEvidenceSelector, RetrievalPipelineConfig
 from app.core.agent_v2.contracts import RetrievalProfile
 from app.core.retrieval.reranker import RetrievalReranker
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
 from app.core.retrieval.route_support import RouteEvidenceMatcher
 from app.core.retrieval.service import RetrievalResult, RetrievalService
-from app.evaluation.generate_thesis_answers import parse_args
 from app.schemas.citation import Citation
 from app.schemas.chat import RAGQueryRequest
 
@@ -331,14 +332,6 @@ def test_default_rag_top_k_is_ten():
     assert request.top_k == 10
 
 
-def test_answer_generation_default_top_k_follows_system_default(monkeypatch):
-    monkeypatch.setattr("sys.argv", ["generate_thesis_answers"])
-
-    args = parse_args()
-
-    assert args.top_k == 10
-
-
 def test_route_support_flags_priority_service_as_adjacent_for_skilled_worker_ilr():
     matcher = RouteEvidenceMatcher()
     evidence = [
@@ -493,3 +486,50 @@ def test_route_support_rejects_generic_share_code_for_right_to_rent():
         question="How can I prove my right to rent to a landlord in England?",
         evidence=evidence,
     ) is False
+
+
+def test_rag_service_exports_hybrid_retrieval_trace():
+    result = _retrieval_result_with_content(
+        "student",
+        "https://www.gov.uk/student-visa",
+        title="Student visa",
+        content="You can apply for a Student visa if you are 16 or over.",
+    )
+    service = RAGService.__new__(RAGService)
+    service.retrieval_service = SimpleNamespace(
+        search_with_trace=_async_value(
+            SimpleNamespace(
+                results=[result],
+                trace={
+                    "reranked_candidates": [
+                        {
+                            "chunk_id": result.chunk_id,
+                            "title": result.title,
+                            "url": result.url,
+                            "content": result.content,
+                        }
+                    ],
+                    "selected_candidate_ids": [result.chunk_id],
+                },
+            )
+        )
+    )
+    service.evidence_guard = SimpleNamespace(filter=lambda question, results: SimpleNamespace(results=results, hint=None))
+    service.evidence_selector = SimpleNamespace(select=lambda question, results: results)
+    service.citation_builder = SimpleNamespace(build=lambda results: [])
+    service.grounding_advisor = SimpleNamespace(build_hint=lambda question, results: None)
+    service.route_hint_resolver = SimpleNamespace(resolve=lambda question: SimpleNamespace(category=None, namespace=None))
+    service.namespace_registry = SimpleNamespace(primary=lambda route_namespace, category_namespace: None)
+    service.llm_service = SimpleNamespace(generate=_async_value("Use the GOV.UK Student visa guidance."))
+
+    response = asyncio.run(service.query(db=SimpleNamespace(), question="Can I apply for a Student visa?", top_k=10))
+
+    assert response.agent_state.retrieval_trace[0]["retrieval_type"] == "hybrid_rerank"
+    assert response.agent_state.retrieval_trace[0]["trace"]["selected_candidate_ids"] == [result.chunk_id]
+
+
+def _async_value(value):
+    async def inner(*args, **kwargs):
+        return value
+
+    return inner

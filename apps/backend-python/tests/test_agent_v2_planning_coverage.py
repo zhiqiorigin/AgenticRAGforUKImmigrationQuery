@@ -25,7 +25,13 @@ from app.core.agent_v2.policies.retrieval_profile import RetrievalProfilePolicy
 from app.core.agent_v2.policies.tool_policy import build_tool_queue
 from app.core.agent_v2.policies.scope_decision import ScopeDecisionPolicy
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
+from app.core.retrieval.support_registry import RouteIntentSupportRegistry
 from app.schemas.citation import Citation
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
 
 
 def citation(source_id: str, title: str, snippet: str) -> Citation:
@@ -157,10 +163,10 @@ def test_query_plan_keeps_canonical_route_separate_from_physical_namespace():
     assert query_plan.route_id == "global-talent"
     assert retrieval_plan.route_id == "global-talent"
     assert retrieval_plan.primary_namespace == "work-visas"
-    assert queue[0]["args"]["route_id"] == "global-talent"
+    assert queue[0]["args"]["route_id"] is None
 
 
-def test_retrieval_planning_selects_route_constrained_profile_for_specific_policy_question():
+def test_retrieval_planning_uses_broad_exact_profile_for_specific_policy_question():
     planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
 
     query_plan, retrieval_plan, _ = planner.plan(
@@ -169,7 +175,7 @@ def test_retrieval_planning_selects_route_constrained_profile_for_specific_polic
 
     assert query_plan.route_id == "global-talent"
     assert retrieval_plan.retrieval_profile is not None
-    assert retrieval_plan.retrieval_profile.name == "route_constrained"
+    assert retrieval_plan.retrieval_profile.name == "exact_policy"
 
 
 def test_retrieval_planning_selects_fee_profile_for_cost_question():
@@ -205,7 +211,7 @@ def test_query_plan_treats_change_flights_as_transit_intent_not_standard_visitor
     assert query_plan.decision_source == "intent_frame"
     assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
     assert queue[0]["args"]["namespace"] == "arriving-in-the-uk"
-    assert queue[0]["args"]["route_id"] == "transit-visa"
+    assert queue[0]["args"]["route_id"] is None
     assert queue[0]["args"]["query"] == "I only need to change flights in London. Do I need a Standard Visitor visa?"
     assert any("transit" in item["args"]["query"].lower() for item in queue)
 
@@ -219,7 +225,7 @@ def test_query_plan_uses_egate_specific_retrieval_target():
 
     assert query_plan.route_id == "uk-border-control"
     assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
-    assert queue[0]["args"]["route_id"] == "uk-border-control"
+    assert queue[0]["args"]["route_id"] is None
     assert "egates" in queue[0]["args"]["query"].lower()
     assert "documents" not in queue[0]["args"]["query"].lower()
 
@@ -233,7 +239,7 @@ def test_query_plan_uses_business_meeting_retrieval_target():
 
     assert query_plan.route_id == "standard-visitor"
     assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
-    assert queue[0]["args"]["route_id"] == "standard-visitor"
+    assert queue[0]["args"]["route_id"] is None
     assert queue[0]["args"]["query"] == "Can I visit the UK for a 5 day business meeting as a Standard Visitor?"
     assert any("visit on business" in item["args"]["query"].lower() for item in queue)
 
@@ -247,7 +253,7 @@ def test_query_plan_uses_holiday_friends_retrieval_target():
 
     assert query_plan.route_id == "standard-visitor"
     assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
-    assert queue[0]["args"]["route_id"] == "standard-visitor"
+    assert queue[0]["args"]["route_id"] is None
     query = queue[0]["args"]["query"].lower()
     assert "holiday" in query
     assert "friends" in query
@@ -351,8 +357,9 @@ def test_middle50_evidence_cases_route_to_specific_govuk_pages(
     assert query_plan.route_id == route_id
     assert retrieval_plan.primary_namespace == namespace
     assert queue[0]["name"] == "route_search"
-    assert queue[0]["args"]["route_id"] == route_id
+    assert queue[0]["args"]["route_id"] is None
     assert queue[0]["args"]["query"] == question
+    assert any(item["args"]["route_id"] == route_id for item in queue[1:])
     assert any(query_marker in item["args"]["query"].lower() for item in queue)
 
 
@@ -910,6 +917,73 @@ def test_evidence_adequacy_rejects_bno_welcome_programme_for_settlement():
     assert result.uncovered_point_ids == {"eligibility_1"}
 
 
+def test_eta_question_overrides_incorrect_family_category_hint():
+    agent = QueryUnderstandingNode()
+
+    query_plan, retrieval_plan, tool_queue = agent.plan(
+        question="If my family is travelling to the UK and we all need ETA permission, do children need their own ETA too?",
+        category="family-visas",
+    )
+
+    assert query_plan.category == "arriving-in-the-uk"
+    assert query_plan.route_id == "eta"
+    assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
+    assert retrieval_plan.targets[0].route_id == "eta"
+    assert "children babies need their own ETA" in retrieval_plan.targets[0].query
+    assert tool_queue[0]["args"]["namespace"] == "arriving-in-the-uk"
+
+
+def test_family_income_question_plans_specific_income_target():
+    agent = QueryUnderstandingNode()
+
+    query_plan, retrieval_plan, tool_queue = agent.plan(
+        question="What minimum income does GOV.UK normally require for a partner family visa?",
+        category="family-visas",
+    )
+
+    assert query_plan.category == "family-visas"
+    assert query_plan.route_id == "uk-family-visa"
+    assert query_plan.answer_points[0].kind == "fees"
+    assert retrieval_plan.targets[0].route_id == "uk-family-visa"
+    assert "proof of income partner minimum income" in retrieval_plan.targets[0].query
+    assert any(item["args"]["route_id"] == "uk-family-visa" for item in tool_queue[1:])
+
+
+def test_family_and_ilr_route_support_accepts_partner_income_and_fee_timing_evidence():
+    registry = RouteIntentSupportRegistry()
+    family_income = citation(
+        "family-income",
+        "Family visas: apply, extend or switch Proof of income",
+        "If you apply for a family visa as a partner, you and your partner usually need to prove "
+        "that your combined income is at least £29,000 a year.",
+    )
+    family_income.category = "family-visas"
+    family_income.url = "https://www.gov.uk/uk-family-visa/proof-income-partner"
+    ilr_fee = citation(
+        "ilr-family",
+        "Indefinite leave to remain if you have family in the UK Fees and how long it takes",
+        "It costs £3,226 for each person applying. You’ll usually get a decision within 6 months "
+        "if you apply using the standard service.",
+    )
+    ilr_fee.category = "settle-in-the-uk"
+    ilr_fee.url = "https://www.gov.uk/indefinite-leave-to-remain-family"
+
+    assert registry.classify(
+        category="family-visas",
+        question="What minimum income does GOV.UK normally require for a partner family visa?",
+        answer_point="Applicable fee or cost requested by the user",
+        citation=family_income,
+        route_id="uk-family-visa",
+    ) == "supported"
+    assert registry.classify(
+        category="settle-in-the-uk",
+        question="For family-based indefinite leave to remain, what fee and decision time does GOV.UK give?",
+        answer_point="Applicable fee or cost requested by the user",
+        citation=ilr_fee,
+        route_id="indefinite-leave-to-remain-family",
+    ) == "supported"
+
+
 def test_critic_allows_grounded_partial_answer_and_records_missing_point():
     accepted = citation("skilled", "Skilled Worker visa", "A valid passport is required.")
     query_plan = QueryPlan(
@@ -999,6 +1073,228 @@ def test_critic_does_not_reject_matched_fee_rule_on_generic_topic_mismatch():
 
     assert decision.verdict == "approve"
     assert decision.checks["topic_match"] is True
+
+
+def test_critic_revises_high_risk_inverse_first_sentence_not_stated_in_evidence():
+    accepted = citation(
+        "graduate",
+        "Graduate visa",
+        "You must be in the UK when you apply for a Graduate visa.",
+    )
+    accepted.category = "student-visas"
+    query_plan = QueryPlan(
+        category="student-visas",
+        intent="eligibility",
+        route_id="graduate-visa",
+        answer_points=[AnswerPoint(id="eligibility_1", kind="eligibility", text="Graduate visa application location")],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(
+            primary_namespace="student-visas",
+            semantic_queries=["Can I apply for a Graduate visa from outside the UK after finishing my course?"],
+        ),
+    )
+    evidence_pack = EvidencePack(
+        accepted_citations=[accepted],
+        coverage_by_answer_point={"eligibility_1": ["graduate"]},
+        evidence_sufficiency="sufficient",
+    )
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer="You cannot apply for a Graduate visa from outside the UK after finishing your course.",
+        claim_to_citation_ids={"eligibility_1": ["graduate"]},
+    )
+
+    decision = CriticNode().run(
+        bundle=bundle,
+        evidence_pack=evidence_pack,
+        draft=draft,
+        retry_count=0,
+        revision_count=0,
+    )
+
+    assert decision.verdict == "revise"
+    assert "first_sentence_grounded" in decision.failed_checks
+    assert decision.unsupported_claims == [draft.answer]
+    assert "Rewrite the first sentence" in decision.revision_instruction
+
+
+def test_first_sentence_guard_does_not_refuse_after_revision_budget():
+    accepted = citation(
+        "graduate",
+        "Graduate visa",
+        "You must be in the UK when you apply for a Graduate visa.",
+    )
+    accepted.category = "student-visas"
+    query_plan = QueryPlan(
+        category="student-visas",
+        intent="eligibility",
+        route_id="graduate-visa",
+        answer_points=[AnswerPoint(id="eligibility_1", kind="eligibility", text="Graduate visa application location")],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(
+            primary_namespace="student-visas",
+            semantic_queries=["Can I apply for a Graduate visa from outside the UK after finishing my course?"],
+        ),
+    )
+    evidence_pack = EvidencePack(
+        accepted_citations=[accepted],
+        coverage_by_answer_point={"eligibility_1": ["graduate"]},
+        evidence_sufficiency="sufficient",
+    )
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer="You cannot apply for a Graduate visa from outside the UK after finishing your course.",
+        claim_to_citation_ids={"eligibility_1": ["graduate"]},
+    )
+
+    decision = CriticNode().run(
+        bundle=bundle,
+        evidence_pack=evidence_pack,
+        draft=draft,
+        retry_count=0,
+        revision_count=1,
+    )
+
+    assert decision.verdict == "partial"
+    assert "first_sentence_grounded" in decision.failed_checks
+
+
+def test_critic_accepts_high_risk_first_sentence_that_follows_evidence_wording():
+    accepted = citation(
+        "graduate",
+        "Graduate visa",
+        "You must be in the UK when you apply for a Graduate visa.",
+    )
+    accepted.category = "student-visas"
+    query_plan = QueryPlan(
+        category="student-visas",
+        intent="eligibility",
+        route_id="graduate-visa",
+        answer_points=[AnswerPoint(id="eligibility_1", kind="eligibility", text="Graduate visa application location")],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(
+            primary_namespace="student-visas",
+            semantic_queries=["Can I apply for a Graduate visa from outside the UK after finishing my course?"],
+        ),
+    )
+    evidence_pack = EvidencePack(
+        accepted_citations=[accepted],
+        coverage_by_answer_point={"eligibility_1": ["graduate"]},
+        evidence_sufficiency="sufficient",
+    )
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer="GOV.UK says you must be in the UK when you apply for a Graduate visa.",
+        claim_to_citation_ids={"eligibility_1": ["graduate"]},
+    )
+
+    decision = CriticNode().run(
+        bundle=bundle,
+        evidence_pack=evidence_pack,
+        draft=draft,
+        retry_count=0,
+        revision_count=0,
+    )
+
+    assert decision.verdict == "approve"
+    assert decision.checks["first_sentence_grounded"] is True
+
+
+def test_critic_revises_no_information_meta_statement_when_evidence_is_sufficient():
+    accepted = citation(
+        "child-student",
+        "Child Student visa",
+        "You can work part-time during term for up to 10 hours per week.",
+    )
+    accepted.category = "student-visas"
+    query_plan = QueryPlan(
+        category="student-visas",
+        intent="eligibility",
+        route_id="child-study-visa",
+        answer_points=[AnswerPoint(id="eligibility_1", kind="eligibility", text="Child Student work during term")],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(
+            primary_namespace="student-visas",
+            semantic_queries=["Can a Child Student work full time during term time?"],
+        ),
+    )
+    evidence_pack = EvidencePack(
+        accepted_citations=[accepted],
+        coverage_by_answer_point={"eligibility_1": ["child-student"]},
+        evidence_sufficiency="sufficient",
+    )
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer="There is no information about working full time during term time.",
+        claim_to_citation_ids={"eligibility_1": ["child-student"]},
+    )
+
+    decision = CriticNode().run(
+        bundle=bundle,
+        evidence_pack=evidence_pack,
+        draft=draft,
+        retry_count=0,
+        revision_count=0,
+    )
+
+    assert decision.verdict == "revise"
+    assert "first_sentence_grounded" in decision.failed_checks
+
+
+def test_critic_revises_yes_no_answer_when_first_sentence_entities_are_not_in_evidence():
+    accepted = Citation(
+        source_id="evisa",
+        title="eVisas: access and use your online immigration status",
+        url="https://www.gov.uk/evisa",
+        category="arriving-in-the-uk",
+        topic_name="Travelling to the UK",
+        topic_slug="arriving-in-the-uk",
+        section_title="When you do not need an eVisa",
+        snippet="You do not need an eVisa if you are visiting the UK with an electronic travel authorisation (ETA).",
+        score=0.9,
+    )
+    query_plan = QueryPlan(
+        category="arriving-in-the-uk",
+        intent="eligibility",
+        route_id="eta",
+        answer_points=[AnswerPoint(id="eligibility_1", kind="eligibility", text="children need their own ETA")],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(
+            primary_namespace="arriving-in-the-uk",
+            semantic_queries=["If my family is travelling to the UK, do children need their own ETA too?"],
+        ),
+    )
+    evidence_pack = EvidencePack(
+        accepted_citations=[accepted],
+        coverage_by_answer_point={"eligibility_1": ["evisa"]},
+        evidence_sufficiency="sufficient",
+    )
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer="If your family is travelling to the UK, children do not need their own ETA too.",
+        claim_to_citation_ids={"eligibility_1": ["evisa"]},
+    )
+
+    decision = CriticNode().run(
+        bundle=bundle,
+        evidence_pack=evidence_pack,
+        draft=draft,
+        retry_count=0,
+        revision_count=0,
+    )
+
+    assert decision.verdict == "revise"
+    assert "first_sentence_grounded" in decision.failed_checks
 
 
 def test_retry_tool_policy_is_section_scoped_to_existing_route():
@@ -1093,6 +1389,7 @@ def test_semantic_reflection_drops_untraceable_model_findings():
 
     assert findings == {
         "missing_answer_points": ["documents_1"],
+        "unsupported_claims": [],
         "overgeneralized_claims": ["You can always appeal"],
     }
 
@@ -1126,3 +1423,55 @@ def test_semantic_reflection_rejects_whole_draft_as_overgeneralized_claim():
     )
 
     assert findings["overgeneralized_claims"] == []
+
+
+class UnsupportedClaimLLM:
+    async def ainvoke(self, messages, *, tools=None, tool_choice=None):
+        return AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": str(tool_choice),
+                    "args": {"unsupported_claims": ["You can always appeal."]},
+                    "id": f"call-{tool_choice}",
+                    "type": "tool_call",
+                }
+            ],
+        )
+
+
+async def test_reflection_runs_semantic_review_for_sufficient_direct_answer(anyio_backend):
+    accepted = citation("appeal", "Appeal against a visa or immigration decision", "Your decision letter will tell you if you can appeal.")
+    accepted.category = "immigration-appeals"
+    query_plan = QueryPlan(
+        category="immigration-appeals",
+        intent="eligibility",
+        answer_points=[AnswerPoint(id="eligibility_1", kind="eligibility", text="Appeal eligibility")],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(primary_namespace="immigration-appeals", semantic_queries=["Can I appeal?"]),
+    )
+    evidence_pack = EvidencePack(
+        accepted_citations=[accepted],
+        coverage_by_answer_point={"eligibility_1": ["appeal"]},
+        evidence_sufficiency="sufficient",
+    )
+    state = {
+        "question": "Can I appeal?",
+        "bundle": bundle,
+        "evidence_pack": evidence_pack,
+        "draft": DraftAnswer(
+            answer_type="direct",
+            answer="You can always appeal. Your decision letter will explain your rights.",
+            claim_to_citation_ids={"eligibility_1": ["appeal"]},
+        ),
+    }
+
+    update = await CriticNode(llm_service=UnsupportedClaimLLM())(state)
+
+    assert update["decision"].verdict == "revise"
+    assert update["decision"].failed_checks == ["semantic_support"]
+    assert update["decision"].unsupported_claims == ["You can always appeal."]
+    assert update["agent_io"][0].input["semantic_reflection_run"] is True
+    assert update["agent_io"][0].input["semantic_review_focus"]["high_risk_answer"] is True

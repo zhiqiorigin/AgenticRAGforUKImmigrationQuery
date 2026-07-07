@@ -47,7 +47,7 @@ class RAGService:
             route_namespace=namespace or route_hint.namespace,
             category_namespace=vector_namespace_for_category(effective_category),
         )
-        results = await self.retrieval_service.search(
+        retrieval_response = await self.retrieval_service.search_with_trace(
             db=db,
             query=question,
             top_k=top_k or settings.default_top_k,
@@ -55,6 +55,7 @@ class RAGService:
             category=effective_category,
             namespace=effective_namespace,
         )
+        results = retrieval_response.results
 
         if not results:
             return self._no_evidence_response(
@@ -112,6 +113,14 @@ class RAGService:
                 selected_topic_name=topic_name_for_slug(effective_category),
                 selected_topics=[effective_category] if effective_category else [],
                 selected_namespace=effective_namespace,
+                retrieval_trace=[
+                    {
+                        "retrieval_type": "hybrid_rerank",
+                        "query": question,
+                        "trace": retrieval_response.trace,
+                        "candidates": retrieval_response.trace.get("reranked_candidates", []),
+                    }
+                ],
             ),
         )
 

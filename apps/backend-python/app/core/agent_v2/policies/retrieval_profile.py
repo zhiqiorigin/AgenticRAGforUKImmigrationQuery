@@ -84,8 +84,6 @@ class RetrievalProfilePolicy:
             point.kind in {"fees", "deadline"} for point in query_plan.answer_points
         ):
             return self.PROFILES["fee_or_deadline"]
-        if query_plan.route_id and query_plan.intent in {"eligibility", "documents", "settlement"}:
-            return self.PROFILES["route_constrained"]
         if query_plan.intent in {"eligibility", "documents"}:
             return self.PROFILES["exact_policy"]
         return self.PROFILES["semantic_overview"]

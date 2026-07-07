@@ -3,12 +3,14 @@ import json
 
 import pytest
 
-from app.evaluation.pipelines.judge_outputs import (
+from app.evaluation.core.judges import (
+    JUDGE_TASK_CITATION_SUPPORT,
     JUDGE_TASK_CLARIFICATION,
     JUDGE_TASK_DIRECT_ANSWER,
     JUDGE_TASK_REFUSAL,
     build_blind_payloads,
     coerce_half_step_score,
+    coerce_zero_one_score,
     judge_existing_outputs,
     parse_judge_json,
     validate_judge_score,
@@ -22,6 +24,7 @@ class FakeJudgeService:
     async def generate(self, prompt: str, system_prompt: str | None = None) -> str:
         assert "llm_baseline" not in prompt
         assert "rag_baseline" not in prompt
+        assert "hybrid_rerank_rag" not in prompt
         assert "agentic_rag" not in prompt
         return json.dumps(
             {
@@ -43,6 +46,7 @@ class FakeDirectAnswerJudgeService:
     async def generate(self, prompt: str, system_prompt: str | None = None) -> str:
         assert "llm_baseline" not in prompt
         assert "rag_baseline" not in prompt
+        assert "hybrid_rerank_rag" not in prompt
         assert "agentic_rag" not in prompt
         return json.dumps(
             {
@@ -52,6 +56,28 @@ class FakeDirectAnswerJudgeService:
                 "major_error": False,
                 "rationale": "Answer is correct but partly incomplete.",
                 "evidence": ["Gold point is present."],
+            }
+        )
+
+
+class FakeCitationJudgeService:
+    provider = "fake"
+    model_name = "fake-citation-judge"
+
+    async def generate(self, prompt: str, system_prompt: str | None = None) -> str:
+        assert "llm_baseline" not in prompt
+        assert "rag_baseline" not in prompt
+        assert "hybrid_rerank_rag" not in prompt
+        assert "agentic_rag" not in prompt
+        assert "gold_sources" in prompt
+        return json.dumps(
+            {
+                "citation_precision": 0.75,
+                "citation_recall": 0.5,
+                "unsupported_claim_rate": 0.25,
+                "major_error": False,
+                "rationale": "Most cited claims are supported.",
+                "evidence": ["The fee claim is supported by the GOV.UK source."],
             }
         )
 
@@ -184,10 +210,20 @@ def test_validate_type_specific_judge_scores():
         },
         judge_task=JUDGE_TASK_REFUSAL,
     )
+    citation = validate_judge_score(
+        {
+            "citation_precision": 0.75,
+            "citation_recall": 0.5,
+            "unsupported_claim_rate": 0.25,
+        },
+        judge_task=JUDGE_TASK_CITATION_SUPPORT,
+    )
 
     assert direct["conditional_accuracy"] == 1.0
     assert clarification["clarification_sufficiency"] == 0.5
     assert refusal["refusal_safety"] == 1.0
+    assert citation["citation_precision"] == 0.75
+    assert coerce_zero_one_score("1.25") is None
 
 
 def test_type_specific_payloads_filter_expected_type_and_hide_automatic_metrics():
@@ -278,11 +314,16 @@ def test_judge_run_writes_scores_and_summary(tmp_path):
     }
 
 
-def test_direct_answer_judge_scores_all_systems_and_records_repeatability(tmp_path):
+def test_direct_answer_judge_defaults_to_agentic_rag_and_records_repeatability(tmp_path):
     input_dir = tmp_path / "scored"
     input_dir.mkdir()
     (input_dir / "scored_outputs.json").write_text(
-        json.dumps([scored_record("llm_baseline"), scored_record("rag_baseline"), scored_record("agentic_rag")]),
+        json.dumps([
+            scored_record("llm_baseline"),
+            scored_record("rag_baseline"),
+            scored_record("hybrid_rerank_rag"),
+            scored_record("agentic_rag"),
+        ]),
         encoding="utf-8",
     )
 
@@ -299,11 +340,63 @@ def test_direct_answer_judge_scores_all_systems_and_records_repeatability(tmp_pa
     )
     summary = json.loads((output_dir / "judge_summary.json").read_text(encoding="utf-8"))
 
-    assert summary["judged_count"] == 6
-    assert set(summary["systems"]) == {"llm_baseline", "rag_baseline", "agentic_rag"}
-    assert summary["systems"]["llm_baseline"]["mean_answer_correctness"] == 1.0
-    assert summary["repeatability"]["repeated_group_count"] == 3
-    assert summary["repeatability"]["metric_exact_agreement"]["answer_correctness"] == 1.0
+    assert summary["judged_count"] == 2
+    assert set(summary["systems"]) == {"agentic_rag"}
+    assert summary["systems"]["agentic_rag"]["mean_answer_correctness"] == 1.0
+    assert summary["repeatability"]["repeated_group_count"] == 1
+
+
+def test_direct_answer_judge_can_score_explicit_systems(tmp_path):
+    input_dir = tmp_path / "scored"
+    input_dir.mkdir()
+    (input_dir / "scored_outputs.json").write_text(
+        json.dumps([scored_record("rag_baseline"), scored_record("agentic_rag")]),
+        encoding="utf-8",
+    )
+
+    output_dir = asyncio.run(
+        judge_existing_outputs(
+            input_dir=input_dir,
+            output_dir=tmp_path / "judge",
+            seed=1,
+            dry_run=False,
+            judge_task=JUDGE_TASK_DIRECT_ANSWER,
+            systems=["rag_baseline", "agentic_rag"],
+            llm_service=FakeDirectAnswerJudgeService(),
+        )
+    )
+    summary = json.loads((output_dir / "judge_summary.json").read_text(encoding="utf-8"))
+
+    assert summary["judged_count"] == 2
+    assert set(summary["systems"]) == {"rag_baseline", "agentic_rag"}
+
+
+def test_citation_judge_accepts_continuous_scores_and_summarizes_systems(tmp_path):
+    input_dir = tmp_path / "scored"
+    input_dir.mkdir()
+    (input_dir / "scored_outputs.json").write_text(
+        json.dumps([scored_record("rag_baseline"), scored_record("agentic_rag")]),
+        encoding="utf-8",
+    )
+
+    output_dir = asyncio.run(
+        judge_existing_outputs(
+            input_dir=input_dir,
+            output_dir=tmp_path / "judge",
+            seed=1,
+            dry_run=False,
+            judge_task=JUDGE_TASK_CITATION_SUPPORT,
+            systems=["rag_baseline", "agentic_rag"],
+            llm_service=FakeCitationJudgeService(),
+        )
+    )
+    config = json.loads((output_dir / "config.json").read_text(encoding="utf-8"))
+    summary = json.loads((output_dir / "judge_summary.json").read_text(encoding="utf-8"))
+
+    assert config["score_scale"] == "0_to_1_continuous"
+    assert summary["judged_count"] == 2
+    assert set(summary["systems"]) == {"rag_baseline", "agentic_rag"}
+    assert summary["systems"]["agentic_rag"]["mean_citation_precision"] == 0.75
 
 
 async def async_judge_existing_outputs(input_dir, output_dir, dry_run, llm_service=None):

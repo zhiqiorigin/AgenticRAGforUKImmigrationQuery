@@ -1,7 +1,7 @@
 import pytest
 
-from app.evaluation.evaluate_thesis_answers import validate_judge_repeats
-from app.evaluation.run_artifacts import prepare_run_directory, reset_run_targets
+from app.evaluation.core.commands import validate_judge_repeats
+from app.evaluation.core.artifacts import prepare_run_directory, reset_run_targets
 
 
 def test_existing_run_is_replaced_automatically(tmp_path):

@@ -46,14 +46,15 @@ class EvidenceAnswerNode:
             "evidence_pack": evidence_pack,
             "draft": draft,
             "messages": [
-                model_message.model_copy(update={"name": "evidence_answer_agent"})
+                model_message.model_copy(update={"name": "policy_evidence_agent"})
                 if model_message is not None
-                else AIMessage(content=draft.answer, name="evidence_answer_agent")
+                else AIMessage(content=draft.answer, name="policy_evidence_agent")
             ],
             "agent_io": [
                 AgentIORecord(
-                    agent="evidence_answer",
+                    agent="policy_evidence_agent",
                     input={
+                        "phase": "draft_answer_generation",
                         "question": state["question"],
                         "intent": state["bundle"].query_plan.intent,
                         "intent_summary": state["bundle"].query_plan.intent_summary,
