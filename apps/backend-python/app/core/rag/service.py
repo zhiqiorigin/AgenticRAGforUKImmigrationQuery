@@ -57,22 +57,10 @@ class RAGService:
         )
         results = retrieval_response.results
 
-        if not results:
-            return self._no_evidence_response(
-                question=question,
-                category=effective_category,
-                namespace=effective_namespace,
-            )
-
         guarded = self.evidence_guard.filter(question=question, results=results)
         evidence_selector = getattr(self, "evidence_selector", RetrievalEvidenceSelector())
         results = evidence_selector.select(question=question, results=guarded.results)
-        if not results:
-            return self._no_evidence_response(
-                question=question,
-                category=effective_category,
-                namespace=effective_namespace,
-            )
+        results = results[: settings.retrieval_evidence_limit]
         citations = self.citation_builder.build(results)
 
         context = "\n\n".join(
@@ -83,6 +71,8 @@ class RAGService:
             f"URL: {result.url}\n{result.content}"
             for idx, result in enumerate(results, start=1)
         )
+        if not context:
+            context = "No relevant GOV.UK evidence was retrieved for this question."
         grounding_hints = [
             hint
             for hint in [

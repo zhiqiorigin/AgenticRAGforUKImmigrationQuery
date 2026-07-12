@@ -6,6 +6,7 @@ import pytest
 from app.core.rag.service import RAGService
 from app.core.retrieval.pipeline import RetrievalEvidenceSelector, RetrievalPipelineConfig
 from app.core.agent_v2.contracts import RetrievalProfile
+from app.core.retrieval.query_expansion import expand_retrieval_query
 from app.core.retrieval.reranker import RetrievalReranker
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
 from app.core.retrieval.route_support import RouteEvidenceMatcher
@@ -57,6 +58,66 @@ def test_title_boost_maps_visitor_visa_toward_standard_visitor():
     )
 
     assert standard_visitor_boost > unrelated_boost
+
+
+def test_query_expansion_covers_right_to_work_and_medical_visitor_queries():
+    right_to_work = expand_retrieval_query(
+        "Can a British or Irish passport be expired and still prove right to work?"
+    )
+    medical = expand_retrieval_query(
+        "I need private medical treatment in the UK for a few months."
+    )
+
+    assert "Prove your right to work to an employer" in right_to_work
+    assert "current or expired" in right_to_work
+    assert "Visit the UK as a Standard Visitor visit for medical reasons" in medical
+    assert "private medical treatment" in medical
+
+
+def test_reranker_prefers_right_to_work_over_adjacent_share_code_pages():
+    reranker = RetrievalReranker()
+
+    right_to_work = reranker.score(
+        query="If I am not a British or Irish citizen, how can I prove my right to work to an employer?",
+        title="Prove your right to work to an employer",
+        distance=0.45,
+        section_title="Overview",
+        section_path=["Prove your right to work to an employer", "Overview"],
+        content="You can prove your right to work with a share code or eligible immigration documents.",
+    )
+    adjacent = reranker.score(
+        query="If I am not a British or Irish citizen, how can I prove my right to work to an employer?",
+        title="Prove your right to rent in England",
+        distance=0.45,
+        section_title="Overview",
+        section_path=["Prove your right to rent in England", "Overview"],
+        content="You can use a share code to prove your immigration status.",
+    )
+
+    assert right_to_work > adjacent
+
+
+def test_reranker_prefers_standard_visitor_medical_page():
+    reranker = RetrievalReranker()
+
+    medical = reranker.score(
+        query="I need private medical treatment in the UK for a few months. Is that something a Standard Visitor can cover?",
+        title="Visit the UK as a Standard Visitor: Visit for medical reasons",
+        distance=0.42,
+        section_title="Visit for medical reasons",
+        section_path=["Visit the UK as a Standard Visitor", "Visit for medical reasons"],
+        content="You can visit the UK for up to 6 months to have private medical treatment.",
+    )
+    generic = reranker.score(
+        query="I need private medical treatment in the UK for a few months. Is that something a Standard Visitor can cover?",
+        title="Visit the UK as a Standard Visitor: Business activities",
+        distance=0.42,
+        section_title="Business activities",
+        section_path=["Visit the UK as a Standard Visitor", "Business activities"],
+        content="You can visit the UK for meetings and conferences.",
+    )
+
+    assert medical > generic
 
 
 def test_reranker_uses_topic_and_section_metadata():

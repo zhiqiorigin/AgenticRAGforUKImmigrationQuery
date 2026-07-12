@@ -9,7 +9,7 @@ export const WORKSPACE_NAV_ITEMS = [
   { id: 'overview', label: 'Overview', meta: 'case control' },
   { id: 'assistant', label: 'Assistant', meta: 'chat and citations' },
   { id: 'materials', label: 'Materials', meta: 'document planning' },
-  { id: 'policy', label: 'Policy', meta: 'knowledge base' },
+  { id: 'policy', label: 'Policy', meta: 'source view' },
   { id: 'review', label: 'Review', meta: 'answer reliability' },
   { id: 'operations', label: 'Operations', meta: 'BFF traffic' },
 ] as const

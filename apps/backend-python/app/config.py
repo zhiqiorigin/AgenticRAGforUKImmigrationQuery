@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:11434"
     llm_api_key: str = ""
     llm_temperature: float = 0.1
+    # Bound each local-model invocation so Agentic RAG nodes cannot produce
+    # unbounded reasoning or completion output.
+    llm_max_output_tokens: int = 1024
+    llm_reasoning: bool = False
     
     # Embedding
     embedding_provider: str = "ollama"

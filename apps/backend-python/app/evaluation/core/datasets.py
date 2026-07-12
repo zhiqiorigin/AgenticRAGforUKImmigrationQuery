@@ -17,6 +17,7 @@ from app.evaluation.core.schemas import (
 
 
 DATASET_E1 = "e1"
+DATASET_FEE = "fee"
 DATASET_E2 = "e2"
 DATASET_E3 = "e3"
 EVIDENCE_FIRST_MARKERS = [
@@ -59,6 +60,8 @@ def validate_dataset(
         validate_common_case(case=case, issues=issues)
         if dataset_role == DATASET_E1:
             validate_e1_case(case=case, issues=issues)
+        elif dataset_role == DATASET_FEE:
+            validate_fee_case(case=case, issues=issues)
         elif dataset_role == DATASET_E2:
             validate_e2_case(case=case, issues=issues)
         elif dataset_role == DATASET_E3:
@@ -117,6 +120,18 @@ def validate_e1_case(*, case: EvaluationCase, issues: list[ValidationIssue]) -> 
     validate_gold_answer_points(case=case, issues=issues)
     validate_govuk_gold_sources(case=case, issues=issues)
     validate_evidence_first_claim(case=case, issues=issues)
+    validate_expected_workflow_labels(case=case, issues=issues, require_workflow=False)
+
+
+def validate_fee_case(*, case: EvaluationCase, issues: list[ValidationIssue]) -> None:
+    if case.acceptable_answer_type != DIRECT_ANSWER:
+        add_issue(issues, "warning", case, "acceptable_answer_type", "Fee set should normally contain direct-answer cases.")
+    if case.intent != "fees" and "fee" not in {tag.lower() for tag in case.tags}:
+        add_issue(issues, "warning", case, "intent", "Fee set case should use fees intent or a fee tag.")
+    if len(case.gold_sources) != 1:
+        add_issue(issues, "error", case, "gold_sources", "Fee set case must contain exactly one price/free gold source.")
+    validate_gold_answer_points(case=case, issues=issues)
+    validate_govuk_gold_sources(case=case, issues=issues)
     validate_expected_workflow_labels(case=case, issues=issues, require_workflow=False)
 
 
@@ -318,4 +333,3 @@ def display(value: Any) -> str:
     if value is None:
         return "N/A"
     return str(value).replace("|", "\\|")
-

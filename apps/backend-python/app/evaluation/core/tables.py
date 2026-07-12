@@ -9,55 +9,37 @@ from app.evaluation.core.schemas import RAG_SYSTEMS, SYSTEMS, SYSTEM_AGENTIC_RAG
 
 SYSTEM_LABELS = {
     "llm_baseline": "LLM-only",
-    "rag_baseline": "Dense Vector RAG",
-    "hybrid_rerank_rag": "Hybrid RAG + Rerank",
+    "rag_baseline": "Dense Vector RAG (basic prompt)",
+    "hybrid_rerank_rag": "Hybrid RAG + Rerank (basic prompt)",
     "agentic_rag": "Agentic RAG",
     "bm25_retrieval": "BM25",
     "dense_vector_retrieval": "Dense Vector",
+    "hybrid_candidates_retrieval": "Hybrid Candidates",
     "hybrid_rerank_retrieval": "Hybrid Rerank",
 }
-
-EVIDENCE_STAGE_LABELS = {
-    "vector_candidates": "Vector candidates",
-    "bm25_candidates": "BM25 candidates",
-    "merged_candidates": "Merged candidates",
-    "reranked_top_k": "Reranked top-k",
-    "retrieval_selected": "Retrieval selected",
-    "final_evidence": "Final evidence",
-}
-
 
 def build_chapter5_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     return {
         "table_5_1_metric_map": metric_map_rows(),
         "table_5_2a_retrieval_only": system_rows(
             summary.get("retrieval_only") or {},
-            ["bm25_retrieval", "dense_vector_retrieval", "hybrid_rerank_retrieval"],
-            ["recall_at_5", "recall_at_10", "mrr", "ndcg_at_10", "hit_rate_at_10"],
-        ),
-        "table_5_2b_hybrid_evidence_selection": evidence_stage_rows(
-            summary.get("evidence_selection") or {},
+            ["bm25_retrieval", "dense_vector_retrieval", "hybrid_candidates_retrieval", "hybrid_rerank_retrieval"],
             [
-                "vector_candidates",
-                "bm25_candidates",
-                "merged_candidates",
-                "reranked_top_k",
-                "retrieval_selected",
-                "final_evidence",
+                "precision_at_3",
+                "precision_at_5",
+                "recall_at_3",
+                "recall_at_5",
+                "mrr",
+                "ndcg_at_3",
+                "ndcg_at_5",
+                "hit_rate_at_3",
+                "hit_rate_at_5",
             ],
-            ["gold_source_retained_rate", "mean_candidate_count"],
         ),
-        "table_5_2c_end_to_end_answer": system_rows(
-            summary.get("direct_answer_quality") or {},
+        "table_5_2b_fee_accuracy": system_rows(
+            summary.get("fee_accuracy") or {},
             SYSTEMS,
-            [
-                "answer_unit_recall",
-                "answer_correctness",
-                "condition_accuracy",
-                "citation_precision",
-                "citation_recall",
-                "unsupported_claim_rate",
-            ],
+            ["fee_exact_match_rate", "fee_fact_recall", "unsupported_answer_rate"],
         ),
         "table_5_3_ragas_grounding": system_rows(
             summary.get("ragas_grounding") or {},
@@ -72,7 +54,17 @@ def build_chapter5_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, A
         "table_5_5_agentic_workflow": system_rows(
             summary.get("agentic_workflow") or {},
             [SYSTEM_AGENTIC_RAG],
-            ["workflow_decision_accuracy", "false_approve_rate", "mean_step_count"],
+            [
+                "workflow_decision_accuracy",
+                "tool_selection_accuracy",
+                "reflection_decision_accuracy",
+                "next_action_accuracy",
+                "evidence_status_accuracy",
+                "false_approve_rate",
+                "retry_rate",
+                "revision_rate",
+                "mean_step_count",
+            ],
         ),
         "table_5_6_robustness": system_rows(
             summary.get("robustness") or {},
@@ -98,8 +90,7 @@ def build_chapter5_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, A
 def metric_map_rows() -> list[dict[str, Any]]:
     return [
         {"section": "5.2a", "rq": "RQ1", "dimension": "Retrieval-only source recall and ranking"},
-        {"section": "5.2b", "rq": "RQ1", "dimension": "Hybrid evidence-selection retention"},
-        {"section": "5.2c", "rq": "RQ1", "dimension": "End-to-end answer and citation quality"},
+        {"section": "5.2b", "rq": "RQ1", "dimension": "Fee answer accuracy"},
         {"section": "5.3", "rq": "RQ2", "dimension": "RAGAS grounding"},
         {"section": "5.4", "rq": "RQ3", "dimension": "Response control and safety"},
         {"section": "5.5", "rq": "RQ3/RQ5", "dimension": "Agentic workflow diagnosis"},
@@ -113,14 +104,6 @@ def system_rows(summary_block: dict[str, Any], systems: list[str], fields: list[
     for system in systems:
         values = dict(summary_block.get(system) or {})
         rows.append({"system": SYSTEM_LABELS.get(system, system), **{field: values.get(field) for field in fields}})
-    return rows
-
-
-def evidence_stage_rows(summary_block: dict[str, Any], stages: list[str], fields: list[str]) -> list[dict[str, Any]]:
-    rows = []
-    for stage in stages:
-        values = dict(summary_block.get(stage) or {})
-        rows.append({"stage": EVIDENCE_STAGE_LABELS.get(stage, stage), **{field: values.get(field) for field in fields}})
     return rows
 
 

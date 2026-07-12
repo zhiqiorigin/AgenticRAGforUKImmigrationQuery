@@ -1,0 +1,75 @@
+# Stage 03 分析
+
+## 已检查文件
+
+- `docs/tasks/README.md`
+- `docs/tasks/stage-01-frontend-foundation/README.md`
+- `docs/tasks/stage-02-backend-rebuild/README.md`
+- `docs/tasks/stage-02-backend-rebuild/tasks.md`
+- `apps/frontend/src/views/assistant/AssistantView.tsx`
+- `apps/frontend/src/components/chat/ChatWindow.tsx`
+- `apps/frontend/src/store/useChatStore.ts`
+- `apps/frontend/src/store/useConversationStore.ts`
+- `apps/frontend/src/types/api.ts`
+- `apps/frontend/src/api/endpoints/chat.api.ts`
+- `apps/frontend/src/api/sse/chatStreamClient.ts`
+- `apps/backend-bff/src/chat/chat.controller.ts`
+- `apps/backend-bff/src/chat/chat.service.ts`
+- `apps/backend-bff/src/chat/chat-response.mapper.ts`
+- `apps/backend-bff/src/chat/dto/chat-request.dto.ts`
+- `apps/backend-bff/src/chat/dto/chat-response.dto.ts`
+- `apps/backend-bff/src/chat/dto/chat-stream-event.dto.ts`
+- `apps/backend-bff/src/python/python-agent.client.ts`
+- `apps/backend-bff/src/monitoring/traffic-monitoring.service.ts`
+- `apps/backend-python/app/api/chat.py`
+- `apps/backend-python/app/schemas/chat.py`
+
+## 当前前端状态
+
+前端已有 workspace assistant route，并通过 Zustand persistence 保存对话模型。`useChatStore` 会提交用户消息、创建 assistant placeholder、先尝试 `streamVisaAssistant`，如果没有 streamed text 再 fallback 到 `queryVisaAssistant`。
+
+API client 已经指向 `VITE_BFF_URL`，非流式请求调用 `/chat/{mode}`，Streaming client 期待 `/chat/{mode}/stream`。当前 BFF Stage 03 主线已经落在 `/chat/agentic` 和 `/chat/agentic/stream`，前端需要停止把 `rag` 作为同等主线接入口，除非 BFF 后续明确补齐对应 route。
+
+前端 `QueryResponse` 和 `AgentState` 仍接近 Python-style snake_case，例如 `agent_state`、`retrieval_count`、`source_id`。当前 BFF DTO 已经输出 camelCase 字段，例如 `agentState`、`retrievalCount`、`sourceId`、`sectionTitle`。Stage 03 前端接入前必须先统一类型和 mapper。
+
+部分 UI 文案在终端输出中出现 mojibake，后续 UI 打磨时需要做编码和文案检查。
+
+## 当前 BFF 状态
+
+当前 BFF 已迁移到 `apps/backend-bff/src/chat`，由 `ChatController -> ChatService -> PythonAgentClient -> ChatResponseMapper` 处理产品级 agentic chat 链路。
+
+- `POST /chat/agentic`
+- `POST /chat/agentic/stream`
+
+非流式 route 返回 `AgenticChatResponseDto`，stream route 输出稳定 SSE event：`progress`、`message_delta`、`final`、`error`、`done`。引用不再作为 `citation_delta` 单独流出，而是在 `final.response.citations` 中一次性返回。
+
+`TrafficMonitoringService` 已能记录 chat lifecycle，包括 completed、timeout、cancelled、upstream_error 和 client_disconnect 等状态。前端 Operations 仍需要按最终 monitoring contract 对齐。
+
+## 当前 Python 状态
+
+Python 暴露 `POST /api/chat/agentic`，返回 `RAGQueryResponse`：
+
+- `question`
+- `answer`
+- `citations`
+- `retrieval_count`
+- `agent_state`
+- 可选 `conversation_id`
+
+Python `AgentState` 很丰富，包含 route selection、facts、reflection、evidence review、retrieval traces、run traces、token usage 和 failure diagnostics。这说明 Python 已经适合作为政策回答引擎，BFF/frontend 需要决定哪些是公开产品契约，哪些是内部 diagnostics。
+
+## 主要缺口
+
+- 前端 response types 尚未对齐当前 BFF `AgenticChatResponseDto`。
+- 前端 SSE parser 仍期待 `citation_delta`，需要改为只消费 BFF 标准事件。
+- 前端仍保留 `/chat/rag` 主线假设，当前 BFF Stage 03 只交付 `/chat/agentic`。
+- 前端已有 BFF metrics plumbing，但 assistant UI 还需要完整的 reliability/citation/clarification 体验。
+- 对话持久化目前以前端本地状态为主；BFF 已有 conversations 模块雏形，但真实 auth/database ownership 仍属于后续 Stage 04。
+- Stage 02 有大量 dirty Python backend files，因此 Stage 03 分支准备应等这些改动被 commit、stash 或明确带入后再进行。
+
+## 风险
+
+- 直接暴露 Python raw traces 会泄漏实现细节，也会让前端依赖不稳定内部结构。
+- 隐藏过多 `agent_state` 会削弱 citations、clarification 和 reliability UX。
+- 如果 Python 还没有真实 token streaming，强行实现 streaming wrapper 可能只会增加复杂度。
+- 本地完整集成验证可能被数据库、vector index 或 model provider 可用性阻塞。

@@ -13,9 +13,15 @@ export function ChatMessage({ message }: { message: Message }) {
         {message.status === 'failed' ? <span>Failed</span> : null}
         {message.status === 'cancelled' ? <span>Stopped</span> : null}
       </div>
+      {isAssistant && isStreaming && message.progress ? (
+        <div className="message-progress" aria-live="polite">
+          <span>{message.progress.label}</span>
+          {message.progress.detail ? <em>{message.progress.detail}</em> : null}
+        </div>
+      ) : null}
       {isAssistant ? (
         <ChatMarkdown
-          content={message.text || (isStreaming ? 'Checking policy evidence...' : '')}
+          content={message.text || (isStreaming ? message.progress?.label ?? 'Checking policy evidence...' : '')}
           isStreaming={isStreaming}
         />
       ) : (

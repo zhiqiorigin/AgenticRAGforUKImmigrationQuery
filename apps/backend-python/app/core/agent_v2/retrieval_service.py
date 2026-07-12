@@ -72,7 +72,12 @@ class AgenticRetrievalService:
             started_reason="initial",
         )
         pack = self.evidence_review.review(question=question, bundle=first_pass.bundle)
-        if not self._should_retry(query_plan=query_plan, pack=pack, enable_retry=enable_retry):
+        if not self._should_retry(
+            query_plan=query_plan,
+            bundle=first_pass.bundle,
+            pack=pack,
+            enable_retry=enable_retry,
+        ):
             return AgenticRetrievalResult(
                 query_plan=query_plan,
                 retrieval_plan=retrieval_plan,
@@ -144,12 +149,22 @@ class AgenticRetrievalService:
             retry_count=1,
         )
 
-    def _should_retry(self, *, query_plan: QueryPlan, pack: EvidencePack, enable_retry: bool) -> bool:
+    def _should_retry(
+        self,
+        *,
+        query_plan: QueryPlan,
+        bundle: RetrievalBundle,
+        pack: EvidencePack,
+        enable_retry: bool,
+    ) -> bool:
         if not enable_retry or query_plan.requires_clarification:
             return False
-        if pack.matched_rule is not None:
-            return False
-        return pack.evidence_sufficiency not in {"sufficient", "partial"}
+        checker = getattr(self.evidence_review, "should_retry_after_review", None)
+        if checker is None:
+            if pack.matched_rule is not None:
+                return False
+            return pack.evidence_sufficiency not in {"sufficient", "partial"}
+        return checker(bundle=bundle, pack=pack, retry_count=0)
 
     def _build_gap(
         self,

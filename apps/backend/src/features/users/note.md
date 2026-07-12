@@ -1,1 +1,0 @@
-In this project, I decide to develop core function first, so the User function will be developed after developing core function.

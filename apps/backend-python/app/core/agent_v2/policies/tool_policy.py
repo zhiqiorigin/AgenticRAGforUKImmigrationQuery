@@ -13,8 +13,12 @@ def build_tool_queue(
         return []
     if query_plan.intent == "fees" and not retry and _has_deterministic_fee_rule(query_plan):
         return [{"name": "fee_rule_lookup", "args": {}}]
-
     query = retrieval_plan.semantic_queries[0]
+    original_query = retrieval_plan.lexical_queries[0] if retrieval_plan.lexical_queries else None
+    query_is_rewritten = (
+        original_query is not None
+        and query.strip().lower() != original_query.strip().lower()
+    )
     if retry:
         if evidence_gap is None or evidence_gap.allowed_route is None:
             return []
@@ -29,7 +33,7 @@ def build_tool_queue(
                 },
             }
         ]
-    if retrieval_plan.primary_namespace is None:
+    if retrieval_plan.primary_namespace is None and not retrieval_plan.allow_global_fallback:
         return []
     queue = []
     seen = set()
@@ -37,7 +41,7 @@ def build_tool_queue(
     def append_route_search(
         *,
         search_query: str,
-        namespace: str,
+        namespace: str | None,
         route_id: str | None,
         purpose: str | None = None,
     ) -> None:
@@ -57,7 +61,8 @@ def build_tool_queue(
     append_route_search(
         search_query=query,
         namespace=retrieval_plan.primary_namespace,
-        route_id=None,
+        route_id=retrieval_plan.route_id if query_is_rewritten or query_plan.intent == "fees" else None,
+        purpose="primary_answer" if query_is_rewritten else None,
     )
     for semantic_query in retrieval_plan.semantic_queries[1:]:
         append_route_search(
@@ -81,6 +86,8 @@ def build_tool_queue(
 
 def _has_deterministic_fee_rule(query_plan: QueryPlan) -> bool:
     facts = query_plan.facts
+    if facts.get("disable_fee_rule_lookup"):
+        return False
     if facts.get("fee_kind") == "funds_requirement":
         return False
     if facts.get("fee_kind") == "health_surcharge":

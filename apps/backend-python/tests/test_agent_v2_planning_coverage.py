@@ -21,6 +21,8 @@ from app.core.agent_v2.policies.answer_points import build_answer_points
 from app.core.agent_v2.policies.dynamic_route_planning import DynamicRoutePlanner
 from app.core.agent_v2.policies.evidence_adequacy import EvidenceAdequacyEvaluator
 from app.core.agent_v2.policies.evidence_policy import EvidencePolicy
+from app.core.agent_v2.policies.evidence_review import EvidenceReviewPolicy
+from app.core.agent_v2.policies.final_answer_self_check import FinalAnswerSelfCheckPolicy
 from app.core.agent_v2.policies.retrieval_profile import RetrievalProfilePolicy
 from app.core.agent_v2.policies.tool_policy import build_tool_queue
 from app.core.agent_v2.policies.scope_decision import ScopeDecisionPolicy
@@ -163,7 +165,8 @@ def test_query_plan_keeps_canonical_route_separate_from_physical_namespace():
     assert query_plan.route_id == "global-talent"
     assert retrieval_plan.route_id == "global-talent"
     assert retrieval_plan.primary_namespace == "work-visas"
-    assert queue[0]["args"]["route_id"] is None
+    assert queue[0]["args"]["route_id"] == "global-talent"
+    assert queue[0]["args"]["query"] == "Global Talent visa no job offer no employer sponsor eligibility"
 
 
 def test_retrieval_planning_uses_broad_exact_profile_for_specific_policy_question():
@@ -211,8 +214,9 @@ def test_query_plan_treats_change_flights_as_transit_intent_not_standard_visitor
     assert query_plan.decision_source == "intent_frame"
     assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
     assert queue[0]["args"]["namespace"] == "arriving-in-the-uk"
-    assert queue[0]["args"]["route_id"] is None
-    assert queue[0]["args"]["query"] == "I only need to change flights in London. Do I need a Standard Visitor visa?"
+    assert queue[0]["args"]["route_id"] == "transit-visa"
+    assert queue[0]["args"]["query"] == "Visa to pass through the UK in transit changing flights Standard Visitor visa"
+    assert retrieval_plan.lexical_queries == ["I only need to change flights in London. Do I need a Standard Visitor visa?"]
     assert any("transit" in item["args"]["query"].lower() for item in queue)
 
 
@@ -225,7 +229,7 @@ def test_query_plan_uses_egate_specific_retrieval_target():
 
     assert query_plan.route_id == "uk-border-control"
     assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
-    assert queue[0]["args"]["route_id"] is None
+    assert queue[0]["args"]["route_id"] == "uk-border-control"
     assert "egates" in queue[0]["args"]["query"].lower()
     assert "documents" not in queue[0]["args"]["query"].lower()
 
@@ -239,8 +243,10 @@ def test_query_plan_uses_business_meeting_retrieval_target():
 
     assert query_plan.route_id == "standard-visitor"
     assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
-    assert queue[0]["args"]["route_id"] is None
-    assert queue[0]["args"]["query"] == "Can I visit the UK for a 5 day business meeting as a Standard Visitor?"
+    assert queue[0]["args"]["route_id"] == "standard-visitor"
+    assert queue[0]["args"]["query"] == (
+        "Standard Visitor visa visit on business attend interviews meetings conferences seminars contract negotiations permitted business activities"
+    )
     assert any("visit on business" in item["args"]["query"].lower() for item in queue)
 
 
@@ -253,15 +259,12 @@ def test_query_plan_uses_holiday_friends_retrieval_target():
 
     assert query_plan.route_id == "standard-visitor"
     assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
-    assert queue[0]["args"]["route_id"] is None
+    assert queue[0]["args"]["route_id"] == "standard-visitor"
     query = queue[0]["args"]["query"].lower()
     assert "holiday" in query
     assert "friends" in query
     assert "paid engagement" not in query
-    assert any(
-        "holiday tourism see family or friends" in item["args"]["query"].lower()
-        for item in queue[1:]
-    )
+    assert "holiday tourism see family or friends" in query
 
 
 def test_query_plan_uses_student_work_retrieval_target():
@@ -294,7 +297,7 @@ def test_query_plan_uses_student_work_retrieval_target():
         (
             "How much money does my dependant need for a Student visa if I will study in London?",
             "student-visas",
-            "student-visa/family-members",
+            "student-visa",
             "student-visas",
             "845",
         ),
@@ -336,9 +339,9 @@ def test_query_plan_uses_student_work_retrieval_target():
         (
             "Can I include my partner and children in my asylum claim?",
             "asylum",
-            "asylum-support",
+            "claim-asylum",
             "asylum",
-            "dependants",
+            "dependants included in application",
         ),
     ],
 )
@@ -357,9 +360,8 @@ def test_middle50_evidence_cases_route_to_specific_govuk_pages(
     assert query_plan.route_id == route_id
     assert retrieval_plan.primary_namespace == namespace
     assert queue[0]["name"] == "route_search"
-    assert queue[0]["args"]["route_id"] is None
-    assert queue[0]["args"]["query"] == question
-    assert any(item["args"]["route_id"] == route_id for item in queue[1:])
+    assert queue[0]["args"]["route_id"] == route_id
+    assert retrieval_plan.lexical_queries == [question]
     assert any(query_marker in item["args"]["query"].lower() for item in queue)
 
 
@@ -373,6 +375,51 @@ def test_student_dependant_money_is_not_treated_as_application_fee_rule():
     assert query_plan.facts["fee_kind"] == "funds_requirement"
     assert queue[0]["name"] == "route_search"
     assert queue[0]["name"] != "fee_rule_lookup"
+
+
+@pytest.mark.parametrize(
+    ("question", "route_id", "route_marker"),
+    [
+        (
+            "For UK Expansion Worker dependants, how do my partner and children prove their identity?",
+            "uk-expansion-worker-visa",
+            "UK Expansion Worker visa",
+        ),
+        (
+            "For Religious Worker dependants, what identity proof steps does GOV.UK describe for my partner and children?",
+            "religious-worker-visa",
+            "Religious Worker visa",
+        ),
+        (
+            "For Scale-up Worker dependants, what identity proof steps does GOV.UK mention for my partner and children?",
+            "scale-up-worker-visa",
+            "Scale-up Worker visa",
+        ),
+        (
+            "For HPI visa dependants, how might my partner and children prove their identity?",
+            "high-potential-individual-visa",
+            "High Potential Individual visa",
+        ),
+    ],
+)
+def test_dependant_identity_questions_target_route_specific_partner_children_pages(
+    question,
+    route_id,
+    route_marker,
+):
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(question=question)
+
+    assert query_plan.category == "work-visas"
+    assert query_plan.route_id == route_id
+    assert query_plan.intent == "documents"
+    assert retrieval_plan.primary_namespace == "work-visas"
+    assert retrieval_plan.targets[0].route_id == route_id
+    assert route_marker in retrieval_plan.targets[0].query
+    assert "proving their identity" in retrieval_plan.targets[0].query
+    assert "biometric information" in retrieval_plan.targets[0].query
+    assert any(item["args"]["route_id"] == route_id for item in queue)
 
 
 def test_eta_alias_does_not_match_inside_details_word():
@@ -413,6 +460,30 @@ class PartialEvidencePolicy:
             coverage_by_answer_point={"eligibility_1": ["source-1"]},
             evidence_sufficiency="partial",
             uncovered_answer_points=["deadline_2"],
+        )
+
+    def should_retry_after_review(self, *, bundle, pack, retry_count):
+        return retry_count == 0 and pack.evidence_sufficiency == "partial"
+
+
+class NonCriticalPartialEvidencePolicy:
+    def review(self, *, question, bundle):
+        return EvidencePack(
+            accepted_citations=[citation("source-1", "Global Talent visa", "You do not need a sponsor.")],
+            coverage_by_answer_point={"eligibility_1": ["source-1"]},
+            evidence_sufficiency="partial",
+            missing_evidence=["uncovered answer point: next_step_2"],
+            uncovered_answer_points=["next_step_2"],
+            topic_match=True,
+        )
+
+    def should_retry_after_review(self, *, bundle, pack, retry_count):
+        from app.core.agent_v2.policies.evidence_review import EvidenceReviewPolicy
+
+        return EvidenceReviewPolicy().should_retry_after_review(
+            bundle=bundle,
+            pack=pack,
+            retry_count=retry_count,
         )
 
 
@@ -498,6 +569,29 @@ def test_evidence_review_allows_partial_evidence_after_retry():
 
     assert update["gate_decision"].verdict == "accept"
     assert update["evidence_pack"].evidence_sufficiency == "partial"
+
+
+def test_evidence_review_accepts_noncritical_partial_evidence_without_retry():
+    node = EvidenceReviewNode(policy=NonCriticalPartialEvidencePolicy())
+    query_plan = QueryPlan(
+        category="work-visas",
+        intent="eligibility",
+        route_id="global-talent",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Eligibility requirement"),
+            AnswerPoint(id="next_step_2", kind="next_step", text="Next step requirement"),
+        ],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(primary_namespace="work-visas", route_id="global-talent"),
+    )
+
+    update = asyncio.run(node({"question": "Can I apply for Global Talent without a sponsor?", "bundle": bundle, "retrieval_retry_count": 0}))
+
+    assert update["gate_decision"].verdict == "accept"
+    assert update["evidence_pack"].evidence_sufficiency == "partial"
+    assert "evidence_gap" not in update
 
 
 def test_evidence_policy_builds_per_answer_point_coverage_and_rejects_adjacent_route():
@@ -847,6 +941,111 @@ def test_evidence_adequacy_rejects_paid_engagement_for_standard_visitor_business
     assert result.uncovered_point_ids == {"eligibility_1"}
 
 
+def test_evidence_adequacy_rejects_adjacent_standard_visitor_child_page_for_overview():
+    plan = QueryPlan(
+        category="tourist-short-stay-visas",
+        intent="eligibility",
+        route_id="standard-visitor",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Standard Visitor tourism and friends"),
+        ],
+    )
+    child_page = Citation(
+        source_id="under-18",
+        title="Visit the UK as a Standard Visitor If you're under 18",
+        url="https://www.gov.uk/standard-visitor/if-youre-under-18",
+        category="tourist-short-stay-visas",
+        topic_name="Visit the UK",
+        topic_slug="tourist-short-stay-visas",
+        category_path=["Visit the UK"],
+        section_path=["If you're under 18"],
+        section_title="If you're under 18",
+        snippet="You may visit the UK if you are under 18 and have suitable travel arrangements.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="I want to visit the UK for a holiday and maybe see friends. Is the Standard Visitor route the right place to start?",
+        query_plan=plan,
+        citations=[child_page],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "tourist-short-stay-visas"
+    assert result.retry_route_id == "standard-visitor"
+    assert result.uncovered_point_ids == {"eligibility_1"}
+
+
+def test_evidence_adequacy_rejects_adjacent_family_pages_for_partner_income():
+    plan = QueryPlan(
+        category="family-visas",
+        intent="fees",
+        route_id="uk-family-visa",
+        answer_points=[
+            AnswerPoint(id="fees_1", kind="fees", text="Family visa partner minimum income"),
+        ],
+    )
+    partner_page = Citation(
+        source_id="partner-spouse",
+        title="Family visas: apply, extend or switch Apply as a partner or spouse",
+        url="https://www.gov.uk/uk-family-visa/partner-spouse",
+        category="family-visas",
+        topic_name="Family visas",
+        topic_slug="family-visas",
+        category_path=["Family visas"],
+        section_path=["Apply as a partner or spouse"],
+        section_title="Apply as a partner or spouse",
+        snippet="You must be able to prove your relationship to your partner.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="What minimum income does GOV.UK normally require for a partner family visa?",
+        query_plan=plan,
+        citations=[partner_page],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "family-visas"
+    assert result.retry_route_id == "uk-family-visa"
+    assert "financial requirements" in result.retry_query
+
+
+def test_evidence_adequacy_rejects_asylum_support_for_asylum_claim_dependants():
+    plan = QueryPlan(
+        category="asylum",
+        intent="eligibility",
+        route_id="claim-asylum",
+        answer_points=[
+            AnswerPoint(id="eligibility_1", kind="eligibility", text="Include partner and children in asylum claim"),
+        ],
+    )
+    asylum_support = Citation(
+        source_id="asylum-support",
+        title="Asylum support How to claim",
+        url="https://www.gov.uk/asylum-support/how-to-claim",
+        category="asylum",
+        topic_name="Asylum",
+        topic_slug="asylum",
+        category_path=["Asylum"],
+        section_path=["How to claim"],
+        section_title="How to claim",
+        snippet="You can apply for short-term support using form ASF1.",
+        score=0.9,
+    )
+
+    result = EvidenceAdequacyEvaluator().evaluate(
+        question="Can I include my partner and children in my asylum claim?",
+        query_plan=plan,
+        citations=[asylum_support],
+    )
+
+    assert result.supported_ids == set()
+    assert result.retry_namespace == "asylum"
+    assert result.retry_route_id == "claim-asylum"
+    assert result.uncovered_point_ids == {"eligibility_1"}
+
+
 def test_evidence_adequacy_rejects_adjacent_student_sections_for_term_work():
     plan = QueryPlan(
         category="student-visas",
@@ -1161,6 +1360,119 @@ def test_first_sentence_guard_does_not_refuse_after_revision_budget():
 
     assert decision.verdict == "partial"
     assert "first_sentence_grounded" in decision.failed_checks
+
+
+def test_final_answer_self_check_removes_unsupported_sentence():
+    policy = FinalAnswerSelfCheckPolicy()
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer="You can always appeal. Your decision letter will tell you if you can appeal.",
+    )
+    decision = CriticDecision(
+        verdict="partial",
+        unsupported_claims=["You can always appeal."],
+    )
+
+    cleaned, removed = policy.apply(draft=draft, decision=decision)
+
+    assert removed == ["You can always appeal."]
+    assert cleaned.answer_type == "direct"
+    assert cleaned.answer == "Your decision letter will tell you if you can appeal."
+    assert cleaned.warnings == ["final_answer_self_check_removed_unsupported_claims"]
+
+
+def test_final_answer_self_check_downgrades_empty_answer_to_no_evidence():
+    policy = FinalAnswerSelfCheckPolicy()
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer="You cannot apply from outside the UK.",
+    )
+    decision = CriticDecision(
+        verdict="partial",
+        unsupported_claims=["You cannot apply from outside the UK."],
+    )
+
+    cleaned, removed = policy.apply(draft=draft, decision=decision)
+
+    assert removed == ["You cannot apply from outside the UK."]
+    assert cleaned.answer_type == "no_evidence"
+    assert "could not find enough relevant GOV.UK evidence" in cleaned.answer
+
+
+def test_final_answer_self_check_removes_meta_evidence_wording():
+    policy = FinalAnswerSelfCheckPolicy()
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer=(
+            "The Standard Visitor route is the right place to start for your visit.\n\n"
+            "Check the GOV.UK website for more information: https://www.gov.uk/standard-visitor\n\n"
+            "Note that this answer is based on the accepted evidence provided. "
+            "Guidance can change, so check the official government website."
+        ),
+    )
+    decision = CriticDecision(verdict="approve")
+
+    cleaned, removed = policy.apply(draft=draft, decision=decision)
+
+    assert "Standard Visitor route is the right place" in cleaned.answer
+    assert "Check the GOV.UK" not in cleaned.answer
+    assert "accepted evidence" not in cleaned.answer
+    assert "Guidance can change" not in cleaned.answer
+    assert removed
+    assert FinalAnswerSelfCheckPolicy.meta_warning_code in cleaned.warnings
+
+
+def test_final_answer_self_check_removes_govuk_guidance_meta_variants():
+    policy = FinalAnswerSelfCheckPolicy()
+    draft = DraftAnswer(
+        answer_type="direct",
+        answer=(
+            "You cannot work for a UK company unless the work is a permitted paid engagement.\n\n"
+            "Note: Check if your short paid work qualifies as a permitted paid engagement and check "
+            "the conditions on the GOV.UK page, as guidance can change.\n\n"
+            "This answer is based on the GOV.UK guidance for Standard Visitor visa holders."
+        ),
+    )
+    decision = CriticDecision(verdict="approve")
+
+    cleaned, removed = policy.apply(draft=draft, decision=decision)
+
+    assert cleaned.answer == "You cannot work for a UK company unless the work is a permitted paid engagement."
+    assert removed
+    assert FinalAnswerSelfCheckPolicy.meta_warning_code in cleaned.warnings
+
+
+def test_evidence_review_limits_accepted_citations_and_coverage():
+    policy = EvidenceReviewPolicy()
+    accepted = [
+        citation(f"source-{index}", "Student visa", f"Evidence {index}")
+        for index in range(1, 8)
+    ]
+    rejected = [citation("rejected", "Student visa", "Rejected evidence")]
+    coverage = {
+        "point-1": [item.source_id for item in accepted[:5]],
+        "point-2": [accepted[5].source_id],
+        "point-3": [accepted[6].source_id],
+    }
+
+    limited, rejected_after_limit, coverage_after_limit, uncovered = policy._limit_accepted_citations(
+        accepted=accepted,
+        rejected=rejected,
+        coverage=coverage,
+        uncovered=[],
+        answer_point_ids=["point-1", "point-2", "point-3"],
+    )
+
+    assert [item.source_id for item in limited] == [
+        "source-1",
+        "source-2",
+        "source-3",
+        "source-4",
+        "source-5",
+    ]
+    assert {item.source_id for item in rejected_after_limit} >= {"rejected", "source-6", "source-7"}
+    assert coverage_after_limit == {"point-1": ["source-1", "source-2", "source-3", "source-4", "source-5"]}
+    assert uncovered == ["point-2", "point-3"]
 
 
 def test_critic_accepts_high_risk_first_sentence_that_follows_evidence_wording():

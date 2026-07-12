@@ -17,7 +17,7 @@ export function OverviewView({
   onOpenAssistant: () => void
 }) {
   const citations = latestResponse?.citations.length ?? 0
-  const status = latestResponse?.agent_state.verification_status ?? 'not_applicable'
+  const status = latestResponse?.agentState.verificationStatus ?? 'not_applicable'
 
   return (
     <div className="workspace-grid">
@@ -58,7 +58,7 @@ export function OverviewView({
         </div>
         <div className="case-timeline">
           <span className="done">Route detected</span>
-          <span className={latestResponse?.agent_state.needs_clarification ? 'pending' : 'done'}>Facts checked</span>
+          <span className={latestResponse?.agentState.needsClarification ? 'pending' : 'done'}>Facts checked</span>
           <span className={citations > 0 ? 'done' : 'pending'}>Evidence attached</span>
           <span>Final answer review</span>
         </div>
@@ -170,10 +170,10 @@ export function PolicyLibraryView() {
     <div className="workspace-grid">
       <section className="assistant-focus wide">
         <div>
-          <p className="eyebrow">RAG namespace</p>
-          <h1>Policy knowledge library</h1>
+          <p className="eyebrow">Policy sources</p>
+          <h1>GOV.UK policy library</h1>
           <p className="header-copy">
-            Monitor which policy namespaces are available for retrieval and citation-grounded answers.
+            Inspect read-only GOV.UK policy pages and citation source structure.
           </p>
         </div>
       </section>
@@ -214,10 +214,10 @@ export function ReviewView({ latestResponse }: { latestResponse?: QueryResponse 
       <section className="dashboard-card wide">
         <h2>Latest Review Notes</h2>
         <ul className="compact-list">
-          {(latestResponse?.agent_state.verification_checks ?? ['No answer has been reviewed yet.']).map((check) => (
+          {(latestResponse?.agentState.verificationChecks ?? ['No answer has been reviewed yet.']).map((check) => (
             <li key={check}>{check}</li>
           ))}
-          {(latestResponse?.agent_state.unsupported_claims ?? []).map((claim) => (
+          {(latestResponse?.agentState.unsupportedClaims ?? []).map((claim) => (
             <li className="danger" key={claim}>{claim}</li>
           ))}
         </ul>

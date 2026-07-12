@@ -9,9 +9,23 @@ from langchain_ollama import ChatOllama
 class OllamaProvider:
     provider = "ollama"
 
-    def __init__(self, model_name: str, base_url: str, *, temperature: float = 0.1):
+    def __init__(
+        self,
+        model_name: str,
+        base_url: str,
+        *,
+        temperature: float = 0.1,
+        max_output_tokens: int = 1024,
+        reasoning: bool = False,
+    ):
         self.model_name = model_name
-        self._client = ChatOllama(model=model_name, base_url=base_url, temperature=temperature)
+        self._client = ChatOllama(
+            model=model_name,
+            base_url=base_url,
+            temperature=temperature,
+            num_predict=max_output_tokens,
+            reasoning=reasoning,
+        )
 
     async def generate(self, prompt: str, system_prompt: str | None = None) -> str:
         messages = []

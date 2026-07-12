@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import json
 import re
 from datetime import UTC, datetime
@@ -10,9 +11,10 @@ from typing import Any
 
 from app.config import settings
 from app.core.llm.service import LLMService
-from app.evaluation.core.aggregation import build_chapter5_summary
+from app.evaluation.core.aggregation import build_chapter5_summary, summarize_fee_accuracy
 from app.evaluation.core.datasets import (
     DATASET_E1,
+    DATASET_FEE,
     validate_dataset,
     write_validation_outputs,
 )
@@ -49,6 +51,7 @@ from app.evaluation.core.artifacts import prepare_run_directory
 THESIS_RAGAS_METRICS = ["context_precision", "context_recall", "faithfulness", "answer_relevancy"]
 CHAPTER5_ROOT = EVALUATION_DIR / "results" / "chapter5"
 DEFAULT_E1_CASES = EVALUATION_DIR / "cases" / "govukEvidenceTestSet.jsonl"
+DEFAULT_FEE_CASES = EVALUATION_DIR / "cases" / "govukFeeAccuracyTestSet_v3.jsonl"
 DEFAULT_E2_CASES = EVALUATION_DIR / "cases" / "govukScenarioControlSet.jsonl"
 DEFAULT_ROBUSTNESS_SOURCE = EVALUATION_DIR / "cases" / "govukEvidenceRobustnessTestSet.jsonl"
 DEFAULT_ROBUSTNESS_PARAPHRASE = EVALUATION_DIR / "cases" / "govukEvidenceRobustnessParaphraseSet.jsonl"
@@ -64,7 +67,7 @@ def validate_judge_repeats(*, judge_repeats: int, skip_judge: bool) -> None:
 def validate_datasets_main() -> None:
     parser = argparse.ArgumentParser(description="Validate Chapter 5 evaluation datasets.")
     parser.add_argument("--cases", type=Path, default=DEFAULT_E1_CASES)
-    parser.add_argument("--dataset-role", choices=["e1", "e2", "e3"], default=DATASET_E1)
+    parser.add_argument("--dataset-role", choices=["e1", "fee", "e2", "e3"], default=DATASET_E1)
     parser.add_argument("--base-cases", type=Path, default=None)
     parser.add_argument("--run-id", default="dataset_audit")
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
@@ -106,7 +109,7 @@ def run_systems_main() -> None:
 def score_outputs_main() -> None:
     parser = argparse.ArgumentParser(description="Score Chapter 5 frozen system outputs.")
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--dataset-role", choices=["e1", "e2", "e3"], default="e1")
+    parser.add_argument("--dataset-role", choices=["e1", "fee", "e2", "e3"], default="e1")
     parser.add_argument("--system-outputs", type=Path, default=None)
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
     args = parser.parse_args()
@@ -126,6 +129,8 @@ def score_outputs_main() -> None:
         cases=cases,
         scored=scored,
     )
+    if args.dataset_role == DATASET_FEE:
+        write_fee_accuracy_summary(output_dir=output_dir, scored=scored)
     print(f"Chapter 5 scored outputs: {output_dir}")
 
 
@@ -231,7 +236,7 @@ def build_paraphrase_rows(source: Path) -> list[dict[str, Any]]:
 def parse_run_systems_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run four Chapter 5 systems and freeze normalized outputs.")
     parser.add_argument("--cases", type=Path, default=DEFAULT_E1_CASES)
-    parser.add_argument("--dataset-role", choices=["e1", "e2", "e3"], default="e1")
+    parser.add_argument("--dataset-role", choices=["e1", "fee", "e2", "e3"], default="e1")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
     parser.add_argument("--systems", default=",".join(SYSTEMS))
@@ -307,6 +312,88 @@ def write_scored_outputs(
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def write_fee_accuracy_summary(*, output_dir: Path, scored: list[dict[str, Any]]) -> None:
+    summary = summarize_fee_accuracy(scored)
+    (output_dir / "fee_accuracy_summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    rows = [
+        {
+            "system": system,
+            "case_count": values.get("case_count"),
+            "fee_exact_match_rate": values.get("fee_exact_match_rate"),
+            "fee_fact_recall": values.get("fee_fact_recall"),
+            "unsupported_answer_rate": values.get("unsupported_answer_rate"),
+        }
+        for system, values in summary.items()
+    ]
+    with (output_dir / "fee_accuracy_summary.csv").open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=[
+                "system",
+                "case_count",
+                "fee_exact_match_rate",
+                "fee_fact_recall",
+                "unsupported_answer_rate",
+            ],
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+    detail_rows = fee_accuracy_detail_rows(scored)
+    with (output_dir / "fee_accuracy_details.csv").open("w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=[
+                "system",
+                "case_id",
+                "fee_exact_match",
+                "fee_fact_recall",
+                "question",
+                "gold_answer",
+                "generated_answer",
+                "answer_type",
+                "selected_tool",
+                "matched_rule_id",
+            ],
+        )
+        writer.writeheader()
+        writer.writerows(detail_rows)
+    with (output_dir / "fee_accuracy_details.jsonl").open("w", encoding="utf-8") as file:
+        for row in detail_rows:
+            file.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print("Fee accuracy summary:")
+    for row in rows:
+        print(
+            f"- {row['system']}: exact_match={row['fee_exact_match_rate']}, "
+            f"fact_recall={row['fee_fact_recall']}, cases={row['case_count']}"
+        )
+    print(f"Fee accuracy details: {output_dir / 'fee_accuracy_details.csv'}")
+
+
+def fee_accuracy_detail_rows(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows = []
+    for record in scored:
+        metrics = dict(record.get("automatic_metrics") or {})
+        state = dict(record.get("agent_state") or {})
+        rows.append(
+            {
+                "system": record.get("system"),
+                "case_id": record.get("case_id"),
+                "fee_exact_match": metrics.get("fee_exact_match"),
+                "fee_fact_recall": metrics.get("fee_fact_recall"),
+                "question": record.get("question"),
+                "gold_answer": " | ".join(str(item) for item in record.get("gold_answer_points") or []),
+                "generated_answer": record.get("answer"),
+                "answer_type": record.get("answer_type"),
+                "selected_tool": state.get("selected_tool"),
+                "matched_rule_id": state.get("matched_rule_id"),
+            }
+        )
+    return sorted(rows, key=lambda row: (str(row["system"]), str(row["case_id"])))
+
+
 def parse_run_judges_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run optional Chapter 5 LLM-as-judge tasks with progress output.")
     parser.add_argument("--run-id", required=True)
@@ -355,6 +442,7 @@ def parse_full_chapter5_args(
     parser.add_argument("--run-id", default=default_run_id)
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
     parser.add_argument("--e1-cases", type=Path, default=DEFAULT_E1_CASES)
+    parser.add_argument("--fee-cases", type=Path, default=DEFAULT_FEE_CASES)
     parser.add_argument("--e2-cases", type=Path, default=DEFAULT_E2_CASES)
     parser.add_argument("--e3-cases", type=Path, default=DEFAULT_ROBUSTNESS_PARAPHRASE)
     parser.add_argument("--top-k", type=int, default=settings.default_top_k)
@@ -368,6 +456,7 @@ def parse_full_chapter5_args(
     parser.add_argument("--judge-repeats", type=int, default=3)
     parser.add_argument("--skip-e2", action="store_true")
     parser.add_argument("--skip-e3", action="store_true")
+    parser.add_argument("--skip-fee", action="store_true")
     parser.add_argument("--skip-ragas", action="store_true")
     parser.add_argument("--skip-judges", action="store_true")
     parser.add_argument("--dry-run-judges", action="store_true")
@@ -379,6 +468,8 @@ async def run_full_chapter5(args: argparse.Namespace) -> Path:
     dataset_specs = [
         ("e1", args.e1_cases, None),
     ]
+    if not args.skip_fee:
+        dataset_specs.append((DATASET_FEE, args.fee_cases, None))
     if not args.skip_e2:
         dataset_specs.append(("e2", args.e2_cases, None))
     if not args.skip_e3:
@@ -451,7 +542,7 @@ async def run_full_chapter5(args: argparse.Namespace) -> Path:
         validate_judge_repeats(judge_repeats=args.judge_repeats, skip_judge=False)
         llm_service = None if args.dry_run_judges else LLMService()
         available_roles = {dataset_role for dataset_role, _, _ in dataset_specs}
-        judge_tasks_by_role = {"e1": ["direct", "citation"]}
+        judge_tasks_by_role = {}
         if "e2" in available_roles:
             judge_tasks_by_role["e2"] = ["clarification", "refusal", "agentic"]
         with model_settings(args.evaluator_provider, args.evaluator_model):
@@ -551,6 +642,7 @@ def build_chapter5_report(
     report_dir = run_root / "report"
     prepare_run_directory(report_dir)
     e1_records = read_scored(run_root / "scored_outputs" / "e1")
+    fee_records = read_scored(run_root / "scored_outputs" / DATASET_FEE, required=False)
     e2_records = read_scored(run_root / "scored_outputs" / "e2", required=False)
     e3_records = read_scored(run_root / "scored_outputs" / "e3", required=False)
     judge_paths = judge_dirs or auto_judge_dirs(run_root)
@@ -559,6 +651,7 @@ def build_chapter5_report(
     apply_judge_scores(e2_records, judge_scores)
     summary = build_chapter5_summary(
         e1_records=e1_records,
+        fee_records=fee_records,
         e2_records=e2_records,
         e3_records=e3_records,
         ragas_scores=read_ragas_scores(resolve_ragas_scores_path(run_root, ragas_scores_path)),

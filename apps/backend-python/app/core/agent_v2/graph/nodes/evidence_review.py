@@ -51,11 +51,8 @@ class EvidenceReviewNode:
         failure_reason = self._failure_reason(state=state, pack=pack)
         pack = replace(pack, failure_reason=failure_reason)
         gap = self._build_gap(state, pack.uncovered_answer_points, failure_reason)
-        if (
-            pack.evidence_sufficiency == "partial"
-            and state.get("retrieval_retry_count", 0) == 0
-            and gap.allowed_route
-        ):
+        retry_required = self._should_retry(state=state, pack=pack)
+        if pack.evidence_sufficiency == "partial" and retry_required and gap.allowed_route:
             return {
                 "evidence_pack": pack,
                 "evidence_gap": gap,
@@ -68,7 +65,7 @@ class EvidenceReviewNode:
                 "messages": [AIMessage(content="Partial evidence accepted after retry.", name="policy_evidence_agent")],
             }
 
-        if state.get("retrieval_retry_count", 0) == 0 and gap.allowed_route:
+        if retry_required and gap.allowed_route:
             return {
                 "evidence_pack": pack,
                 "evidence_gap": gap,
@@ -85,6 +82,16 @@ class EvidenceReviewNode:
                 unsupported_claims=pack.missing_evidence,
             ),
         }
+
+    def _should_retry(self, *, state: AgentV2GraphState, pack) -> bool:
+        checker = getattr(self.policy, "should_retry_after_review", None)
+        if checker is None:
+            return state.get("retrieval_retry_count", 0) == 0 and pack.evidence_sufficiency == "insufficient"
+        return checker(
+            bundle=state["bundle"],
+            pack=pack,
+            retry_count=state.get("retrieval_retry_count", 0),
+        )
 
     def _build_gap(
         self,

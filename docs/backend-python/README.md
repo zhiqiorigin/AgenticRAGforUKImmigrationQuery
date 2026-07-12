@@ -69,3 +69,7 @@ python -m app.evaluation.run_agent_system_eval
 ```
 
 更多启动细节见 [QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md)。
+
+## Stage 03 集成边界
+
+- [AI_BFF_INTEGRATION_BOUNDARY.zh-CN.md](AI_BFF_INTEGRATION_BOUNDARY.zh-CN.md)：AI 服务与 BFF 集成边界、允许修改范围、禁止修改的 Agentic RAG 核心流程、状态字段报备规则。

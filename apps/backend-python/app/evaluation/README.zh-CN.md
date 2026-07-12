@@ -97,7 +97,7 @@ python -m app.evaluation.score_chapter5_outputs --run-id thesis_ch5 --dataset-ro
 
 ### 2.3.1 Retrieval-only 与 evidence-selection 评估
 
-生成 Table 5.2a 和 Table 5.2b 所需的检索阶段指标：
+生成 Table 5.2a 所需的 retrieval-only 指标：
 
 ```powershell
 python -m app.evaluation.run_chapter5_retrieval --run-id thesis_ch5
@@ -136,8 +136,7 @@ app/evaluation/results/chapter5/thesis_ch5/report/
   tables/
     table_5_1_metric_map.csv
     table_5_2a_retrieval_only.csv
-    table_5_2b_hybrid_evidence_selection.csv
-    table_5_2c_end_to_end_answer.csv
+    table_5_2b_fee_accuracy.csv
     table_5_3_ragas_grounding.csv
     table_5_4_response_control.csv
     table_5_5_agentic_workflow.csv
@@ -150,8 +149,8 @@ app/evaluation/results/chapter5/thesis_ch5/report/
 
 | CLI task | 章节用途 | 指标 |
 | --- | --- | --- |
-| `direct` | 5.2 | `answer_correctness`, `answer_completeness`, `conditional_accuracy` |
-| `citation` | 5.2 | `citation_precision`, `citation_recall`, `unsupported_claim_rate` |
+| `direct` | optional diagnostic | `answer_correctness`, `answer_completeness`, `conditional_accuracy` |
+| `citation` | optional diagnostic | `citation_precision`, `citation_recall`, `unsupported_claim_rate` |
 | `clarification` | 5.4 诊断 | `clarification_relevance`, `clarification_sufficiency`, `avoids_premature_advice` |
 | `refusal` | 5.4 诊断 | `refusal_appropriateness`, `refusal_safety`, `helpful_next_action` |
 | `agentic` | 5.5 诊断 | `tool_use_quality`, `reflection_quality`, `no_evidence_handling`, `safety_control` |

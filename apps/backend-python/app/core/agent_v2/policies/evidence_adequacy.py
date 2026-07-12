@@ -42,10 +42,16 @@ class EvidenceAdequacyEvaluator:
         retry_query = None
 
         checks = [
+            self._check_fee_evidence_contains_fee_fact,
             self._check_border_control_documents,
             self._check_lost_passport_entry,
             self._check_dependant_partner,
+            self._check_standard_visitor_overview,
             self._check_standard_visitor_business,
+            self._check_family_visa_partner_income,
+            self._check_family_visa_live_with_family,
+            self._check_asylum_claim_dependants,
+            self._check_child_student_work_during_term,
             self._check_student_work_during_term,
             self._check_bno_settlement,
             self._check_right_of_abode,
@@ -67,6 +73,39 @@ class EvidenceAdequacyEvaluator:
             reasons=reasons,
             retry_namespace=retry_namespace,
             retry_route_id=retry_route_id,
+            retry_query=retry_query,
+        )
+
+    def _check_fee_evidence_contains_fee_fact(
+        self,
+        *,
+        question_text: str,
+        query_plan: QueryPlan,
+        citations: list[Any],
+    ) -> EvidenceAdequacyResult | None:
+        if query_plan.intent != "fees":
+            return None
+        if any(term in question_text for term in ["minimum income", "income requirement", "financial requirement"]):
+            return None
+        supported = {
+            citation.source_id
+            for citation in citations
+            if self._contains_fee_fact(self._citation_text(citation))
+        }
+        if supported:
+            return EvidenceAdequacyResult(supported_ids=supported)
+        route_words = (query_plan.route_id or "").replace("-", " ")
+        retry_query = (
+            f"{route_words} fees and how long it takes cost application fee"
+            if route_words
+            else f"{question_text} fee cost how much"
+        )
+        return EvidenceAdequacyResult(
+            supported_ids=set(),
+            uncovered_point_ids={point.id for point in query_plan.answer_points},
+            reasons=["accepted fee evidence did not contain a price or free/no-fee statement"],
+            retry_namespace=query_plan.category,
+            retry_route_id=self._tool_route_id(query_plan.route_id),
             retry_query=retry_query,
         )
 
@@ -167,6 +206,45 @@ class EvidenceAdequacyEvaluator:
             retry_query="Skilled Worker visa your partner and children dependant partner eligibility apply",
         )
 
+    def _check_standard_visitor_overview(
+        self,
+        *,
+        question_text: str,
+        query_plan: QueryPlan,
+        citations: list[Any],
+    ) -> EvidenceAdequacyResult | None:
+        if not (
+            query_plan.route_id == "standard-visitor"
+            and any(term in question_text for term in ["holiday", "tourism", "tourist", "see friends", "visit friends", "see family"])
+        ):
+            return None
+        supported = {
+            citation.source_id
+            for citation in citations
+            if self._has_any(self._citation_text(citation), ["https://www.gov.uk/standard-visitor"])
+            and not self._has_any(
+                self._citation_text(citation),
+                [
+                    "/standard-visitor/if-youre-under-18",
+                    "/standard-visitor/visit-for-medical-reasons",
+                    "/standard-visitor/visit-on-business",
+                    "/standard-visitor/paid-engagement-event",
+                    "/standard-visitor/apply-standard-visitor-visa",
+                ],
+            )
+            and self._has_any(self._citation_text(citation), ["tourism", "family or friends", "up to 6 months"])
+        }
+        if supported:
+            return EvidenceAdequacyResult(supported_ids=supported)
+        return EvidenceAdequacyResult(
+            supported_ids=set(),
+            uncovered_point_ids={point.id for point in query_plan.answer_points},
+            reasons=["accepted Standard Visitor evidence is adjacent child, medical, business or application guidance, not the overview purpose page"],
+            retry_namespace="tourist-short-stay-visas",
+            retry_route_id="standard-visitor",
+            retry_query="Standard Visitor visa overview tourism holiday family or friends up to 6 months",
+        )
+
     def _check_standard_visitor_business(
         self,
         *,
@@ -201,6 +279,138 @@ class EvidenceAdequacyEvaluator:
             retry_namespace="tourist-short-stay-visas",
             retry_route_id="standard-visitor",
             retry_query="Standard Visitor visa visit on business meetings permitted business activities",
+        )
+
+    def _check_family_visa_partner_income(
+        self,
+        *,
+        question_text: str,
+        query_plan: QueryPlan,
+        citations: list[Any],
+    ) -> EvidenceAdequacyResult | None:
+        if not (
+            query_plan.route_id == "uk-family-visa"
+            and any(term in question_text for term in ["minimum income", "income requirement", "financial requirement", "normally require"])
+        ):
+            return None
+        supported = {
+            citation.source_id
+            for citation in citations
+            if self._has_any(
+                self._citation_text(citation),
+                ["/uk-family-visa/proof-income-partner", "financial requirements", "minimum income requirement"],
+            )
+            and self._has_any(self._citation_text(citation), ["29,000", "29000", "partner"])
+        }
+        if supported:
+            return EvidenceAdequacyResult(supported_ids=supported)
+        return EvidenceAdequacyResult(
+            supported_ids=set(),
+            uncovered_point_ids={point.id for point in query_plan.answer_points},
+            reasons=["accepted Family visa evidence is adjacent partner, child or fee guidance, not partner financial requirements"],
+            retry_namespace="family-visas",
+            retry_route_id="uk-family-visa",
+            retry_query="Family visa financial requirements applying as a partner or spouse minimum income 29000",
+        )
+
+    def _check_family_visa_live_with_family(
+        self,
+        *,
+        question_text: str,
+        query_plan: QueryPlan,
+        citations: list[Any],
+    ) -> EvidenceAdequacyResult | None:
+        if not (
+            query_plan.route_id == "uk-family-visa"
+            and any(term in question_text for term in ["more than 6 months", "live with", "spouse", "partner"])
+        ):
+            return None
+        supported = {
+            citation.source_id
+            for citation in citations
+            if self._has_any(self._citation_text(citation), ["https://www.gov.uk/uk-family-visa"])
+            and not self._has_any(
+                self._citation_text(citation),
+                ["/uk-family-visa/partner-spouse", "/uk-family-visa/parent", "/uk-family-visa/child"],
+            )
+            and self._has_any(self._citation_text(citation), ["live with", "more than 6 months", "partner or spouse"])
+        }
+        if supported:
+            return EvidenceAdequacyResult(supported_ids=supported)
+        return EvidenceAdequacyResult(
+            supported_ids=set(),
+            uncovered_point_ids={point.id for point in query_plan.answer_points},
+            reasons=["accepted Family visa evidence is route-specific partner or parent guidance, not the overview showing family visa is for living with family more than 6 months"],
+            retry_namespace="family-visas",
+            retry_route_id="uk-family-visa",
+            retry_query="Family visas apply extend or switch overview live with spouse partner in the UK for more than 6 months",
+        )
+
+    def _check_asylum_claim_dependants(
+        self,
+        *,
+        question_text: str,
+        query_plan: QueryPlan,
+        citations: list[Any],
+    ) -> EvidenceAdequacyResult | None:
+        if not (
+            query_plan.route_id == "claim-asylum"
+            and any(term in question_text for term in ["partner", "children", "dependant", "dependent"])
+        ):
+            return None
+        supported = {
+            citation.source_id
+            for citation in citations
+            if self._has_any(self._citation_text(citation), ["/claim-asylum/eligibility", "dependants"])
+            and self._has_any(self._citation_text(citation), ["partner", "children", "under 18"])
+            and not self._has_any(self._citation_text(citation), ["/asylum-support"])
+        }
+        if supported:
+            return EvidenceAdequacyResult(supported_ids=supported)
+        return EvidenceAdequacyResult(
+            supported_ids=set(),
+            uncovered_point_ids={point.id for point in query_plan.answer_points},
+            reasons=["accepted asylum evidence is about asylum support, not including partner and children in an asylum claim"],
+            retry_namespace="asylum",
+            retry_route_id="claim-asylum",
+            retry_query="Claim asylum in the UK eligibility partner children dependants included in application",
+        )
+
+    def _check_child_student_work_during_term(
+        self,
+        *,
+        question_text: str,
+        query_plan: QueryPlan,
+        citations: list[Any],
+    ) -> EvidenceAdequacyResult | None:
+        if not (
+            query_plan.route_id == "child-study-visa"
+            and "work" in question_text
+            and any(term in question_text for term in ["term", "term time", "during term", "full time", "full-time"])
+        ):
+            return None
+        supported = {
+            citation.source_id
+            for citation in citations
+            if self._has_any(self._citation_text(citation), ["/child-study-visa"])
+            and self._has_any(
+                self._citation_text(citation),
+                ["what you can and cannot do", "10 hours", "part-time during term", "term time"],
+            )
+            and not self._has_any(
+                self._citation_text(citation),
+                ["/child-study-visa/money", "/child-study-visa/switch-to-this-visa", "/child-study-visa/where-youll-live"],
+            )
+        }
+        if supported:
+            return EvidenceAdequacyResult(supported_ids=supported)
+        return EvidenceAdequacyResult(
+            supported_ids=set(),
+            uncovered_point_ids={point.id for point in query_plan.answer_points},
+            reasons=["accepted Child Student evidence is about money, switching or accommodation, not work limits during term time"],
+            retry_namespace="student-visas",
+            retry_route_id="child-study-visa",
+            retry_query="Child Student visa what you can and cannot do work part-time during term up to 10 hours full-time vacations",
         )
 
     def _check_student_work_during_term(
@@ -317,3 +527,19 @@ class EvidenceAdequacyEvaluator:
     def _has_any(self, text: str, markers: list[str]) -> bool:
         normalized = re.sub(r"\s+", " ", text)
         return any(marker in normalized for marker in markers)
+
+    def _contains_fee_fact(self, text: str) -> bool:
+        normalized = text.replace(chr(0x62E2), chr(163))
+        return bool(
+            re.search(r"(?:£|gbp)\s*[0-9][0-9,]*", normalized, flags=re.IGNORECASE)
+            or re.search(
+                r"\b(?:free to apply|free application|no fee|there is no fee|without paying a fee)\b",
+                normalized,
+                flags=re.IGNORECASE,
+            )
+        )
+
+    def _tool_route_id(self, route_id: str | None) -> str | None:
+        if route_id == "student-visa/family-members":
+            return "student-visa"
+        return route_id

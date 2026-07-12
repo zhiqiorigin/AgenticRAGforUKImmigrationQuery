@@ -3,10 +3,11 @@ import pytest
 from app.core.rag.citation_builder import CitationBuilder
 from app.core.rag.context_selector import RAGContextSelector
 from app.core.rag.evidence_guard import RAGEvidenceGuard
+from app.core.rag.prompts import RAG_SYSTEM_PROMPT
 from app.core.rag.route_hints import RAGRouteHintResolver
 from app.core.rag.service import RAGService
 from app.core.retrieval.grounding import RetrievalGroundingAdvisor
-from app.core.retrieval.service import RetrievalResult
+from app.core.retrieval.service import RetrievalResult, RetrievalSearchResponse
 
 
 @pytest.fixture
@@ -17,15 +18,17 @@ def anyio_backend():
 class CapturingLLMService:
     def __init__(self):
         self.prompt = ""
+        self.system_prompt = ""
 
     async def generate(self, *, prompt: str, system_prompt: str):
         self.prompt = prompt
+        self.system_prompt = system_prompt
         return "Grounded answer."
 
 
 class ManyResultRetrievalService:
-    async def search(self, **kwargs):
-        return [
+    async def search_with_trace(self, **kwargs):
+        results = [
             RetrievalResult(
                 chunk_id=f"chunk-{index}",
                 document_id=f"doc-{index}",
@@ -42,15 +45,16 @@ class ManyResultRetrievalService:
             )
             for index in range(1, 11)
         ]
+        return RetrievalSearchResponse(results=results, trace={"reranked_candidates": []})
 
 
 class CapturingRetrievalService:
     def __init__(self):
         self.kwargs = {}
 
-    async def search(self, **kwargs):
+    async def search_with_trace(self, **kwargs):
         self.kwargs = kwargs
-        return [
+        results = [
             RetrievalResult(
                 chunk_id="global-talent",
                 document_id="global-talent-doc",
@@ -66,6 +70,7 @@ class CapturingRetrievalService:
                 score=0.9,
             )
         ]
+        return RetrievalSearchResponse(results=results, trace={"reranked_candidates": []})
 
 
 def test_rag_route_hint_resolver_maps_high_confidence_routes():
@@ -113,12 +118,39 @@ async def test_rag_service_applies_final_evidence_budget_for_prompt(anyio_backen
 
     assert response.retrieval_count == 5
     assert len(response.citations) == 5
+    assert llm_service.system_prompt == RAG_SYSTEM_PROMPT
     assert "Evidence 5" in llm_service.prompt
     assert "Evidence 6" not in llm_service.prompt
+    assert "GOV.UK snippets:" in llm_service.prompt
+    assert "Identify which snippet lines directly support" in llm_service.prompt
+
+
+@pytest.mark.anyio
+async def test_rag_service_generates_grounded_no_evidence_answer_when_guard_filters_all_results(anyio_backend):
+    assert anyio_backend == "asyncio"
+    llm_service = CapturingLLMService()
+    service = RAGService.__new__(RAGService)
+    service.retrieval_service = CapturingRetrievalService()
+    service.llm_service = llm_service
+    service.citation_builder = CitationBuilder()
+    service.grounding_advisor = RetrievalGroundingAdvisor()
+    service.evidence_guard = RAGEvidenceGuard()
+    service.route_hint_resolver = RAGRouteHintResolver()
+
+    response = await service.query(
+        db=None,
+        question="How can I prove my right to rent to a landlord in England?",
+        top_k=10,
+    )
+
+    assert response.retrieval_count == 0
+    assert response.citations == []
+    assert "No relevant GOV.UK evidence was retrieved for this question." in llm_service.prompt
+    assert "If no snippet directly supports the question at all" in llm_service.prompt
 
 
 class RouteMixedRetrievalService:
-    async def search(self, **kwargs):
+    async def search_with_trace(self, **kwargs):
         noisy = [
             RetrievalResult(
                 chunk_id=f"noise-{index}",
@@ -150,7 +182,8 @@ class RouteMixedRetrievalService:
             content="You must be in the UK when you apply for a Graduate visa.",
             score=0.5,
         )
-        return [*noisy, direct]
+        results = [*noisy, direct]
+        return RetrievalSearchResponse(results=results, trace={"reranked_candidates": []})
 
 
 @pytest.mark.anyio

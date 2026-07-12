@@ -1,9 +1,19 @@
 import { KeyValue } from '../../../components/KeyValue'
 import { StatusPill } from '../../../components/StatusPill'
-import type { QueryResponse } from '../../../types/api'
+import type { Citation, QueryResponse } from '../../../types/api'
+
+function citationHref(citation: Citation) {
+  return citation.policyPageId
+    ? `/workspace/policy-library?pageId=${encodeURIComponent(citation.policyPageId)}`
+    : citation.url
+}
+
+function isExternalCitation(citation: Citation) {
+  return !citation.policyPageId && Boolean(citation.url)
+}
 
 export function InsightPanel({ response }: { response?: QueryResponse }) {
-  const agentState = response?.agent_state
+  const agentState = response?.agentState
 
   return (
     <aside className="insight-panel">
@@ -14,23 +24,23 @@ export function InsightPanel({ response }: { response?: QueryResponse }) {
 
       <section className="panel-section">
         <h2>Agent State</h2>
-        <KeyValue label="Tool" value={agentState?.selected_tool ?? 'none'} />
-        <KeyValue label="Namespace" value={agentState?.selected_namespace ?? 'none'} />
-        <KeyValue label="Rule" value={agentState?.matched_rule_id ?? 'none'} />
-        <KeyValue label="Clarify" value={agentState?.needs_clarification ? 'yes' : 'no'} />
-        {agentState?.next_question ? (
-          <div className="notice-block">{agentState.next_question}</div>
+        <KeyValue label="Tool" value={agentState?.selectedTool ?? 'none'} />
+        <KeyValue label="Topic" value={agentState?.selectedTopicName ?? agentState?.selectedTopicSlug ?? 'none'} />
+        <KeyValue label="Rule" value={agentState?.matchedRuleId ?? 'none'} />
+        <KeyValue label="Clarify" value={agentState?.needsClarification ? 'yes' : 'no'} />
+        {agentState?.nextQuestion ? (
+          <div className="notice-block">{agentState.nextQuestion}</div>
         ) : null}
       </section>
 
       <section className="panel-section">
         <h2>Verification</h2>
-        <StatusPill status={agentState?.verification_status} />
+        <StatusPill status={agentState?.verificationStatus} />
         <ul className="compact-list">
-          {(agentState?.verification_checks ?? []).map((check) => (
+          {(agentState?.verificationChecks ?? []).map((check) => (
             <li key={check}>{check}</li>
           ))}
-          {(agentState?.unsupported_claims ?? []).map((claim) => (
+          {(agentState?.unsupportedClaims ?? []).map((claim) => (
             <li className="danger" key={claim}>{claim}</li>
           ))}
         </ul>
@@ -40,9 +50,15 @@ export function InsightPanel({ response }: { response?: QueryResponse }) {
         <h2>Citations</h2>
         {response?.citations.length ? (
           response.citations.map((citation) => (
-            <a className="citation-card" href={citation.url} key={citation.source_id} target="_blank">
+            <a
+              className="citation-card"
+              href={citationHref(citation)}
+              key={citation.id ?? citation.sourceId}
+              target={isExternalCitation(citation) ? '_blank' : undefined}
+              rel={isExternalCitation(citation) ? 'noreferrer' : undefined}
+            >
               <strong>{citation.title}</strong>
-              <span>{citation.section_title ?? citation.category ?? 'GOV.UK'}</span>
+              <span>{citation.sectionTitle ?? citation.category ?? 'GOV.UK'}</span>
               <p>{citation.snippet}</p>
             </a>
           ))

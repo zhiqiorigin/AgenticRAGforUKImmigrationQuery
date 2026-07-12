@@ -11,7 +11,7 @@ export function useVisaAssistantStore() {
   const [error, setError] = useState<string | null>(null)
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null)
   const [conversationContext, setConversationContext] = useState<ConversationContext>({
-    known_facts: {},
+    knownFacts: {},
   })
 
   const latestResponse = useMemo(
@@ -68,9 +68,10 @@ export function useVisaAssistantStore() {
 
         if (mode === 'agentic') {
           setConversationContext({
-            category: response.agent_state.selected_categories[0],
-            prior_intent: response.agent_state.intent ?? undefined,
-            known_facts: response.agent_state.extracted_facts ?? {},
+            category: response.agentState.selectedCategories[0],
+            priorIntent: response.agentState.intent ?? undefined,
+            knownFacts: response.agentState.extractedFacts ?? {},
+            conversationId: response.conversationId ?? undefined,
           })
         }
       } catch (cause) {
@@ -85,7 +86,7 @@ export function useVisaAssistantStore() {
 
   const resetConversation = useCallback(() => {
     setMessages([])
-    setConversationContext({ known_facts: {} })
+    setConversationContext({ knownFacts: {} })
     setError(null)
   }, [])
 

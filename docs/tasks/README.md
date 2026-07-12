@@ -1,51 +1,33 @@
-# Project Task Stages
+# UKVisaCompass 任务阶段索引
 
-This directory tracks implementation stages for UKVisaCompass.
+本目录用于记录 UKVisaCompass 的阶段性需求、分析、计划、任务清单和验收记录。
 
-## Stages
+## 阶段列表
 
 | Stage | Directory | Status | Meaning |
 | --- | --- | --- | --- |
-| 01 | `stage-01-frontend-foundation` | Completed baseline | Frontend foundation UI for public/workspace shell and assistant experience |
-| 02 | `stage-02-backend-rebuild` | evaluation contract and shortTest quality correction active | Make answer-type evaluation valid, then reduce false refusal and improve scope, retrieval, and Reflection without losing grounding |
-| 03 | `stage-03-python-bff-integration` | Planned | Build the NestJS BFF interface to the stable Python backend |
-| 04 | `stage-04-frontend-bff-integration` | Draft direction | Connect frontend workflows to the NestJS BFF contract |
-| 05 | `stage-05-user-workspace-auth` | Draft direction | User/auth/workspace ownership mainly in NestJS BFF and frontend |
-| 06 | `stage-06-commercial-agentic-product-evolution` | Reserved future | Commercial agentic product expansion: Application Readiness, audit, monitoring, and optional LangGraph orchestration |
-| 07 | `stage-07-production-hardening` | Draft direction | Accessibility, browser QA, evals, docs, deployment readiness |
+| 01 | `stage-01-frontend-foundation` | Completed baseline | 前端 public/workspace shell 与 assistant 基础体验 |
+| 02 | `stage-02-backend-rebuild` | Active backend quality work | Agentic RAG、检索、证据控制、评估与回答质量优化 |
+| 03 | `stage-03-ai-chat-integration` | Implementation in progress | 前端 assistant、NestJS BFF 与 Python Agentic RAG 的产品对话链路 |
+| 04 | `stage-04-bff-production-readiness` | Requirements drafted | BFF 真实认证、数据库持久化、持久审计和生产监控 |
+| 05 | `stage-05-product-operations` | Draft direction | 产品运维 dashboard、管理工作流和商业化运营能力 |
+| 06 | `stage-06-commercial-agentic-product-evolution` | Reserved future | 商业化 agentic 产品演进，例如 readiness、evidence hub、human review、orchestration |
+| 07 | `stage-07-production-hardening` | Draft direction | Accessibility、browser QA、evals、docs 和部署准备 |
 
-## Current Upload Stage
+## 当前重点
 
-Stage 01 is the completed frontend checkpoint:
+Stage 03 已经完成 BFF 模块化主链路的第一轮实现，后续需要继续完成前端对接和 Python streaming 能力。
 
-- Branch suggestion: `stage/01-frontend-foundation`
-- Commit message suggestion: `feat(frontend): complete workspace assistant foundation`
-- Tag suggestion after merge or checkpoint: `stage-01-frontend-foundation`
+Stage 04 已开始需求文档编写，用于规划 Stage 03 之后的 BFF 生产化能力：
 
-## Active Stage
+- 真实认证与授权
+- 数据库持久化
+- 持久审计
+- 生产监控
 
-Use Stage 02 for the current backend checkpoint:
+## 分支建议
 
-- Directory: `stage-02-backend-rebuild`
-- Branch suggestion: `stage-02-backend-rebuild`
-- Commit message suggestion: `docs(stage): checkpoint backend-python stage 02`
+- Stage 03：`stage-03-ai-chat-integration`
+- Stage 04：`stage-04-bff-production-readiness`
 
-## Later Direction Draft
-
-This is only a rough direction, not a committed plan.
-
-- Stage 03: build the Python backend to NestJS BFF interface.
-- Stage 04: wire frontend workflows to the NestJS BFF interface.
-- Stage 05: add user/auth/workspace ownership in the BFF and frontend; Python
-  only receives user/case context for RAG execution.
-- Stage 06: reserve commercial agentic product evolution after the thesis-stage
-  Policy Evidence Agentic RAG and BFF/frontend integration are stable. Expected
-  direction: Task Orchestrator, Application Readiness Agent, Case Fact Store,
-  Application Workspace, Evidence Hub hardening, Response Verification Gate,
-  Human Review Escalation, audit logs, monitoring, and optional LangGraph
-  orchestration.
-- Stage 07: harden production readiness, QA, evaluation, docs, and deployment.
-
-Stage 06 is intentionally a placeholder. It should not expand Stage 02 scope;
-Stage 02 only needs to preserve compatibility through clear `agent_state`,
-reflection verdict, citation, and evidence-pack semantics.
+不要在 Stage kickoff 阶段自动 commit、push、merge 或 rebase，除非用户明确要求。

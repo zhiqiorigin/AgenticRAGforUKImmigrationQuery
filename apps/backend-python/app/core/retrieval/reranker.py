@@ -233,6 +233,20 @@ class RetrievalReranker:
                 adjustment -= 0.24
             if "transfer your visa" in metadata or "replace your visa" in metadata:
                 adjustment -= 0.18
+        if "right to work" in query_text:
+            if "prove your right to work to an employer" in metadata:
+                adjustment += 0.38
+            if any(term in metadata for term in ["share code", "british passport", "irish passport", "current or expired"]):
+                adjustment += 0.14
+            if any(term in metadata for term in ["right to rent", "transfer your visa", "replace your visa"]):
+                adjustment -= 0.22
+        if any(term in query_text for term in ["medical treatment", "private medical", "medical reasons"]):
+            if "visit for medical reasons" in metadata:
+                adjustment += 0.36
+            if "private medical treatment" in metadata:
+                adjustment += 0.18
+            if any(term in metadata for term in ["paid engagement", "business activities", "marriage visitor"]):
+                adjustment -= 0.2
         return adjustment
 
     def _title_boost(self, query: str, title: str) -> float:
@@ -273,6 +287,7 @@ class RetrievalReranker:
             ("administrative review", "administrative review"),
             ("appeal", "appeal"),
             ("right to rent", "right to rent"),
+            ("right to work", "right to work"),
             ("border control", "border control"),
             ("passport control", "passport control"),
             ("asylum", "asylum"),
@@ -295,6 +310,8 @@ class RetrievalReranker:
             ("going rate", "going rate"),
             ("fiance", "fiance"),
             ("fiancee", "fiance"),
+            ("medical treatment", "medical"),
+            ("private medical treatment", "medical"),
         ]
         boost = 0.0
         for query_phrase, title_phrase in phrase_pairs:
@@ -315,9 +332,13 @@ class RetrievalReranker:
                 boost -= 0.18
             if any(term in title for term in ["standard visitor", "visit to study", "permitted study"]):
                 boost += 0.16
-        if "eu settlement scheme" in query:
+        if "eu settlement scheme" in query and "family permit" not in query:
             if "eu settlement scheme" in title:
                 boost += 0.22
+            if "apply to the eu settlement scheme" in title:
+                boost += 0.14
+            if "pre-settled status" in query and "settled status" in title:
+                boost += 0.12
             if any(term in title for term in ["faster decision", "priority service", "super priority"]):
                 boost -= 0.16
         if "skilled worker" in query and any(term in query for term in ["ilr", "indefinite leave", "settlement"]):
@@ -353,6 +374,10 @@ class RetrievalReranker:
             term in title for term in ["border control", "passport control", "entering the uk"]
         ):
             boost += 0.16
+        if any(term in query for term in ["medical treatment", "private medical", "medical reasons"]) and any(
+            term in title for term in ["visit for medical reasons", "medical reasons", "standard visitor"]
+        ):
+            boost += 0.2
         if "asylum" in query and "asylum" in title:
             boost += 0.14
         if ("claim asylum" in query or ("asylum" in query and "in the uk" in query)) and "claim asylum in the uk" in title:
@@ -367,6 +392,12 @@ class RetrievalReranker:
             term in title for term in ["check someone's immigration status", "use a different service to check"]
         ):
             boost -= 0.2
+        if "right to work" in query and any(term in title for term in ["prove your right to work", "right to work"]):
+            boost += 0.26
+        if "right to work" in query and any(
+            term in title for term in ["right to rent", "check someone's immigration status", "transfer your visa"]
+        ):
+            boost -= 0.22
         if any(term in query for term in ["dependant", "dependent", "partner or child"]) and any(
             term in title for term in ["dependant", "dependent", "partner", "child"]
         ):
@@ -452,6 +483,7 @@ class RetrievalReranker:
             "asylum",
             "administrative review",
             "right to rent",
+            "right to work",
             "border control",
             "passport control",
             "asylum",
@@ -494,9 +526,13 @@ class RetrievalReranker:
             ):
                 boost -= 0.08
 
-        if "eu settlement scheme" in query_text:
+        if "eu settlement scheme" in query_text and "family permit" not in query_text:
             if "eu settlement scheme" in path_text or "eu, eea and swiss" in path_text:
                 boost += 0.2
+            if "apply to the eu settlement scheme" in path_text:
+                boost += 0.14
+            if "pre-settled status" in query_text and "settled status" in path_text:
+                boost += 0.12
             if any(term in path_text for term in ["faster decision", "priority service", "super priority"]):
                 boost -= 0.16
 
@@ -527,6 +563,9 @@ class RetrievalReranker:
         if any(term in query_text for term in ["border control", "passport control", "arriving in the uk"]):
             if any(term in path_text for term in ["border control", "passport control", "entering the uk"]):
                 boost += 0.18
+        if any(term in query_text for term in ["medical treatment", "private medical", "medical reasons"]):
+            if any(term in path_text for term in ["visit for medical reasons", "private medical treatment"]):
+                boost += 0.2
 
         if "asylum" in query_text:
             if "asylum" in path_text or "seek protection" in path_text:
@@ -542,6 +581,11 @@ class RetrievalReranker:
             if "prove your right to rent in england" in path_text:
                 boost += 0.22
             if any(term in path_text for term in ["check someone's immigration status", "right to work", "employer"]):
+                boost -= 0.18
+        if "right to work" in query_text:
+            if "prove your right to work" in path_text or "right to work" in path_text:
+                boost += 0.24
+            if any(term in path_text for term in ["right to rent", "transfer your visa", "replace your visa"]):
                 boost -= 0.18
 
         if any(term in query_text for term in ["bno", "bn(o)", "british national overseas", "hong kong"]):
@@ -632,9 +676,13 @@ class RetrievalReranker:
                 boost -= 0.14
             if "skilled worker" in query_text and self._is_priority_service_metadata(metadata):
                 boost -= 0.22
-        if "eu settlement scheme" in query_text:
+        if "eu settlement scheme" in query_text and "family permit" not in query_text:
             if "eu settlement scheme" in metadata or "eu, eea and swiss" in metadata:
                 boost += 0.18
+            if "apply to the eu settlement scheme" in metadata:
+                boost += 0.14
+            if "pre-settled status" in query_text and "settled status" in metadata:
+                boost += 0.12
             if any(term in metadata for term in ["faster decision", "priority service", "super priority"]):
                 boost -= 0.14
         if self._is_negated_student_route_query(query_text):
@@ -650,6 +698,9 @@ class RetrievalReranker:
         if any(term in query_text for term in ["border control", "passport control", "arriving in the uk"]):
             if any(term in metadata for term in ["border control", "passport control", "entering the uk"]):
                 boost += 0.16
+        if any(term in query_text for term in ["medical treatment", "private medical", "medical reasons"]):
+            if any(term in metadata for term in ["visit for medical reasons", "private medical treatment"]):
+                boost += 0.18
         if "asylum" in query_text:
             if "asylum" in metadata or "seek protection" in metadata:
                 boost += 0.14
@@ -672,6 +723,13 @@ class RetrievalReranker:
                 ]
             ):
                 boost -= 0.16
+        if "right to work" in query_text:
+            if "prove your right to work" in metadata or "right to work" in metadata:
+                boost += 0.22
+            if any(term in metadata for term in ["share code", "british passport", "irish passport", "current or expired"]):
+                boost += 0.12
+            if any(term in metadata for term in ["right to rent", "transfer your visa", "replace your visa"]):
+                boost -= 0.18
         if any(term in query_text for term in ["bno", "bn(o)", "british national overseas", "hong kong"]):
             if any(term in metadata for term in ["british national overseas", "bno", "bn(o)", "hong kong"]):
                 boost += 0.18

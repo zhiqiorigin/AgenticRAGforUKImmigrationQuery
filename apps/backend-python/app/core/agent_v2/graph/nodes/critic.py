@@ -2,6 +2,8 @@ import json
 import re
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+from app.core.agent_v2.runtime.tracing import final_content_message
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
@@ -76,7 +78,7 @@ class CriticNode:
             content=json.dumps(self._decision_payload(decision)),
             name="reflection_agent",
         )
-        messages = [model_message.model_copy(update={"name": "reflection_agent"})] if model_message else [message]
+        messages = [final_content_message(model_message, name="reflection_agent")] if model_message else [message]
         return {
             "decision": decision,
             "messages": messages,
@@ -130,10 +132,7 @@ class CriticNode:
         if evidence_pack.matched_rule is not None:
             topic_match = True
         else:
-            topic_match = evidence_pack.topic_match and not self.answer_support.topic_mismatch(
-                question=self._question_from_bundle(bundle),
-                citations=evidence_pack.accepted_citations,
-            )
+            topic_match = evidence_pack.topic_match
         accepted_ids = {citation.source_id for citation in evidence_pack.accepted_citations}
         claim_coverage = bool(draft.claim_to_citation_ids) and all(
             source_ids and set(source_ids) <= accepted_ids
@@ -535,6 +534,8 @@ class CriticNode:
         }
 
     def _question_from_bundle(self, bundle: RetrievalBundle) -> str:
+        if bundle.retrieval_plan.lexical_queries:
+            return bundle.retrieval_plan.lexical_queries[0]
         return bundle.retrieval_plan.semantic_queries[0] if bundle.retrieval_plan.semantic_queries else ""
 
     def _review_focus(self, *, bundle: RetrievalBundle, draft: DraftAnswer) -> dict:

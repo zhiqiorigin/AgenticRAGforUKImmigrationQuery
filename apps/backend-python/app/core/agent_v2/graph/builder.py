@@ -4,6 +4,7 @@ from app.core.agent_v2.graph.nodes.critic import CriticNode
 from app.core.agent_v2.graph.nodes.evidence_answer import EvidenceAnswerNode
 from app.core.agent_v2.graph.nodes.evidence_review import EvidenceReviewNode
 from app.core.agent_v2.graph.nodes.query_understanding import QueryUnderstandingNode
+from app.core.agent_v2.graph.nodes.simple_retrieval_planning import SimpleRetrievalPlanningNode
 from app.core.agent_v2.graph.nodes.scope_decision import ScopeDecisionNode, ScopeResponseNode
 from app.core.agent_v2.graph.nodes.final_response import FinalResponseNode
 from app.core.agent_v2.graph.nodes.tool_execution import (
@@ -27,7 +28,7 @@ class AgentV2Graph:
     def __init__(
         self,
         *,
-        query_planner: QueryUnderstandingNode,
+        query_planner: QueryUnderstandingNode | SimpleRetrievalPlanningNode,
         evidence_answer_agent: EvidenceAnswerNode,
         critic_agent: CriticNode,
     ):

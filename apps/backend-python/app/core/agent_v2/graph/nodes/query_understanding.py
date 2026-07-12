@@ -311,9 +311,10 @@ class QueryUnderstandingNode:
 
     def _build_retrieval_plan(self, *, question: str, query_plan: QueryPlan, retry: bool) -> RetrievalPlan:
         rewritten = self._rewrite_query(question=question, query_plan=query_plan)
-        semantic_queries = [question]
         if self._should_use_rewrite_tool(question=question, rewritten=rewritten):
-            semantic_queries.append(rewritten)
+            semantic_queries = [rewritten, question]
+        else:
+            semantic_queries = [question]
         topic_namespace = retrieval_namespace_for_topic(query_plan.topic_slug)
         primary_namespace = self.namespace_registry.primary(
             route_namespace=query_plan.route_namespace,
@@ -350,6 +351,25 @@ class QueryUnderstandingNode:
         intent: str,
     ) -> list[RetrievalTarget]:
         normalized = question.lower()
+        if self._is_dependant_identity_question(normalized):
+            dependant_route_id = self._dependant_identity_route_id(normalized) or route_id
+            dependant_namespace = self._dependant_identity_namespace(
+                normalized=normalized,
+                category=category,
+                route_id=dependant_route_id,
+            )
+            route_name = self._dependant_identity_route_name(normalized) or "visa"
+            return [
+                RetrievalTarget(
+                    query=(
+                        f"{route_name} your partner and children proving their identity "
+                        "biometric information UKVCAS ID Check app passport fingerprints photo"
+                    ),
+                    namespace=dependant_namespace,
+                    route_id=dependant_route_id,
+                    purpose="primary_answer",
+                )
+            ]
         if "child student" in normalized or "child study visa" in normalized:
             return [
                 RetrievalTarget(
@@ -368,7 +388,7 @@ class QueryUnderstandingNode:
                 RetrievalTarget(
                     query="Student visa your partner and children money dependants London 845 a month outside London 680",
                     namespace="student-visas",
-                    route_id="student-visa/family-members",
+                    route_id="student-visa",
                     purpose="primary_answer",
                 )
             ]
@@ -412,12 +432,23 @@ class QueryUnderstandingNode:
                     purpose="primary_answer",
                 )
             ]
+        if route_id == "uk-family-visa" and any(
+            term in normalized for term in ["income", "minimum income", "financial requirement", "normally require"]
+        ):
+            return [
+                RetrievalTarget(
+                    query="Family visa financial requirements applying as a partner or spouse minimum income 29000",
+                    namespace="family-visas",
+                    route_id="uk-family-visa",
+                    purpose="primary_answer",
+                )
+            ]
         if route_id == "uk-family-visa" and any(term in normalized for term in ["spouse", "partner"]) and any(
             term in normalized for term in ["more than 6 months", "live with", "live together", "permanently"]
         ):
             return [
                 RetrievalTarget(
-                    query="Family visas apply extend or switch live with partner spouse in the UK for more than 6 months",
+                    query="Family visas apply extend or switch overview live with spouse partner in the UK for more than 6 months",
                     namespace="family-visas",
                     route_id="uk-family-visa",
                     purpose="primary_answer",
@@ -459,6 +490,27 @@ class QueryUnderstandingNode:
                     purpose="primary_answer",
                 )
             ]
+        if route_id == "claim-asylum" and any(term in normalized for term in ["partner", "children", "dependant", "dependent"]):
+            return [
+                RetrievalTarget(
+                    query="Claim asylum in the UK eligibility partner children dependants included in application",
+                    namespace="asylum",
+                    route_id="claim-asylum",
+                    purpose="primary_answer",
+                )
+            ]
+        if route_id == "claim-asylum":
+            return [
+                RetrievalTarget(
+                    query=(
+                        "Claim asylum in the UK overview eligibility screening interview "
+                        "identity documents evidence"
+                    ),
+                    namespace="asylum",
+                    route_id="claim-asylum",
+                    purpose="primary_answer",
+                )
+            ]
         if self._is_transit_question(normalized):
             return [
                 RetrievalTarget(
@@ -467,6 +519,38 @@ class QueryUnderstandingNode:
                     route_id="transit-visa",
                     purpose="primary_answer",
                 )
+            ]
+        if self._is_right_to_work_check_question(normalized):
+            return [
+                RetrievalTarget(
+                    query="Prove your right to work to an employer share code eVisa online immigration status",
+                    namespace="what-you-need-to-do",
+                    route_id="prove-right-to-work",
+                    purpose="primary_answer",
+                ),
+                RetrievalTarget(
+                    query="Checking a job applicant's right to work if they cannot show documents Home Office Employer Checking Service",
+                    namespace="what-you-need-to-do",
+                    route_id="check-job-applicant-right-to-work",
+                    purpose="source_context",
+                    required=False,
+                ),
+            ]
+        if self._is_temporary_work_routes_question(normalized):
+            return [
+                RetrievalTarget(
+                    query="Temporary Work visa extend your visa biometric information supporting documents fingerprints photo",
+                    namespace="work-visas",
+                    route_id=None,
+                    purpose="primary_answer",
+                ),
+                RetrievalTarget(
+                    query="Temporary Work visa apply from outside the UK application timing decision supporting documents",
+                    namespace="work-visas",
+                    route_id=None,
+                    purpose="source_context",
+                    required=False,
+                ),
             ]
         if "skilled worker" in normalized and any(
             marker in normalized for marker in ["switch", "switching", "standard visitor", "visit visa"]
@@ -509,6 +593,15 @@ class QueryUnderstandingNode:
                     purpose="fee_reference",
                     required=False,
                 ),
+            ]
+        if intent == "fees" and route_id:
+            return [
+                RetrievalTarget(
+                    query=self._fee_retrieval_query(question=question, category=category, route_id=route_id),
+                    namespace=category,
+                    route_id=self._tool_route_id(route_id),
+                    purpose="primary_answer",
+                )
             ]
         if route_id == "healthcare-immigration-application" or facts.get("fee_kind") == "health_surcharge":
             return [
@@ -612,8 +705,38 @@ class QueryUnderstandingNode:
     def _should_use_rewrite_tool(self, *, question: str, rewritten: str) -> bool:
         return rewritten.strip().lower() != question.strip().lower()
 
+    def _fee_retrieval_query(self, *, question: str, category: str | None, route_id: str | None) -> str:
+        normalized = question.lower()
+        if route_id == "family-permit":
+            return "EU Settlement Scheme family permit free to apply permit fee"
+        if route_id == "student-visa":
+            return "Student visa your partner and children money dependants London 845 a month outside London 680"
+        if route_id == "uk-family-visa":
+            return "Family visa fee cost outside UK inside UK dependant each person"
+        if route_id == "standard-visitor":
+            return "Standard Visitor visit as an academic more than 6 months costs 234 fee"
+        if route_id == "transfer-visa":
+            return "Transfer your visa from your passport replace your visa vignette costs 154 fee"
+        if route_id in {"uk-expansion-worker-visa", "high-potential-individual-visa"}:
+            return f"{route_id.replace('-', ' ')} how much it costs money to support yourself 1270"
+        if "indefinite leave to remain" in normalized or category == "settle-in-the-uk":
+            route_words = route_id.replace("-", " ") if route_id else "indefinite leave to remain"
+            return f"{route_words} fees and how long it takes costs 3226 each person application fee"
+        return f"{question} fee cost how much application fee"
+
+    def _tool_route_id(self, route_id: str | None) -> str | None:
+        if route_id == "student-visa/family-members":
+            return "student-visa"
+        return route_id
+
     def _rewrite_query(self, *, question: str, query_plan: QueryPlan) -> str:
         normalized = question.lower()
+        if self._is_dependant_identity_question(normalized):
+            route_name = self._dependant_identity_route_name(normalized) or "visa"
+            return (
+                f"{route_name} your partner and children proving their identity "
+                "biometric information UKVCAS ID Check app passport fingerprints photo"
+            )
         if query_plan.route_id == "transit-visa" or self._is_transit_question(normalized):
             return "Visa to pass through the UK in transit changing flights Standard Visitor visa"
         if query_plan.category == "immigration-appeals" and ("appeal" in normalized or "refus" in normalized):
@@ -650,6 +773,10 @@ class QueryUnderstandingNode:
             return "UK Ancestry visa eligibility grandparent born in the UK Commonwealth citizen"
         if query_plan.route_id == "right-of-abode":
             return "Right of abode certificate of entitlement Commonwealth citizen eligibility"
+        if query_plan.route_id == "british-national-overseas-bno-visa" and any(
+            term in normalized for term in ["work", "study", "benefit", "benefits", "public funds"]
+        ):
+            return "British National Overseas visa what you can and cannot do work study benefits public funds"
         if query_plan.route_id == "uk-border-control" and "egate" in normalized:
             return "UK border control eGates who can use eGates passport eligibility"
         if query_plan.route_id == "uk-border-control" and any(
@@ -677,10 +804,14 @@ class QueryUnderstandingNode:
             term in normalized for term in ["minimum income", "income requirement", "financial requirement"]
         ):
             return "Family visa proof of income partner minimum income combined income at least 29000 a year"
+        if query_plan.route_id == "uk-family-visa" and any(
+            term in normalized for term in ["income", "minimum income", "financial requirement", "normally require"]
+        ):
+            return "Family visa financial requirements applying as a partner or spouse minimum income 29000"
         if query_plan.route_id == "uk-family-visa" and any(term in normalized for term in ["spouse", "partner"]) and any(
             term in normalized for term in ["more than 6 months", "live with", "live together", "permanently"]
         ):
-            return "Family visas apply extend or switch live with partner spouse in the UK for more than 6 months"
+            return "Family visas apply extend or switch overview live with partner spouse in the UK for more than 6 months"
         if query_plan.route_id == "settled-status-eu-citizens-families" and "pre-settled" in normalized:
             return "EU Settlement Scheme pre-settled status applying for settled status deadline does not apply free to apply"
         if query_plan.route_id == "indefinite-leave-to-remain-family":
@@ -689,6 +820,14 @@ class QueryUnderstandingNode:
             return "eVisa view and prove immigration status share code biometric residence permit expired BRP"
         if query_plan.route_id == "asylum-support":
             return "asylum support dependants financial support accommodation while asylum claim considered"
+        if query_plan.route_id == "claim-asylum" and any(term in normalized for term in ["partner", "children", "dependant", "dependent"]):
+            return "Claim asylum in the UK eligibility partner children dependants included in application"
+        if query_plan.route_id == "claim-asylum":
+            return "Claim asylum in the UK overview eligibility screening interview identity documents evidence"
+        if self._is_right_to_work_check_question(normalized):
+            return "Prove your right to work to an employer share code eVisa online immigration status Home Office Employer Checking Service"
+        if self._is_temporary_work_routes_question(normalized):
+            return "Temporary Work visa biometric information supporting documents application timing extend switch apply from outside the UK"
         if query_plan.route_id == "healthcare-immigration-application" or query_plan.facts.get("fee_kind") == "health_surcharge":
             return "Immigration health surcharge Student visa how much pay healthcare surcharge per year"
         if (query_plan.route_id in {"student-visas", "student-visa"} or "student visa" in normalized) and "work" in normalized:
@@ -713,6 +852,9 @@ class QueryUnderstandingNode:
 
     def _intent_route_id(self, question: str) -> str | None:
         normalized = question.lower()
+        dependant_identity_route = self._dependant_identity_route_id(normalized)
+        if dependant_identity_route:
+            return dependant_identity_route
         if self._is_transit_question(normalized):
             return "transit-visa"
         if "child student" in normalized or "child study visa" in normalized:
@@ -721,7 +863,7 @@ class QueryUnderstandingNode:
             "student visa" in normalized
             and any(term in normalized for term in ["dependant", "dependent", "partner", "child"])
         ):
-            return "student-visa/family-members"
+            return "student-visa"
         if "graduate visa" in normalized or "graduate route" in normalized:
             return "graduate-visa"
         if any(term in normalized for term in ["bno", "bn(o)", "british national overseas"]):
@@ -732,21 +874,47 @@ class QueryUnderstandingNode:
             return "settled-status-eu-citizens-families"
         if any(term in normalized for term in ["family-based indefinite leave to remain", "indefinite leave to remain family", "family ilr"]):
             return "indefinite-leave-to-remain-family"
+        if "indefinite leave to remain" in normalized:
+            ilr_route = self._ilr_fee_route_id(normalized)
+            if ilr_route:
+                return ilr_route
+        if any(term in normalized for term in ["transfer your visa", "replace your visa", "vignette"]):
+            return "transfer-visa"
+        if "academic" in normalized and any(term in normalized for term in ["more than 6 months", "12 months"]):
+            return "standard-visitor"
+        if "global talent" in normalized:
+            return "global-talent"
+        if "uk expansion worker" in normalized:
+            return "uk-expansion-worker-visa"
+        if any(term in normalized for term in ["high potential individual", "hpi visa", "hpi"]):
+            return "high-potential-individual-visa"
+        if any(term in normalized for term in ["immigration health surcharge", "health surcharge", "ihs"]):
+            return "healthcare-immigration-application"
         if any(term in normalized for term in ["evisa", "share code", "prove immigration status"]):
             return "view-prove-immigration-status"
+        if self._is_right_to_work_check_question(normalized):
+            return "prove-right-to-work"
         if any(term in normalized for term in ["brp", "biometric residence permit"]):
             return "biometric-residence-permits"
+        if "asylum" in normalized and any(term in normalized for term in ["include", "claim"]) and any(
+            term in normalized for term in ["partner", "children", "child", "dependant", "dependent"]
+        ):
+            return "claim-asylum"
         if "asylum support" in normalized or (
             "asylum" in normalized
             and any(term in normalized for term in ["dependant", "dependent", "partner", "children", "child", "family"])
         ):
             return "asylum-support"
+        if "asylum" in normalized:
+            return "claim-asylum"
         if any(term in normalized for term in ["business meeting", "business meetings", "contract negotiation", "contract negotiations", "interview", "interviews"]):
             return "standard-visitor"
         return None
 
     def _intent_category(self, question: str) -> str | None:
         normalized = question.lower()
+        if self._dependant_identity_route_id(normalized):
+            return "work-visas"
         if self._is_transit_question(normalized):
             return "arriving-in-the-uk"
         if "child student" in normalized or "child study visa" in normalized:
@@ -764,8 +932,28 @@ class QueryUnderstandingNode:
             return "eu-eea-swiss"
         if any(term in normalized for term in ["family-based indefinite leave to remain", "indefinite leave to remain family", "family ilr"]):
             return "settle-in-the-uk"
+        if "indefinite leave to remain" in normalized:
+            return "settle-in-the-uk"
+        if any(term in normalized for term in ["immigration health surcharge", "health surcharge", "ihs"]):
+            return "what-you-need-to-do"
+        if any(term in normalized for term in ["transfer your visa", "replace your visa", "vignette"]):
+            return "what-you-need-to-do"
+        if "academic" in normalized and any(term in normalized for term in ["more than 6 months", "12 months"]):
+            return "tourist-short-stay-visas"
         if any(term in normalized for term in ["evisa", "share code", "prove immigration status", "brp", "biometric residence permit"]):
             return "what-you-need-to-do"
+        if self._is_right_to_work_check_question(normalized):
+            return "what-you-need-to-do"
+        if self._is_temporary_work_routes_question(normalized):
+            return "work-visas"
+        if "family visa" in normalized:
+            return "family-visas"
+        if "skilled worker" in normalized:
+            return "work-visas"
+        if "student visa" in normalized:
+            return "student-visas"
+        if "asylum" in normalized:
+            return "asylum"
         if "asylum support" in normalized or (
             "asylum" in normalized
             and any(term in normalized for term in ["dependant", "dependent", "partner", "children", "child", "family"])
@@ -773,6 +961,32 @@ class QueryUnderstandingNode:
             return "asylum"
         if any(term in normalized for term in ["business meeting", "business meetings", "contract negotiation", "contract negotiations", "interview", "interviews"]):
             return "tourist-short-stay-visas"
+        return None
+
+    def _ilr_fee_route_id(self, normalized_question: str) -> str | None:
+        route_markers = [
+            (
+                "indefinite-leave-to-remain-tier-2-t2-skilled-worker-visa",
+                ["skilled worker", "health and care worker", "tier 2", "t2"],
+            ),
+            ("apply-indefinite-leave-to-remain-armed-forces", ["armed forces"]),
+            (
+                "indefinite-leave-to-remain-business-investor-global-talent",
+                ["business, investor or talent", "business investor", "investor or talent"],
+            ),
+            ("indefinite-leave-to-remain-scale-up-worker-visa", ["scale-up worker", "scale up worker"]),
+            ("indefinite-leave-to-remain-innovator-founder-visa", ["innovator founder", "innovator visa"]),
+            ("indefinite-leave-to-remain-domestic-violence-abuse", ["domestic violence", "domestic abuse"]),
+            ("turkish-worker-business-person-settlement", ["turkish worker", "businessperson"]),
+            ("ancestry-visa", ["uk ancestry", "ancestry visa"]),
+            (
+                "indefinite-leave-to-remain-if-you-represent-an-overseas-business",
+                ["represent an overseas business", "overseas business"],
+            ),
+        ]
+        for route_id, markers in route_markers:
+            if any(marker in normalized_question for marker in markers):
+                return route_id
         return None
 
     def _is_transit_question(self, normalized_question: str) -> bool:
@@ -788,6 +1002,106 @@ class QueryUnderstandingNode:
             ]
         )
 
+    def _is_right_to_work_check_question(self, normalized_question: str) -> bool:
+        return any(
+            marker in normalized_question
+            for marker in [
+                "right to work",
+                "right-to-work",
+                "job applicant's right to work",
+                "job applicants right to work",
+                "employer checking service",
+            ]
+        )
+
+    def _is_temporary_work_routes_question(self, normalized_question: str) -> bool:
+        return "temporary work routes" in normalized_question or (
+            "temporary work" in normalized_question
+            and any(
+                marker in normalized_question
+                for marker in ["biometric", "identity proof", "supporting documents", "extend", "extension", "switch"]
+            )
+        )
+
+    def _is_dependant_identity_question(self, normalized_question: str) -> bool:
+        has_dependant_actor = any(
+            marker in normalized_question
+            for marker in ["dependant", "dependent", "partner", "children", "child"]
+        )
+        has_identity_task = any(
+            marker in normalized_question
+            for marker in [
+                "prove their identity",
+                "prove your identity",
+                "prove identity",
+                "identity proof",
+                "proving their identity",
+                "biometric",
+                "fingerprints",
+                "photo",
+                "id check",
+                "ukvcas",
+            ]
+        )
+        return has_dependant_actor and has_identity_task
+
+    def _dependant_identity_route_id(self, normalized_question: str) -> str | None:
+        route_markers = [
+            ("uk-expansion-worker-visa", ["uk expansion worker", "expansion worker"]),
+            ("religious-worker-visa", ["religious worker"]),
+            ("international-sportsperson-visa", ["international sportsperson", "sportsperson"]),
+            ("scale-up-worker-visa", ["scale-up worker", "scale up worker", "scale-up"]),
+            ("turkish-worker-visa", ["turkish worker"]),
+            ("high-potential-individual-visa", ["high potential individual", "hpi visa", "hpi"]),
+            ("skilled-worker-visa", ["skilled worker"]),
+            ("innovator-founder-visa", ["innovator founder"]),
+            ("global-talent", ["global talent"]),
+        ]
+        for route_id, markers in route_markers:
+            if any(marker in normalized_question for marker in markers):
+                return route_id
+        return None
+
+    def _dependant_identity_route_name(self, normalized_question: str) -> str | None:
+        route_names = [
+            ("UK Expansion Worker visa", ["uk expansion worker", "expansion worker"]),
+            ("Religious Worker visa", ["religious worker"]),
+            ("International Sportsperson visa", ["international sportsperson", "sportsperson"]),
+            ("Scale-up Worker visa", ["scale-up worker", "scale up worker", "scale-up"]),
+            ("Turkish Worker visa", ["turkish worker"]),
+            ("High Potential Individual visa", ["high potential individual", "hpi visa", "hpi"]),
+            ("Skilled Worker visa", ["skilled worker"]),
+            ("Innovator Founder visa", ["innovator founder"]),
+            ("Global Talent visa", ["global talent"]),
+        ]
+        for route_name, markers in route_names:
+            if any(marker in normalized_question for marker in markers):
+                return route_name
+        return None
+
+    def _dependant_identity_namespace(
+        self,
+        *,
+        normalized: str,
+        category: str | None,
+        route_id: str | None,
+    ) -> str:
+        if route_id in {
+            "uk-expansion-worker-visa",
+            "religious-worker-visa",
+            "international-sportsperson-visa",
+            "scale-up-worker-visa",
+            "turkish-worker-visa",
+            "high-potential-individual-visa",
+            "skilled-worker-visa",
+            "innovator-founder-visa",
+            "global-talent",
+        }:
+            return "work-visas"
+        if "student visa" in normalized:
+            return "student-visas"
+        return category or "work-visas"
+
     def _risk_level(self, *, intent: str, missing_facts: list[str]) -> str:
         if missing_facts:
             return "needs_facts"
@@ -797,6 +1111,8 @@ class QueryUnderstandingNode:
 
     def _detect_intent(self, question: str) -> str:
         normalized = question.lower()
+        if self._is_dependant_identity_question(normalized):
+            return "documents"
         if any(term in normalized for term in ["what visa can i apply for next", "what can i apply for next"]):
             return "general"
         if any(term in normalized for term in ["fee", "fees", "cost", "how much"]):

@@ -6,7 +6,7 @@ from app.config import settings
 from app.core.embedding.service import get_embedding_service
 from app.core.llm.service import get_llm_service
 from app.core.rag.citation_builder import CitationBuilder
-from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
+from app.core.rag.prompts import RAG_BASIC_SYSTEM_PROMPT, build_basic_rag_prompt
 from app.core.retrieval.service import RetrievalResult
 from app.domain.immigration.categories import topic_name_for_slug
 from app.models.document_chunk import DocumentChunk
@@ -48,18 +48,19 @@ class VectorRAGService:
                 namespace=namespace,
             )
 
-        citations = self.citation_builder.build(results)
+        answer_results = results[: settings.retrieval_evidence_limit]
+        citations = self.citation_builder.build(answer_results)
         context = "\n\n".join(
             f"[{index}] {result.title} - {result.section_title or 'Source'}\n"
             f"Topic: {result.topic_name or result.category or 'unknown'}\n"
             f"Category path: {self._format_path(result.category_path)}\n"
             f"Section path: {self._format_path(result.section_path)}\n"
             f"URL: {result.url}\n{result.content}"
-            for index, result in enumerate(results, start=1)
+            for index, result in enumerate(answer_results, start=1)
         )
         answer = await self.llm_service.generate(
-            prompt=build_rag_prompt(question=question, context=context),
-            system_prompt=system_prompt or RAG_SYSTEM_PROMPT,
+            prompt=build_basic_rag_prompt(question=question, context=context),
+            system_prompt=system_prompt or RAG_BASIC_SYSTEM_PROMPT,
         )
 
         return RAGQueryResponse(

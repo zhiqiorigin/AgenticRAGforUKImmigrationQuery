@@ -16,20 +16,152 @@
 | Agent 2：Evidence Answer | 根据 `EvidencePack` 生成带引用的结构化答案。 |
 | Agent 3：Critic | 执行确定性检查和受限语义反思，决定通过、修订或拒答。 |
 
+当前实现不是单纯的 `Generator -> Evaluator -> Generator` 循环，而是
+**Agentic RAG with Evidence Review and Critic-Based Answer Revision**。它包含
+Evaluator-Optimizer 的思想：`EvidenceAnswerNode` 负责生成草稿，`CriticNode`
+负责评估并给出修订反馈；同时在生成前增加了 Evidence Review Gate，用来在证据不足
+时触发一次定向检索重试。
+
 ```mermaid
 flowchart LR
-    U[User / BFF] --> M[Memory]
-    M --> A1[Agent 1<br/>Plan + Tools + Retrieval]
-    A1 --> G{Evidence Gate}
-    G -->|missing facts| C[Clarify]
-    G -->|insufficient| R[Retry once / Refuse]
-    G -->|accepted| A2[Agent 2<br/>Grounded Answer]
-    A2 --> A3[Agent 3<br/>Verify + Reflect]
-    A3 -->|revise once| A2
-    A3 --> F[Answer + Citations + State + Trace]
-    C --> F
-    R --> F
+    U[User Query] --> API[FastAPI<br/>/api/chat/agentic]
+    API --> MEM[Conversation Memory]
+    MEM --> SCOPE[Scope Decision]
+
+    SCOPE -->|out of scope / clarify| FINAL[Final Response]
+    SCOPE -->|continue| PLAN[Query Understanding<br/>intent / route / facts]
+
+    PLAN --> DISPATCH[Tool Planning + Dispatch]
+    DISPATCH --> TOOLS[Tools<br/>Fee Rule / GOV.UK Retrieval]
+    TOOLS --> BUNDLE[Retrieval Bundle<br/>evidence + citations]
+
+    BUNDLE --> REVIEW{Evidence Review Gate}
+    REVIEW -->|missing user facts| FINAL
+    REVIEW -->|no evidence / refuse| FINAL
+    REVIEW -->|insufficient evidence| RETRY[Prepare Retrieval Retry]
+    RETRY --> PLAN
+
+    REVIEW -->|accepted evidence| ANSWER[Evidence Answer Agent<br/>draft answer]
+    ANSWER --> CRITIC{Critic / Reflection Agent}
+    CRITIC -->|revise once| REVISION[Prepare Answer Revision]
+    REVISION --> ANSWER
+    CRITIC -->|approve / partial / refuse| FINAL
+
+    FINAL --> RESP[Response<br/>answer + citations + agent_state]
 ```
+
+与经典 Evaluator-Optimizer 图的对应关系：
+
+| Evaluator-Optimizer 概念 | 当前代码中的对应模块 |
+| --- | --- |
+| Query | `POST /api/chat/agentic` 用户问题 |
+| Generator | `EvidenceAnswerNode` |
+| Evaluator | `CriticNode` |
+| Feedback | `CriticDecision.revision_instruction` |
+| Retry generation | `prepare_answer_revision -> evidence_answer` |
+| Extra retrieval loop | `evidence_review -> prepare_retrieval_retry -> query_understanding` |
+| Accepted response | `FinalResponseNode` |
+
+下面这张图可替代早期的 Advisor Agent / Retrieval Agent / Reflection Agent 分层图。
+它更贴近当前 `apps/backend-python/app/core/agent_v2` 的真实实现：
+
+```mermaid
+flowchart TB
+    subgraph UI["User / Product Layer"]
+        USER[User Query]
+        FRONTEND[Frontend / BFF Client]
+    end
+
+    subgraph API["Python API Layer"]
+        CHAT[FastAPI<br/>POST /api/chat/agentic]
+        SERVICE[AgentV2Service]
+    end
+
+    subgraph MEMORY["Conversation Memory"]
+        CM[ConversationMemoryService]
+        CONV[(Conversation / Message Tables)]
+    end
+
+    subgraph GRAPH["LangGraph Agentic RAG State Machine"]
+        SCOPE[ScopeDecisionNode<br/>scope / safety / unsupported]
+        UNDERSTAND[QueryUnderstandingNode<br/>intent / route / facts / plan]
+        DISPATCH[ToolDispatchNode]
+        EXECUTE[ToolExecutionNode]
+        ADVANCE[advance_tool_queue]
+        ASSEMBLE[assemble_retrieval_bundle]
+        REVIEW[EvidenceReviewNode<br/>pre-generation evidence gate]
+        RETRY[prepare_retrieval_retry]
+        ANSWER[EvidenceAnswerNode<br/>grounded draft answer]
+        CRITIC[CriticNode<br/>citation checks + semantic reflection]
+        REVISE[prepare_answer_revision]
+        FINAL[FinalResponseNode<br/>answer + citations + agent_state]
+    end
+
+    subgraph TOOLS["Typed Tools"]
+        SEARCH[AgentV2SearchTools<br/>route_search / section_lookup / hybrid_search]
+        RULES[AgentV2RuleTools<br/>fee_rule_lookup]
+    end
+
+    subgraph RAG["Retrieval / RAG Services"]
+        RETRIEVAL[RetrievalService<br/>vector + BM25 + route filters]
+        RERANK[Reranker / route support]
+        CITE[Citation Builder / CitationTools]
+        RAGSVC[RAGService<br/>standard RAG path]
+    end
+
+    subgraph DATA["Policy Data Layer"]
+        GOVUK[(GOV.UK Source Documents)]
+        CHUNKS[(DocumentChunk<br/>PostgreSQL + pgvector)]
+        FEES[(Structured Fee Rules)]
+    end
+
+    subgraph EVAL["Offline Evaluation Layer"]
+        SYSTEMS[System Output Freezing]
+        RAGAS[RAGAS<br/>context precision / recall / faithfulness / relevancy]
+        JUDGE[LLM-as-Judge + deterministic scoring]
+        REPORT[Chapter 5 tables / reports]
+    end
+
+    USER --> FRONTEND --> CHAT --> SERVICE
+    SERVICE <--> CM
+    CM <--> CONV
+    SERVICE --> SCOPE
+
+    SCOPE -->|continue| UNDERSTAND
+    SCOPE -->|stop / clarify / refuse| FINAL
+    UNDERSTAND --> DISPATCH --> EXECUTE --> ADVANCE
+    ADVANCE -->|more tools| DISPATCH
+    ADVANCE -->|done| ASSEMBLE --> REVIEW
+    REVIEW -->|insufficient evidence| RETRY --> UNDERSTAND
+    REVIEW -->|missing facts / no evidence / refuse| FINAL
+    REVIEW -->|accepted evidence| ANSWER --> CRITIC
+    CRITIC -->|revise once| REVISE --> ANSWER
+    CRITIC -->|approve / partial / refuse| FINAL
+
+    EXECUTE --> SEARCH
+    EXECUTE --> RULES
+    SEARCH --> RETRIEVAL --> RERANK --> CHUNKS
+    SEARCH --> CITE
+    RULES --> FEES
+    RAGSVC --> RETRIEVAL
+    GOVUK --> CHUNKS
+
+    FINAL --> SERVICE
+    SERVICE --> CHAT
+    SERVICE --> SYSTEMS
+    SYSTEMS --> RAGAS --> REPORT
+    SYSTEMS --> JUDGE --> REPORT
+```
+
+相对原图的关键修改：
+
+- `Advisor Agent` 改为 `AgentV2Service + LangGraph State Machine`，因为当前不是单个自由 advisor agent。
+- `Retrieval Agent` 改为 `ToolDispatchNode / ToolExecutionNode + AgentV2SearchTools`，检索是工具和服务，不是独立对话 agent。
+- `Reflection Agent` 改为 `CriticNode`，它只输出结构化 verdict 和 revision instruction，不直接写最终答案。
+- `Policy Monitor` 不在实时主链路中；政策更新属于 GOV.UK ingestion / offline maintenance。
+- `Document Generator` 不是当前 Agentic RAG 主链路能力，应从论文阶段主图中移除。
+- `Knowledge Graph` 不是当前运行依赖；当前数据层主要是 PostgreSQL、pgvector、source documents、document chunks 和 fee rules。
+- `Evaluation` 是离线层，不参与每次在线回答；RAGAS 和 judge 用来评估系统版本，不直接驱动单次 reflection。
 
 ```text
 QueryPlan -> RetrievalPlan -> Tool Results -> RetrievalBundle

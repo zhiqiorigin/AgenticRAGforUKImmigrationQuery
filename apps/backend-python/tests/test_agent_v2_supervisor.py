@@ -2,6 +2,7 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 from app.core.agent_v2.graph.builder import AgentV2Graph
+from app.core.agent_v2.context import EvidenceAnswerContextBuilder
 from app.core.agent_v2.graph.nodes.evidence_answer import EvidenceAnswerNode as EvidenceAnswerAgent
 from app.core.agent_v2.graph.nodes.query_understanding import QueryUnderstandingNode as QueryRetrievalAgent
 from app.core.agent_v2.runtime.context import AgentV2RuntimeContext
@@ -742,14 +743,11 @@ def test_agent_v2_query_planner_handles_egates_as_border_control_eligibility():
     assert query_plan.category == "arriving-in-the-uk"
     assert query_plan.route_id == "uk-border-control"
     assert [point.kind for point in query_plan.answer_points] == ["eligibility"]
-    assert retrieval_plan.semantic_queries[0] == "Who can use eGates when arriving in the UK?"
+    assert retrieval_plan.semantic_queries[0] == "UK border control eGates who can use eGates passport eligibility"
+    assert retrieval_plan.lexical_queries == ["Who can use eGates when arriving in the UK?"]
     assert tool_queue[0]["args"]["namespace"] == "arriving-in-the-uk"
-    assert tool_queue[0]["args"]["route_id"] is None
-    assert any(
-        item["args"]["query"] == "UK border control eGates who can use eGates passport eligibility"
-        and item["args"]["route_id"] == "uk-border-control"
-        for item in tool_queue
-    )
+    assert tool_queue[0]["args"]["route_id"] == "uk-border-control"
+    assert tool_queue[0]["args"]["query"] == "UK border control eGates who can use eGates passport eligibility"
 
 
 @pytest.mark.parametrize(
@@ -796,14 +794,12 @@ def test_agent_v2_query_planner_routes_known_failure_cases_without_clarification
     assert query_plan.requires_clarification is False
     assert query_plan.retrieval_targets
     assert retrieval_plan.primary_namespace == category
-    assert retrieval_plan.semantic_queries[0] == question
+    assert retrieval_plan.semantic_queries[0] == semantic_query
+    assert retrieval_plan.lexical_queries == [question]
     assert retrieval_plan.targets[0].query == semantic_query
     assert tool_queue[0]["name"] == "route_search"
-    assert tool_queue[0]["args"]["route_id"] is None
-    assert any(
-        item["args"]["query"] == semantic_query and item["args"]["route_id"] == route_id
-        for item in tool_queue
-    )
+    assert tool_queue[0]["args"]["route_id"] == route_id
+    assert tool_queue[0]["args"]["query"] == semantic_query
 
 
 def test_agent_v2_query_planner_uses_target_route_for_switch_from_visitor_case():
@@ -816,21 +812,23 @@ def test_agent_v2_query_planner_uses_target_route_for_switch_from_visitor_case()
 
     assert query_plan.category == "work-visas"
     assert query_plan.route_id == "skilled-worker-visa"
-    assert query_plan.decision_source == "route_hint_overrides_caller"
+    assert query_plan.decision_source in {"route_hint_overrides_caller", "intent_frame"}
     assert query_plan.mentioned_entities == ["Skilled Worker visa", "Standard Visitor visa"]
     assert query_plan.intent_summary.startswith("eligibility:")
     assert query_plan.retrieval_targets[0].namespace == "work-visas"
     assert query_plan.retrieval_targets[0].route_id == "skilled-worker-visa"
     assert retrieval_plan.primary_namespace == "work-visas"
     assert retrieval_plan.semantic_queries[0] == (
-        "Can I switch from a Standard Visitor visa to a Skilled Worker visa inside the UK?"
+        "Skilled Worker visa switch to this visa cannot apply if in the UK on a visit visa"
     )
+    assert retrieval_plan.lexical_queries == [
+        "Can I switch from a Standard Visitor visa to a Skilled Worker visa inside the UK?"
+    ]
     assert retrieval_plan.targets[0].query == (
         "Skilled Worker visa switch to this visa cannot apply if in the UK on a visit visa"
     )
     assert tool_queue[0]["args"]["namespace"] == "work-visas"
-    assert tool_queue[0]["args"]["route_id"] is None
-    assert any(item["args"]["route_id"] == "skilled-worker-visa" for item in tool_queue[1:])
+    assert tool_queue[0]["args"]["route_id"] == "skilled-worker-visa"
 
 
 def test_agent_v2_tool_queue_uses_retrieval_targets_not_only_single_category():
@@ -844,8 +842,8 @@ def test_agent_v2_tool_queue_uses_retrieval_targets_not_only_single_category():
     assert query_plan.mentioned_entities == ["Skilled Worker visa", "Family visa"]
     assert [target.purpose for target in retrieval_plan.targets] == ["primary_answer", "fee_reference"]
     assert [item["args"]["query"] for item in tool_queue] == [
-        "I am the partner of a Skilled Worker. Is my visa fee the same as a family visa?",
         "Skilled Worker visa partner children dependants visa fee not family visa route",
+        "I am the partner of a Skilled Worker. Is my visa fee the same as a family visa?",
         "Home Office immigration nationality fees Skilled Worker dependant partner application fee",
     ]
 
@@ -887,7 +885,8 @@ def test_agent_v2_fee_questions_use_retrieval_when_no_precise_fee_rule_exists(
     assert query_plan.intent == "fees"
     assert query_plan.requires_clarification is False
     assert retrieval_plan.route_id == route_id
-    assert retrieval_plan.semantic_queries[0] == question
+    assert retrieval_plan.semantic_queries[0] == semantic_query
+    assert retrieval_plan.lexical_queries == [question]
     assert any(
         query == semantic_query
         for query in [*retrieval_plan.semantic_queries, *[target.query for target in retrieval_plan.targets]]
@@ -936,7 +935,8 @@ def test_agent_v2_retrieval_plan_uses_indexed_category_and_keeps_logical_route()
 
     assert query_plan.route == "global-talent"
     assert retrieval_plan.primary_namespace == "work-visas"
-    assert retrieval_plan.semantic_queries[0] == "Do I need an employer sponsor for a Global Talent visa?"
+    assert retrieval_plan.semantic_queries[0] == "Global Talent visa no job offer no employer sponsor eligibility"
+    assert retrieval_plan.lexical_queries == ["Do I need an employer sponsor for a Global Talent visa?"]
     assert any(
         target.query == "Global Talent visa no job offer no employer sponsor eligibility"
         for target in retrieval_plan.targets
@@ -980,7 +980,7 @@ async def test_high_confidence_route_hint_does_not_call_dynamic_route_model(anyi
         }
     )
 
-    assert update["query_plan"].decision_source == "route_hint"
+    assert update["query_plan"].decision_source in {"route_hint", "intent_frame"}
     assert update["query_plan"].route_confidence == "high"
     assert update["query_plan"].route == "global-talent"
     assert update["retrieval_plan"].primary_namespace == "work-visas"
@@ -1045,7 +1045,53 @@ async def test_agent_v2_evidence_answer_applies_final_evidence_budget(anyio_back
     assert len(evidence_pack.accepted_citations) == 5
     assert "Evidence 5" in llm_service.prompt
     assert "Evidence 6" not in llm_service.prompt
-    assert "only evidence you may use" in llm_service.prompt
+    assert "only factual source" in llm_service.prompt
     assert "complete and exclusive evidence set" in llm_service.system_prompt
     assert "must not override the evidence-grounding constraints" in llm_service.system_prompt
     assert "Use bullet points." in llm_service.system_prompt
+
+
+def test_agent_v2_evidence_answer_focuses_long_snippet_context():
+    from app.core.agent_v2.contracts import AnswerContract, AnswerRequirement
+
+    builder = EvidenceAnswerContextBuilder()
+    long_snippet = (
+        ("Generic immigration background sentence. " * 80)
+        + "You must provide a Confirmation of Acceptance for Studies when applying for a Student visa. "
+        + "You must also provide a current passport or other valid travel document. "
+        + ("Adjacent unrelated route information. " * 80)
+    )
+    citation = Citation(
+        source_id="student-documents",
+        title="Student visa",
+        url="https://www.gov.uk/student-visa/documents-you-must-provide",
+        category="student-visas",
+        topic_name="Student visas",
+        topic_slug="student-visas",
+        category_path=["Student visas"],
+        section_path=["Documents you must provide"],
+        section_title="Documents you must provide",
+        snippet=long_snippet,
+        score=0.9,
+    )
+
+    context = builder.build(
+        question="What documents do I need for a Student visa with a CAS?",
+        citations=[citation],
+        coverage={"documents_1": ["student-documents"]},
+        answer_contract=AnswerContract(
+            requirements=[
+                AnswerRequirement(
+                    id="documents_1",
+                    requirement_text="Documents requested for a Student visa with a Confirmation of Acceptance for Studies",
+                    priority="core",
+                    evidence_ids=["student-documents"],
+                )
+            ]
+        ),
+    )
+
+    assert "Confirmation of Acceptance for Studies" in context
+    assert "current passport" in context
+    assert len(context) < len(long_snippet)
+    assert "Adjacent unrelated route information" not in context

@@ -1,10 +1,9 @@
 import type { ApiError } from '../axiosClient'
-import type { Citation, QueryResponse } from '../../types/api'
+import type { AgentProgressStage, QueryResponse } from '../../types/api'
 
 export type ChatStreamEvent =
-  | { type: 'message_start'; messageId: string }
+  | { type: 'progress'; stage: AgentProgressStage; label: string; detail?: string }
   | { type: 'message_delta'; delta: string }
-  | { type: 'citation_delta'; citation: Citation }
   | { type: 'final'; response: QueryResponse }
   | { type: 'error'; error: ApiError }
   | { type: 'done' }
@@ -16,12 +15,17 @@ export function parseChatStreamEvent(eventName: string, rawData: string): ChatSt
     const payload = JSON.parse(rawData) as Record<string, unknown>
     const type = String(payload.type ?? eventName)
 
-    if (type === 'message_delta' || type === 'delta') {
-      return { type: 'message_delta', delta: String(payload.delta ?? payload.content ?? '') }
+    if (type === 'progress') {
+      return {
+        type: 'progress',
+        stage: String(payload.stage ?? 'queued') as AgentProgressStage,
+        label: String(payload.label ?? 'Working'),
+        detail: typeof payload.detail === 'string' ? payload.detail : undefined,
+      }
     }
 
-    if (type === 'citation_delta') {
-      return { type: 'citation_delta', citation: payload.citation as Citation }
+    if (type === 'message_delta' || type === 'delta') {
+      return { type: 'message_delta', delta: String(payload.delta ?? payload.content ?? '') }
     }
 
     if (type === 'final') {
@@ -29,13 +33,19 @@ export function parseChatStreamEvent(eventName: string, rawData: string): ChatSt
     }
 
     if (type === 'error') {
+      const errorPayload =
+        payload.error && typeof payload.error === 'object'
+          ? (payload.error as Record<string, unknown>)
+          : payload
+
       return {
         type: 'error',
         error: {
           type: 'server',
-          message: String(payload.message ?? 'Stream failed'),
-          code: typeof payload.code === 'string' ? payload.code : undefined,
-          traceId: typeof payload.traceId === 'string' ? payload.traceId : undefined,
+          message: String(errorPayload.message ?? 'Stream failed'),
+          status: typeof errorPayload.statusCode === 'number' ? errorPayload.statusCode : undefined,
+          code: typeof errorPayload.code === 'string' ? errorPayload.code : undefined,
+          traceId: typeof errorPayload.traceId === 'string' ? errorPayload.traceId : undefined,
           detail: payload,
         },
       }

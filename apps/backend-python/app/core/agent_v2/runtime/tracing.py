@@ -62,6 +62,17 @@ def token_usage_from_update(update: dict[str, Any]) -> TokenUsage:
     return total
 
 
+def final_content_message(message: AIMessage, *, name: str) -> AIMessage:
+    """Keep only final model content when persisting an Agent graph message.
+
+    Reasoning-capable Ollama models store thinking in
+    ``additional_kwargs['reasoning_content']``. That private reasoning must
+    not become context for later Agent nodes or be persisted with the graph.
+    """
+
+    return AIMessage(content=message.content, name=name)
+
+
 def trace_node(node_name: str):
     """Record timing and model usage for a successful LangGraph node call."""
 

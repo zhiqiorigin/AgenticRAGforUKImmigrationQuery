@@ -127,6 +127,7 @@ class RetrievalService:
                     retrieval_profile=retrieval_profile,
                 )
             )
+        lexical_candidate_ids = {str(row.id) for row in lexical_rows}
         route_title_markers = self._route_title_markers(query, route_id=route_id)
         route_title_rows = self._route_title_candidate_rows(
             db=db,
@@ -275,7 +276,7 @@ class RetrievalService:
                     "bm25_score": bm25_scores.get(chunk_id, 0.0),
                 }
                 for chunk_id, rank in sorted(bm25_ranks.items(), key=lambda item: item[1])
-                if bm25_scores.get(chunk_id, 0.0) > 0
+                if chunk_id in lexical_candidate_ids and bm25_scores.get(chunk_id, 0.0) > 0
             ],
             "route_title_hints": route_title_markers,
             "route_title_candidates": [
@@ -387,7 +388,7 @@ class RetrievalService:
             "bm25_candidate_limit",
             limit,
         )
-        prefilter_limit = max(candidate_limit, candidate_limit * 4)
+        prefilter_limit = max(candidate_limit * 12, 200)
         prefilter_rows = query_obj.filter(or_(*term_filters)).limit(prefilter_limit).all()
         return self._rank_lexical_candidate_rows(
             query=query,
@@ -536,6 +537,49 @@ class RetrievalService:
                         DocumentChunk.content.ilike("%eGate%"),
                         DocumentChunk.content.ilike("%passport%"),
                         DocumentChunk.content.ilike("%identity document%"),
+                    ),
+                )
+            )
+        if any(term in normalized_query for term in ["private medical treatment", "medical treatment", "medical reasons"]):
+            filters.append(
+                and_(
+                    DocumentChunk.url.ilike("%/standard-visitor/visit-for-medical-reasons%"),
+                    or_(
+                        DocumentChunk.content.ilike("%private medical treatment%"),
+                        DocumentChunk.content.ilike("%medical treatment%"),
+                        DocumentChunk.section_title.ilike("%medical%"),
+                    ),
+                )
+            )
+        if (
+            ("eu settlement scheme" in normalized_query or "pre-settled" in normalized_query or "settled status" in normalized_query)
+            and "family permit" not in normalized_query
+        ):
+            euss_route = DocumentChunk.url.ilike("%/settled-status-eu-citizens-families%")
+            if any(term in normalized_query for term in ["deadline", "30 june 2021", "late", "reasonable grounds"]):
+                filters.append(
+                    and_(
+                        euss_route,
+                        or_(
+                            DocumentChunk.content.ilike("%30 June 2021%"),
+                            DocumentChunk.content.ilike("%reasonable grounds%"),
+                            DocumentChunk.content.ilike("%deadline does not apply%"),
+                            DocumentChunk.content.ilike("%still apply%"),
+                        ),
+                    )
+                )
+            else:
+                filters.append(euss_route)
+        if "right to work" in normalized_query or "prove right to work" in normalized_query:
+            filters.append(
+                and_(
+                    DocumentChunk.url.ilike("%/prove-right-to-work%"),
+                    or_(
+                        DocumentChunk.content.ilike("%share code%"),
+                        DocumentChunk.content.ilike("%British passport%"),
+                        DocumentChunk.content.ilike("%Irish passport%"),
+                        DocumentChunk.content.ilike("%current or expired%"),
+                        DocumentChunk.content.ilike("%eligible immigration documents%"),
                     ),
                 )
             )

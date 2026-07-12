@@ -10,6 +10,7 @@ from app.evaluation.core.schemas import RAG_SYSTEMS, SYSTEMS, SYSTEM_AGENTIC_RAG
 def build_chapter5_summary(
     *,
     e1_records: list[dict[str, Any]],
+    fee_records: list[dict[str, Any]] | None = None,
     e2_records: list[dict[str, Any]] | None = None,
     e3_records: list[dict[str, Any]] | None = None,
     ragas_scores: list[dict[str, Any]] | None = None,
@@ -17,18 +18,17 @@ def build_chapter5_summary(
 ) -> dict[str, Any]:
     e2_records = e2_records or []
     e3_records = e3_records or []
+    fee_records = fee_records or []
     retrieval_scores = retrieval_scores or []
     return {
         "dataset_summary": {
             "e1_record_count": len(e1_records),
+            "fee_record_count": len(fee_records),
             "e2_record_count": len(e2_records),
             "e3_record_count": len(e3_records),
         },
         "retrieval_only": summarize_retrieval_only(retrieval_scores),
-        "evidence_selection": summarize_evidence_selection(
-            [*retrieval_scores, *final_evidence_selection_rows(e1_records)]
-        ),
-        "direct_answer_quality": summarize_direct_answer(e1_records),
+        "fee_accuracy": summarize_fee_accuracy(fee_records),
         "ragas_grounding": summarize_ragas(ragas_scores or []),
         "response_control": summarize_response_control(e2_records or e1_records),
         "agentic_workflow": summarize_workflow(e2_records or e1_records),
@@ -45,10 +45,17 @@ def summarize_retrieval_only(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         system: {
             "case_count": len(items),
+            "precision_at_3": mean_value(item.get("precision_at_3") for item in items),
+            "precision_at_5": mean_value(item.get("precision_at_5") for item in items),
+            "recall_at_3": mean_value(item.get("recall_at_3") for item in items),
             "recall_at_5": mean_value(item.get("recall_at_5") for item in items),
             "recall_at_10": mean_value(item.get("recall_at_10") for item in items),
             "mrr": mean_value(item.get("mrr") for item in items),
+            "ndcg_at_3": mean_value(item.get("ndcg_at_3") for item in items),
+            "ndcg_at_5": mean_value(item.get("ndcg_at_5") for item in items),
             "ndcg_at_10": mean_value(item.get("ndcg_at_10") for item in items),
+            "hit_rate_at_3": mean_value(item.get("hit_rate_at_3") for item in items),
+            "hit_rate_at_5": mean_value(item.get("hit_rate_at_5") for item in items),
             "hit_rate_at_10": mean_value(item.get("hit_rate_at_10") for item in items),
         }
         for system, items in grouped.items()
@@ -102,6 +109,18 @@ def summarize_direct_answer(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def summarize_fee_accuracy(records: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        system: {
+            "case_count": len(rows),
+            "fee_exact_match_rate": rate_metric(rows, "fee_exact_match"),
+            "fee_fact_recall": mean_metric(rows, "fee_fact_recall"),
+            "unsupported_answer_rate": rate_metric(rows, "unsupported_answer"),
+        }
+        for system, rows in grouped_by_system(records).items()
+    }
+
+
 def summarize_ragas(scores: list[dict[str, Any]]) -> dict[str, Any]:
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in scores:
@@ -137,7 +156,13 @@ def summarize_workflow(records: list[dict[str, Any]]) -> dict[str, Any]:
         SYSTEM_AGENTIC_RAG: {
             "case_count": len(rows),
             "workflow_decision_accuracy": rate_metric(rows, "workflow_decision_correct"),
+            "tool_selection_accuracy": rate_metric(rows, "tool_selection_correct"),
+            "reflection_decision_accuracy": rate_metric(rows, "reflection_decision_correct"),
+            "next_action_accuracy": rate_metric(rows, "next_action_correct"),
+            "evidence_status_accuracy": rate_metric(rows, "evidence_status_correct"),
             "false_approve_rate": rate_metric(rows, "false_approve"),
+            "retry_rate": rate_metric(rows, "retrieval_retry_used"),
+            "revision_rate": rate_metric(rows, "revision_used"),
             "mean_step_count": mean_metric(rows, "agent_step_count"),
         }
     }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, type FormEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from '../../i18n/useTranslation'
 
 export function ChatComposer({
@@ -16,17 +16,15 @@ export function ChatComposer({
 }) {
   const { t } = useTranslation()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const [isExpanded, setIsExpanded] = useState(false)
+  const isExpanded = Boolean(value) && (value.length > 80 || value.includes('\n'))
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
     if (!textarea) return
 
     textarea.style.height = '22px'
-    const nextIsExpanded = Boolean(value) && textarea.scrollHeight > 48
-    setIsExpanded(nextIsExpanded)
-    textarea.style.height = nextIsExpanded ? `${Math.min(textarea.scrollHeight, 132)}px` : '22px'
-  }, [value])
+    textarea.style.height = isExpanded ? `${Math.min(textarea.scrollHeight, 132)}px` : '22px'
+  }, [isExpanded, value])
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()

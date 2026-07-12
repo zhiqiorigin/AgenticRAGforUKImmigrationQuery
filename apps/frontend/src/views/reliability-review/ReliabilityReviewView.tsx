@@ -27,10 +27,10 @@ export function ReliabilityReviewView() {
       <section className="dashboard-card wide">
         <h2>Latest Review Notes</h2>
         <ul className="compact-list">
-          {(latestResponse?.agent_state.verification_checks ?? ['No answer has been reviewed yet.']).map((check) => (
+          {(latestResponse?.agentState.verificationChecks ?? ['No answer has been reviewed yet.']).map((check) => (
             <li key={check}>{check}</li>
           ))}
-          {(latestResponse?.agent_state.unsupported_claims ?? []).map((claim) => (
+          {(latestResponse?.agentState.unsupportedClaims ?? []).map((claim) => (
             <li className="danger" key={claim}>
               {claim}
             </li>

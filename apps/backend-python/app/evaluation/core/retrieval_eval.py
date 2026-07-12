@@ -13,6 +13,7 @@ from app.core.rag.route_hints import RAGRouteHintResolver
 from app.core.rag.vector_service import get_vector_rag_service
 from app.core.retrieval.bm25 import BM25Scorer
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
+from app.core.retrieval.query_expansion import expand_retrieval_query
 from app.core.retrieval.service import RetrievalResult, RetrievalService
 from app.database import SessionLocal
 from app.domain.immigration.categories import vector_namespace_for_category
@@ -22,10 +23,12 @@ from app.evaluation.core.systems import EvaluationCase, load_cases, resolve_run_
 
 RETRIEVAL_SYSTEM_BM25 = "bm25_retrieval"
 RETRIEVAL_SYSTEM_DENSE = "dense_vector_retrieval"
+RETRIEVAL_SYSTEM_HYBRID_CANDIDATES = "hybrid_candidates_retrieval"
 RETRIEVAL_SYSTEM_HYBRID = "hybrid_rerank_retrieval"
 RETRIEVAL_SYSTEMS = [
     RETRIEVAL_SYSTEM_BM25,
     RETRIEVAL_SYSTEM_DENSE,
+    RETRIEVAL_SYSTEM_HYBRID_CANDIDATES,
     RETRIEVAL_SYSTEM_HYBRID,
 ]
 
@@ -206,20 +209,19 @@ async def evaluate_retrieval_cases(
         rows.append(
             retrieval_metric_row(
                 case=case,
+                system=RETRIEVAL_SYSTEM_HYBRID_CANDIDATES,
+                candidates=hybrid_candidates[HYBRID_STAGE_MERGED],
+                relevant_sources=relevant_sources,
+            )
+        )
+        rows.append(
+            retrieval_metric_row(
+                case=case,
                 system=RETRIEVAL_SYSTEM_HYBRID,
                 candidates=hybrid_candidates[HYBRID_STAGE_RERANKED_TOP_K],
                 relevant_sources=relevant_sources,
             )
         )
-        for stage in HYBRID_EVIDENCE_STAGES:
-            rows.append(
-                evidence_stage_row(
-                    case=case,
-                    stage=stage,
-                    candidates=hybrid_candidates[stage],
-                    relevant_sources=relevant_sources,
-                )
-            )
     return rows
 
 
@@ -235,7 +237,7 @@ def bm25_retrieve(
     service.bm25 = getattr(service, "bm25", BM25Scorer())
     rows = service._lexical_candidate_rows(
         db=db,
-        query=query,
+        query=expand_retrieval_query(query),
         knowledge_base_id=knowledge_base_id,
         retrieval_category=category,
         limit=top_k,
@@ -334,27 +336,41 @@ def evidence_stage_row(
 
 def retrieval_metrics(*, candidates: list[RetrievalCandidate], relevant_sources: list[Any]) -> dict[str, float | None]:
     return {
+        "precision_at_3": precision_at_k(candidates=candidates, relevant_sources=relevant_sources, k=3),
+        "precision_at_5": precision_at_k(candidates=candidates, relevant_sources=relevant_sources, k=5),
+        "recall_at_3": recall_at_k(candidates=candidates, relevant_sources=relevant_sources, k=3),
         "recall_at_5": recall_at_k(candidates=candidates, relevant_sources=relevant_sources, k=5),
         "recall_at_10": recall_at_k(candidates=candidates, relevant_sources=relevant_sources, k=10),
         "mrr": reciprocal_rank(candidates=candidates, relevant_sources=relevant_sources),
+        "ndcg_at_3": ndcg_at_k(candidates=candidates, relevant_sources=relevant_sources, k=3),
+        "ndcg_at_5": ndcg_at_k(candidates=candidates, relevant_sources=relevant_sources, k=5),
         "ndcg_at_10": ndcg_at_k(candidates=candidates, relevant_sources=relevant_sources, k=10),
+        "hit_rate_at_3": hit_rate_at_k(candidates=candidates, relevant_sources=relevant_sources, k=3),
+        "hit_rate_at_5": hit_rate_at_k(candidates=candidates, relevant_sources=relevant_sources, k=5),
         "hit_rate_at_10": hit_rate_at_k(candidates=candidates, relevant_sources=relevant_sources, k=10),
     }
 
 
 def summarize_retrieval_evaluation(rows: list[dict[str, Any]]) -> dict[str, Any]:
     retrieval_rows = [row for row in rows if row.get("row_type") == "retrieval"]
-    evidence_rows = [row for row in rows if row.get("row_type") == "evidence_selection"]
     return {
         "retrieval_only": summarize_by_key(
             retrieval_rows,
             key="system",
-            fields=["recall_at_5", "recall_at_10", "mrr", "ndcg_at_10", "hit_rate_at_10"],
-        ),
-        "evidence_selection": summarize_by_key(
-            evidence_rows,
-            key="stage",
-            fields=["gold_source_retained_rate", "candidate_count"],
+            fields=[
+                "precision_at_3",
+                "precision_at_5",
+                "recall_at_3",
+                "recall_at_5",
+                "recall_at_10",
+                "mrr",
+                "ndcg_at_3",
+                "ndcg_at_5",
+                "ndcg_at_10",
+                "hit_rate_at_3",
+                "hit_rate_at_5",
+                "hit_rate_at_10",
+            ],
         ),
     }
 
@@ -378,6 +394,20 @@ def recall_at_k(*, candidates: list[RetrievalCandidate], relevant_sources: list[
     return round(matched_source_count(candidates=candidates[:k], relevant_sources=relevant_sources) / len(relevant_sources), 4)
 
 
+def precision_at_k(*, candidates: list[RetrievalCandidate], relevant_sources: list[Any], k: int) -> float | None:
+    if not relevant_sources:
+        return None
+    inspected = candidates[:k]
+    if not inspected:
+        return 0.0
+    matched_candidates = sum(
+        1
+        for candidate in inspected
+        if any(source_matches_candidate(source=source, candidate=candidate) for source in relevant_sources)
+    )
+    return round(matched_candidates / len(inspected), 4)
+
+
 def hit_rate_at_k(*, candidates: list[RetrievalCandidate], relevant_sources: list[Any], k: int) -> float | None:
     if not relevant_sources:
         return None
@@ -396,14 +426,26 @@ def reciprocal_rank(*, candidates: list[RetrievalCandidate], relevant_sources: l
 def ndcg_at_k(*, candidates: list[RetrievalCandidate], relevant_sources: list[Any], k: int) -> float | None:
     if not relevant_sources:
         return None
-    gains = [
-        1.0 if any(source_matches_candidate(source=source, candidate=candidate) for source in relevant_sources) else 0.0
-        for candidate in candidates[:k]
-    ]
+    gains = []
+    matched_sources: set[int] = set()
+    for candidate in candidates[:k]:
+        matched_index = next(
+            (
+                index
+                for index, source in enumerate(relevant_sources)
+                if index not in matched_sources and source_matches_candidate(source=source, candidate=candidate)
+            ),
+            None,
+        )
+        if matched_index is None:
+            gains.append(0.0)
+            continue
+        matched_sources.add(matched_index)
+        gains.append(1.0)
     dcg = sum(gain / math.log2(index + 2) for index, gain in enumerate(gains))
     ideal_hits = min(k, len(relevant_sources))
     idcg = sum(1.0 / math.log2(index + 2) for index in range(ideal_hits))
-    return round(dcg / idcg, 4) if idcg else None
+    return round(min(1.0, dcg / idcg), 4) if idcg else None
 
 
 def matched_source_count(*, candidates: list[RetrievalCandidate], relevant_sources: list[Any]) -> int:

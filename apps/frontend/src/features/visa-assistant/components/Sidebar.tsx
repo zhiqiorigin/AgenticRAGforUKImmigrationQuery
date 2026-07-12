@@ -71,8 +71,8 @@ export function Sidebar({
           </button>
         </div>
         <KeyValue label="Category" value={context.category ?? 'none'} />
-        <KeyValue label="Intent" value={context.prior_intent ?? 'none'} />
-        <pre className="facts-box">{JSON.stringify(context.known_facts, null, 2)}</pre>
+        <KeyValue label="Intent" value={context.priorIntent ?? 'none'} />
+        <pre className="facts-box">{JSON.stringify(context.knownFacts, null, 2)}</pre>
       </section>
 
       <section className="panel-section">

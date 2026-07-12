@@ -1,6 +1,11 @@
+import re
+
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
+from app.core.agent_v2.runtime.tracing import final_content_message
+
 from app.core.agent_v2.contracts import AgentIORecord, AnswerContract, DraftAnswer, EvidencePack, RetrievalBundle
+from app.core.agent_v2.context import EvidenceAnswerContextBuilder
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.evidence_policy import EvidencePolicy
 from app.core.agent_v2.policies.evidence_review import EvidenceReviewPolicy
@@ -23,10 +28,12 @@ class EvidenceAnswerNode:
         llm_service: LLMService | None = None,
         evidence_guard: RAGEvidenceGuard | None = None,
         answer_support: AnswerEvidenceSupport | None = None,
+        context_builder: EvidenceAnswerContextBuilder | None = None,
     ):
         self.llm_service = llm_service or get_llm_service()
         self.policy = EvidencePolicy(evidence_guard=evidence_guard, answer_support=answer_support)
         self.review_policy = EvidenceReviewPolicy(evidence_policy=self.policy)
+        self.context_builder = context_builder or EvidenceAnswerContextBuilder()
 
     @trace_node("evidence_answer")
     async def __call__(self, state: AgentV2GraphState) -> dict:
@@ -46,7 +53,7 @@ class EvidenceAnswerNode:
             "evidence_pack": evidence_pack,
             "draft": draft,
             "messages": [
-                model_message.model_copy(update={"name": "policy_evidence_agent"})
+                final_content_message(model_message, name="policy_evidence_agent")
                 if model_message is not None
                 else AIMessage(content=draft.answer, name="policy_evidence_agent")
             ],
@@ -124,6 +131,21 @@ class EvidenceAnswerNode:
 
         if not evidence_pack.accepted_citations or not evidence_pack.topic_match:
             return evidence_pack, DraftAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_ANSWER), None
+
+        fee_answer = self._extractive_fee_answer(
+            question=question,
+            citations=evidence_pack.accepted_citations,
+            intent=bundle.query_plan.intent,
+        )
+        if fee_answer is not None:
+            return evidence_pack, DraftAnswer(
+                answer_type="direct",
+                answer=fee_answer,
+                claim_to_citation_ids={
+                    "fee_fact": [citation.source_id for citation in evidence_pack.accepted_citations if citation.source_id]
+                },
+            ), None
+
         answer_contract = build_answer_contract(query_plan=bundle.query_plan, evidence_pack=evidence_pack)
         model_message = await self._generate_answer(
             question=question,
@@ -171,10 +193,11 @@ class EvidenceAnswerNode:
         previous_draft: DraftAnswer | None,
         task_frame: dict | None,
     ) -> AIMessage:
-        context = "\n\n".join(
-            f"[{index}] {citation.title} - {citation.section_title or 'Source'}\n"
-            f"URL: {citation.url}\n{citation.snippet}"
-            for index, citation in enumerate(citations, start=1)
+        context = self.context_builder.build(
+            question=question,
+            citations=citations,
+            coverage=coverage,
+            answer_contract=answer_contract,
         )
         if guard_hint:
             context = f"{guard_hint}\n\n{context}"
@@ -212,3 +235,51 @@ class EvidenceAnswerNode:
         if not next_question:
             return "I need a little more information before I can answer this reliably."
         return f"I need a little more information before I can answer this reliably. {next_question}"
+
+    def _extractive_fee_answer(self, *, question: str, citations: list, intent: str) -> str | None:
+        if intent != "fees":
+            return None
+
+        question_text = question.lower()
+        for citation in citations:
+            snippet = self._clean_fee_snippet(str(getattr(citation, "snippet", "") or ""))
+            if not snippet:
+                continue
+            sentence = self._fee_fact_sentence(snippet)
+            if sentence is None:
+                continue
+            if "free to apply" in sentence.lower() or "no fee" in sentence.lower():
+                return sentence
+            if self._has_money_amount(sentence):
+                if any(term in question_text for term in ["how much", "fee", "cost", "money", "budget"]):
+                    return sentence
+        return None
+
+    def _fee_fact_sentence(self, snippet: str) -> str | None:
+        for sentence in re.split(r"(?<=[.!?])\s+", snippet):
+            candidate = sentence.strip(" \t\r\n|")
+            if not candidate:
+                continue
+            if self._has_money_amount(candidate) or re.search(
+                r"\b(?:free to apply|free application|no fee|there is no fee|without paying a fee)\b",
+                candidate,
+                flags=re.IGNORECASE,
+            ):
+                return candidate.rstrip(".") + "."
+        return None
+
+    def _has_money_amount(self, text: str) -> bool:
+        pound = chr(163)
+        return bool(re.search(r"(?:" + re.escape(pound) + r"|GBP)\s*[0-9][0-9,]*", text, flags=re.IGNORECASE))
+
+    def _clean_fee_snippet(self, text: str) -> str:
+        pound = chr(163)
+        return (
+            text.replace(chr(0x62E2), pound)
+            .replace("GBP", pound)
+            .replace("gbp", pound)
+            .replace("\u9394?", pound)
+            .replace("\u95b3\u30e6\u7367", "'r")
+            .replace("\u95b3\u30e6\u7368", "'s")
+            .replace("\u95b3\u30e6\u735f", "'ll")
+        )

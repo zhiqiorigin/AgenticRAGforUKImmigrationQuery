@@ -1,11 +1,15 @@
 from app.core.agent_v2.prompts import NO_EVIDENCE_ANSWER
-from app.core.agent_v2.contracts import DraftAnswer
+from app.core.agent_v2.contracts import AgentIORecord, DraftAnswer
 from app.core.agent_v2.graph.state import AgentV2GraphState
+from app.core.agent_v2.policies.final_answer_self_check import FinalAnswerSelfCheckPolicy
 from app.domain.immigration.categories import missing_fact_key_for_question, topic_name_for_slug
 from app.schemas.chat import AgentState, RAGQueryResponse
 
 
 class FinalResponseNode:
+    def __init__(self, *, answer_self_check: FinalAnswerSelfCheckPolicy | None = None):
+        self.answer_self_check = answer_self_check or FinalAnswerSelfCheckPolicy()
+
     def __call__(self, state: AgentV2GraphState) -> dict:
         bundle = state["bundle"]
         evidence_pack = state["evidence_pack"]
@@ -16,6 +20,7 @@ class FinalResponseNode:
         diagnostic_verdict = decision.verdict if reflection_ran else gate_verdict
         if decision.verdict == "refuse" and draft.answer_type != "refusal":
             draft = DraftAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_ANSWER)
+        draft, removed_claims = self.answer_self_check.apply(draft=draft, decision=decision)
 
         selected_tool = self._selected_tool(bundle=bundle, draft=draft)
         citations = evidence_pack.accepted_citations
@@ -29,6 +34,30 @@ class FinalResponseNode:
             fact_key = missing_fact_key_for_question(bundle.query_plan.category, next_question)
             if fact_key and fact_key not in asked_keys:
                 asked_keys.append(fact_key)
+        agent_io_trace = [
+            record.to_trace() if hasattr(record, "to_trace") else dict(record)
+            for record in state.get("agent_io", [])
+        ]
+        if removed_claims:
+            agent_io_trace.append(
+                AgentIORecord(
+                    agent="reflection_agent",
+                    input={
+                        "phase": "final_answer_self_check",
+                        "critic_verdict": decision.verdict,
+                    },
+                    output={
+                        "action": "removed_unsupported_claims",
+                        "removed_claims": removed_claims,
+                    },
+                    tool_requests=[],
+                ).to_trace()
+            )
+        unsupported_claims = list(dict.fromkeys([*decision.unsupported_claims, *removed_claims]))
+        revision_instruction = decision.revision_instruction
+        if removed_claims:
+            suffix = " Final answer self-check removed unsupported or overgeneralized claims before returning."
+            revision_instruction = f"{revision_instruction or ''}{suffix}".strip()
 
         response = RAGQueryResponse(
             question=state["question"],
@@ -55,10 +84,10 @@ class FinalResponseNode:
                 next_question=next_question,
                 verification_status="approved" if diagnostic_verdict == "approve" else diagnostic_verdict,
                 verification_checks=[key for key, value in decision.checks.items() if value],
-                unsupported_claims=decision.unsupported_claims,
+                unsupported_claims=unsupported_claims,
                 reflection_verdict=decision.verdict if reflection_ran else None,
                 reflection_checks=decision.checks,
-                revision_instructions=decision.revision_instruction,
+                revision_instructions=revision_instruction,
                 reflection_attempt_count=(0 if draft.answer_type in {"clarification", "no_evidence", "refusal"} else 1) + state.get("answer_revision_count", 0),
                 evidence_sufficiency=evidence_pack.evidence_sufficiency,
                 next_action=(
@@ -95,10 +124,7 @@ class FinalResponseNode:
                 ),
                 retry_count=state.get("retrieval_retry_count", 0),
                 revision_count=state.get("answer_revision_count", 0),
-                agent_io_trace=[
-                    record.to_trace() if hasattr(record, "to_trace") else dict(record)
-                    for record in state.get("agent_io", [])
-                ],
+                agent_io_trace=agent_io_trace,
             ),
         )
         return {"draft": draft, "response": response}
@@ -278,6 +304,13 @@ class FinalResponseNode:
             if not result.candidates:
                 continue
             trace = result.trace
+            evidence_candidates = [
+                candidate
+                for candidate in result.candidates
+                if candidate.chunk_id in accepted_ids
+            ]
+            if not evidence_candidates:
+                continue
             retrievals.append(
                 {
                     "tool_call_id": result.tool_call_id,
@@ -285,7 +318,8 @@ class FinalResponseNode:
                     "tool": trace.tool if trace else None,
                     "query": trace.query if trace else None,
                     "namespace": trace.namespace if trace else None,
-                    "result_count": len(result.candidates),
+                    "result_count": len(evidence_candidates),
+                    "raw_result_count": len(result.candidates),
                     "candidates": [
                         {
                             "chunk_id": candidate.chunk_id,
@@ -320,7 +354,7 @@ class FinalResponseNode:
                                 evidence_guard_ran=evidence_guard_ran,
                             ),
                         }
-                        for candidate in result.candidates
+                        for candidate in evidence_candidates
                     ],
                 }
             )

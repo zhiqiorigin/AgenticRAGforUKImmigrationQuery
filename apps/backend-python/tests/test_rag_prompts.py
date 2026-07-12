@@ -5,7 +5,23 @@ from app.core.agent_v2.prompts import (
     build_evidence_answer_prompt,
     build_query_understanding_prompt,
 )
-from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
+from app.core.rag.prompts import RAG_BASIC_SYSTEM_PROMPT, RAG_SYSTEM_PROMPT, build_basic_rag_prompt, build_rag_prompt
+
+
+def test_basic_rag_prompt_is_plain_baseline_prompt():
+    prompt = build_basic_rag_prompt(
+        question="Can I appeal if my visa was refused?",
+        context="[1] Appeal against a visa or immigration decision",
+    )
+
+    assert "provided GOV.UK context" in RAG_BASIC_SYSTEM_PROMPT
+    assert "as helpfully as possible" in RAG_BASIC_SYSTEM_PROMPT
+    assert "Every concrete claim" not in RAG_BASIC_SYSTEM_PROMPT
+    assert "Evidence-first procedure" not in RAG_BASIC_SYSTEM_PROMPT
+    assert "GOV.UK context:" in prompt
+    assert "Question:" in prompt
+    assert "Answer the question using the GOV.UK context above." in prompt
+    assert "Identify which snippet lines directly support" not in prompt
 
 
 def test_rag_system_prompt_requires_direct_evidence_and_hides_internal_labels():
@@ -53,25 +69,25 @@ def test_evidence_answer_prompt_enforces_accepted_evidence_only():
     assert "Never add unsupported facts" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "task frame, answer requirements, retrieval targets, and coverage map" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "Do not begin with or use phrases" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Do not add generic currentness" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "overrides the generic RAG style reminder" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "Based on the snippets" in EVIDENCE_ANSWER_SYSTEM_PROMPT
-    assert "snippets, retrieval, or context" in prompt
+    assert "Do not mention snippets, provided evidence, accepted evidence" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "<accepted_evidence>" in prompt
     assert "Applicants must provide document A." in prompt
     assert "delete every claim that is not explicitly supported" in prompt
     assert "natural, direct, user-facing style" in EVIDENCE_ANSWER_SYSTEM_PROMPT
-    assert "respond as a knowledgeable assistant" in prompt
-    assert "omit commentary about the internal answering process" in prompt
-    assert "Answer the user's exact question in the first sentence" in prompt
-    assert 'start with "Yes", "No", or "It depends"' in prompt
-    assert "put the amount or time-frame in the first sentence" in prompt
-    assert "directly useful for the question" in prompt
-    assert "Mention the GOV.UK source naturally" in prompt
-    assert "Omit a section when the accepted evidence contains nothing relevant" in prompt
+    assert "Write the final answer" in prompt
+    assert "Start with a direct answer to the user's exact question" in prompt
+    assert "put the supported conclusion, amount, or time-frame first" in prompt
+    assert "Mention uncovered points only when the user asked for them" in prompt
+    assert "Do not use the user question, task frame, route id, retrieval target" in prompt
+    assert "Do not mention snippets, provided evidence, accepted evidence" in prompt
+    assert "Keep conditions attached to conclusions" in prompt
     assert "<task_frame>" in prompt
     assert "Student visa" in prompt
-    assert "Read the task frame" in prompt
-    assert "Do not use the retrieval query text" in prompt
-    assert "Faithfulness checklist" in prompt
+    assert "Before answering:" not in prompt
+    assert "Faithfulness checklist" not in prompt
 
 
 def test_query_understanding_prompt_is_task_planning_not_only_routing():

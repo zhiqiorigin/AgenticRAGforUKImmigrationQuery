@@ -9,6 +9,7 @@ from app.core.agent_v2.graph.builder import AgentV2Graph
 from app.core.agent_v2.graph.nodes.critic import CriticNode
 from app.core.agent_v2.graph.nodes.evidence_answer import EvidenceAnswerNode
 from app.core.agent_v2.graph.nodes.query_understanding import QueryUnderstandingNode
+from app.core.agent_v2.graph.nodes.simple_retrieval_planning import SimpleRetrievalPlanningNode
 from app.core.agent_v2.runtime.context import AgentV2RuntimeContext
 from app.core.agent_v2.runtime.tracing import finalize_run_trace, utc_now_iso
 from app.core.memory.conversation_memory import ConversationMemoryService
@@ -24,12 +25,12 @@ class AgentV2Service:
         *,
         conversation_memory_service: ConversationMemoryService | None = None,
         graph: AgentV2Graph | None = None,
-        query_understanding: QueryUnderstandingNode | None = None,
+        query_understanding: QueryUnderstandingNode | SimpleRetrievalPlanningNode | None = None,
         evidence_answer: EvidenceAnswerNode | None = None,
         critic: CriticNode | None = None,
     ):
         self.conversation_memory_service = conversation_memory_service or ConversationMemoryService()
-        self.query_understanding = query_understanding or QueryUnderstandingNode()
+        self.query_understanding = query_understanding or SimpleRetrievalPlanningNode()
         self.evidence_answer = evidence_answer or EvidenceAnswerNode()
         self.critic = critic or CriticNode(llm_service=self.query_understanding.llm_service)
         self.graph = graph or AgentV2Graph(

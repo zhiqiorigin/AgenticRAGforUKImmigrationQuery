@@ -13,13 +13,17 @@ def expand_retrieval_query(query: str) -> str:
     normalized = query.lower()
     expansions: list[str] = []
 
-    if _has_any(normalized, ["eu settlement scheme", "settled status", "pre-settled"]):
+    is_euss_family_permit_query = _has_any(normalized, ["family permit"])
+
+    if _has_any(normalized, ["eu settlement scheme", "settled status", "pre-settled"]) and not is_euss_family_permit_query:
         expansions.extend(
             [
                 "EU Settlement Scheme settled status pre-settled status",
                 "apply to the EU Settlement Scheme late application deadline reasonable grounds",
                 "Apply to the EU Settlement Scheme after the deadline reasonable grounds",
                 "EU Settlement Scheme who can apply deadline 30 June 2021",
+                "This deadline does not apply if you already have pre-settled status and applying for settled status",
+                "You can still apply after 30 June 2021 if reasonable grounds or later deadline applies",
             ]
         )
 
@@ -92,6 +96,15 @@ def expand_retrieval_query(query: str) -> str:
             ]
         )
 
+    if _has_any(normalized, ["private medical treatment", "medical treatment", "medical reasons"]):
+        expansions.extend(
+            [
+                "Standard Visitor visit for medical reasons private medical treatment up to 6 months",
+                "Visit the UK as a Standard Visitor visit for medical reasons",
+                "check if you need to apply for a Standard Visitor visa medical treatment eligibility",
+            ]
+        )
+
     if _has_any(normalized, ["claim asylum", "asylum"]) and _has_any(normalized, ["in the uk", "inside the uk"]):
         expansions.extend(
             [
@@ -111,6 +124,16 @@ def expand_retrieval_query(query: str) -> str:
                 "get a share code to prove your right to rent",
                 "view and prove your immigration status right to rent landlord",
                 "not right to work not employer not generic share code",
+            ]
+        )
+
+    if _has_any(normalized, ["right to work", "prove right to work"]):
+        expansions.extend(
+            [
+                "Prove your right to work to an employer GOV.UK",
+                "prove right to work share code employer British Irish passport current expired",
+                "not British or Irish citizen prove right to work with a share code eligible immigration documents",
+                "British passport Irish passport passport card current or expired right to work",
             ]
         )
 

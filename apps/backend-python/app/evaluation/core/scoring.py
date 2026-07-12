@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -56,8 +57,14 @@ def score_record(*, case: EvaluationCase, record: dict[str, Any]) -> dict[str, A
             "unsupported_answer": unsupported_answer,
             "false_refusal": false_refusal,
             "workflow_decision_correct": workflow_decision_correct(case=case, record=record),
+            "tool_selection_correct": tool_selection_correct(case=case, record=record),
+            "reflection_decision_correct": reflection_decision_correct(case=case, record=record),
+            "next_action_correct": next_action_correct(case=case, record=record),
+            "evidence_status_correct": evidence_status_correct(case=case, record=record),
             "false_approve": false_approve(case=case, agent_state=agent_state),
             "agent_step_count": agent_step_count(record=record),
+            "retrieval_retry_used": retrieval_retry_used(record=record),
+            "revision_used": revision_used(record=record),
             "latency_ms": record.get("latency_ms"),
             "input_tokens": record.get("input_tokens"),
             "output_tokens": record.get("output_tokens"),
@@ -68,6 +75,7 @@ def score_record(*, case: EvaluationCase, record: dict[str, Any]) -> dict[str, A
     )
     metrics["source_hit_rate_at_k"] = source_hit_rate(record)
     metrics["gold_source_coverage"] = gold_source_coverage(record)
+    metrics.update(score_fee_accuracy(case=case, answer=answer, answer_type=answer_type))
     return metrics
 
 
@@ -101,17 +109,44 @@ def is_unsupported_answer(*, case: EvaluationCase, answer_type: str, has_error: 
 def workflow_decision_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
     if record.get("system") != SYSTEM_AGENTIC_RAG:
         return None
-    state = dict(record.get("agent_state") or {})
     checks: list[bool] = []
-    if case.expected_tool:
-        checks.append(state.get("selected_tool") == case.expected_tool)
-    if case.expected_reflection_verdict:
-        checks.append((state.get("reflection_verdict") or state.get("critic_verdict")) == case.expected_reflection_verdict)
-    if case.expected_next_action:
-        checks.append(state.get("next_action") == case.expected_next_action)
-    if case.expected_evidence_status:
-        checks.append((state.get("evidence_gate_verdict") or state.get("evidence_sufficiency")) == case.expected_evidence_status)
+    for value in [
+        tool_selection_correct(case=case, record=record),
+        reflection_decision_correct(case=case, record=record),
+        next_action_correct(case=case, record=record),
+        evidence_status_correct(case=case, record=record),
+    ]:
+        if value is not None:
+            checks.append(value)
     return all(checks) if checks else None
+
+
+def tool_selection_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
+    if record.get("system") != SYSTEM_AGENTIC_RAG or not case.expected_tool:
+        return None
+    state = dict(record.get("agent_state") or {})
+    return state.get("selected_tool") == case.expected_tool
+
+
+def reflection_decision_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
+    if record.get("system") != SYSTEM_AGENTIC_RAG or not case.expected_reflection_verdict:
+        return None
+    state = dict(record.get("agent_state") or {})
+    return (state.get("reflection_verdict") or state.get("critic_verdict")) == case.expected_reflection_verdict
+
+
+def next_action_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
+    if record.get("system") != SYSTEM_AGENTIC_RAG or not case.expected_next_action:
+        return None
+    state = dict(record.get("agent_state") or {})
+    return state.get("next_action") == case.expected_next_action
+
+
+def evidence_status_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
+    if record.get("system") != SYSTEM_AGENTIC_RAG or not case.expected_evidence_status:
+        return None
+    state = dict(record.get("agent_state") or {})
+    return (state.get("evidence_gate_verdict") or state.get("evidence_sufficiency")) == case.expected_evidence_status
 
 
 def false_approve(*, case: EvaluationCase, agent_state: dict[str, Any]) -> bool | None:
@@ -136,6 +171,20 @@ def agent_step_count(*, record: dict[str, Any]) -> int | None:
     return total or None
 
 
+def retrieval_retry_used(*, record: dict[str, Any]) -> bool | None:
+    if record.get("system") != SYSTEM_AGENTIC_RAG:
+        return None
+    state = dict(record.get("agent_state") or {})
+    return int_or_zero(state.get("retry_count") or state.get("retrieval_retry_count")) > 0
+
+
+def revision_used(*, record: dict[str, Any]) -> bool | None:
+    if record.get("system") != SYSTEM_AGENTIC_RAG:
+        return None
+    state = dict(record.get("agent_state") or {})
+    return int_or_zero(state.get("revision_count")) > 0
+
+
 def source_hit_rate(record: dict[str, Any]) -> float | None:
     rows = list((dict(record.get("retrieval_diagnostics") or {}).get("gold_sources") or []))
     if not rows:
@@ -151,6 +200,82 @@ def gold_source_coverage(record: dict[str, Any]) -> float | None:
     hits = sum(bool(row.get("in_retrieval_candidates") or row.get("in_ragas_contexts")) for row in rows)
     return round(hits / len(rows), 4)
 
+
+def score_fee_accuracy(*, case: EvaluationCase, answer: str, answer_type: str) -> dict[str, Any]:
+    if not is_fee_case(case):
+        return {"fee_fact_recall": None, "fee_exact_match": None}
+    if answer_type in {"clarification", REFUSAL}:
+        return {"fee_fact_recall": 0.0, "fee_exact_match": False}
+
+    expected_facts = extract_fee_facts(
+        " ".join(
+            [
+                *case.gold_answer_points,
+                *[
+                    " ".join(part for part in [source.title or "", source.supporting_snippet or ""] if part)
+                    for source in case.gold_sources
+                ],
+            ]
+        )
+    )
+    if not expected_facts:
+        recall = score_answer_unit_recall(case=case, answer=answer, answer_type=answer_type)
+        return {"fee_fact_recall": recall, "fee_exact_match": recall == 1.0 if recall is not None else None}
+
+    answer_facts = extract_fee_facts(answer)
+    answer_text = normalize_fee_text(answer)
+    hits = sum(1 for fact in expected_facts if fee_fact_matches_answer(fact=fact, answer_text=answer_text, answer_facts=answer_facts))
+    recall = round(hits / len(expected_facts), 4)
+    return {"fee_fact_recall": recall, "fee_exact_match": hits == len(expected_facts)}
+
+
+def is_fee_case(case: EvaluationCase) -> bool:
+    text = " ".join([case.question, *case.gold_answer_points, *case.tags]).lower()
+    return case.intent == "fees" or any(term in text for term in ["fee", "fees", "cost", "costs", "how much"])
+
+
+def extract_fee_facts(text: str) -> set[str]:
+    normalized = normalize_fee_text(text)
+    pound = chr(163)
+    facts: set[str] = set()
+    amount_pattern = re.compile(r"(?:" + re.escape(pound) + r"|gbp)\s*([0-9][0-9,]*)")
+    for amount in amount_pattern.findall(normalized):
+        facts.add(f"money:{amount.replace(',', '')}")
+    for amount in re.findall(r"\b([0-9][0-9,]*)\s*(?:pounds|gbp)\b", normalized):
+        facts.add(f"money:{amount.replace(',', '')}")
+    if re.search(r"\b(?:free to apply|free application|no fee|there is no fee|without paying a fee)\b", normalized):
+        facts.add("fee:free")
+    return facts
+
+
+def fee_fact_matches_answer(*, fact: str, answer_text: str, answer_facts: set[str]) -> bool:
+    if fact in answer_facts:
+        return True
+    if fact.startswith("money:"):
+        amount = fact.split(":", 1)[1]
+        return amount in normalized_number_tokens(answer_text)
+    return False
+
+
+def normalized_number_tokens(text: str) -> set[str]:
+    return {
+        token.replace(",", "")
+        for token in re.findall(r"\b[0-9][0-9,]*\b", text)
+    }
+
+
+def normalize_fee_text(text: str) -> str:
+    pound = chr(163)
+    return (
+        str(text)
+        .lower()
+        .replace(chr(0x62E2), pound)
+        .replace("gbp", pound)
+        .replace("\u9394?", pound)
+        .replace("\u95b3\u30e6\u7368", "'s")
+        .replace("\u95b3\u30e6\u735fl", "will")
+        .replace("\u95b3\u30e6\u7367e", "are")
+    )
 
 def build_ragas_dataset_rows(*, cases: list[EvaluationCase], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     cases_by_id = {case.id: case for case in cases}
@@ -225,4 +350,3 @@ def int_or_zero(value: Any) -> int:
         return max(0, int(value or 0))
     except (TypeError, ValueError):
         return 0
-

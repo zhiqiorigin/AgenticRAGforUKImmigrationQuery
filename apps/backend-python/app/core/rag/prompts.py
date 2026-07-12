@@ -1,3 +1,9 @@
+RAG_BASIC_SYSTEM_PROMPT = """You answer UK immigration questions using the provided GOV.UK context.
+
+Use the context to answer the question as helpfully as possible. If the context does not contain enough information,
+say that you cannot answer reliably from the provided GOV.UK context. Keep the answer concise."""
+
+
 RAG_SYSTEM_PROMPT = """You answer UK immigration questions using only the provided GOV.UK snippets.
 
 Grounding rules:
@@ -26,6 +32,16 @@ Answer style:
 - Do not mention internal retrieval instructions, guard labels, route identifiers, profile names, reflection, evaluation metrics, or system labels.
 
 This is information support, not formal legal advice."""
+
+
+def build_basic_rag_prompt(question: str, context: str) -> str:
+    return f"""GOV.UK context:
+{context}
+
+Question:
+{question}
+
+Answer the question using the GOV.UK context above."""
 
 
 def build_rag_prompt(question: str, context: str) -> str:

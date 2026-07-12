@@ -10,9 +10,10 @@
 .empty-state {
   display: grid;
   align-items: center;
+  align-content: center;
   min-height: 0;
   overflow-y: auto;
-  padding: clamp(24px, 4vw, 54px) clamp(24px, 4vw, 48px) 18px;
+  padding: clamp(24px, 4vw, 54px) clamp(24px, 4vw, 48px) 32px;
   scrollbar-color: rgba(100, 123, 151, 0.3) transparent;
   scrollbar-width: thin;
 }
@@ -105,6 +106,29 @@
 
 .message-meta span {
   color: var(--danger);
+}
+
+.message-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid #d9e7ff;
+  border-radius: 8px;
+  background: #f5f9ff;
+  color: var(--source);
+  font-size: 12px;
+  font-weight: 850;
+  line-height: 1.35;
+}
+
+.message-progress em {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 750;
 }
 
 .message p {

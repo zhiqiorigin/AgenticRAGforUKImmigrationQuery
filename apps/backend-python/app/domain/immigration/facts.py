@@ -61,6 +61,7 @@ def missing_required_facts_from_facts(category: str | None, intent: str, facts: 
 def facts_from_question(question: str, category: str | None) -> dict:
     normalized = question.lower()
     facts = {}
+    asks_overview_checklist = _asks_overview_checklist(normalized)
 
     if _has_location(question):
         facts["application_location"] = "known"
@@ -75,7 +76,7 @@ def facts_from_question(question: str, category: str | None) -> dict:
             facts["relationship"] = "known"
         if _has_sponsor_status(question):
             facts["sponsor_status"] = "known"
-        if _asks_family_general_rule(normalized):
+        if asks_overview_checklist or _asks_family_general_rule(normalized):
             facts["asks_general_rule"] = True
     elif category == "work-visas":
         if _has_any(normalized, ["graduate visa", "graduate route"]):
@@ -90,12 +91,12 @@ def facts_from_question(question: str, category: str | None) -> dict:
             facts["relationship"] = "partner"
         if _has_any(normalized, ["same as a family visa", "same as family visa", "family visa"]):
             facts["route_comparison"] = "family_visa"
-        if _asks_work_general_rule(normalized):
+        if asks_overview_checklist or _asks_work_general_rule(normalized):
             facts["asks_general_rule"] = True
     elif category == "student-visas":
         if _has_any(normalized, ["cas", "confirmation of acceptance"]):
             facts["has_cas"] = True
-        if _asks_student_general_rule(normalized):
+        if asks_overview_checklist or _asks_student_general_rule(normalized):
             facts["asks_general_rule"] = True
     elif category == "tourist-short-stay-visas":
         if _has_any(normalized, ["holiday", "family", "business", "study", "medical", "tourism", "visit"]):
@@ -110,7 +111,7 @@ def _missing_family_facts_from_facts(intent: str, facts: dict) -> list[str]:
     questions = VISA_CATEGORIES["family-visas"]["required_fact_questions"]
     missing = []
 
-    if intent == "eligibility" and facts.get("asks_general_rule"):
+    if facts.get("asks_general_rule"):
         return []
 
     if not facts.get("relationship"):
@@ -269,6 +270,20 @@ def _asks_student_general_rule(normalized: str) -> bool:
             "finished a uk degree",
             "finished uk degree",
             "completed a uk degree",
+        ],
+    )
+
+
+def _asks_overview_checklist(normalized: str) -> bool:
+    return _has_any(
+        normalized,
+        [
+            "what should i know",
+            "main points i should check",
+            "avoid missing an important condition",
+            "one practical answer",
+            "whether the route fits",
+            "what matters for",
         ],
     )
 
