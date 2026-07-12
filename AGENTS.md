@@ -1,11 +1,11 @@
-# UKVisaCompass Agent Instructions
+# UKImmigrationCompass Agent Instructions
 
 This file defines how Codex should work in this repository. Keep work
 structured, documented when useful, and verified before reporting completion.
 
 ## Project Context
 
-UKVisaCompass is an AI assistant for UK visa and immigration policy. It helps
+UKImmigrationCompass is an AI assistant for UK visa and immigration policy. It helps
 users understand GOV.UK guidance, fees, document requirements, eligibility,
 application workflows, and supporting evidence. It is not a replacement for
 professional legal advice.

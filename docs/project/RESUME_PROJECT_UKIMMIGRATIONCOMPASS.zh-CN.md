@@ -1,4 +1,4 @@
-# UKVisaCompass - 英国签证 AI 政策证据工作台
+# UKImmigrationCompass - 英国签证 AI 政策证据工作台
 
 **项目描述：**  
 面向英国签证与移民场景的 AI 辅助工作台，支持基于 GOV.UK 政策资料的 RAG / Agentic RAG 问答、案件事实管理、材料清单生成、引用溯源、回答可靠性审查与系统运行监控。
@@ -42,7 +42,7 @@ React、TypeScript、Vite、React Router、Zustand、Tailwind CSS、Axios、SSE�
 
 **简历精简版：**
 
-UKVisaCompass 是一个面向英国签证场景的 AI 政策证据工作台。我负责前端架构、核心交互和 BFF 层设计，基于 React 19 + TypeScript + Vite 构建多模块 SPA，并通过 FastAPI / Python 在前端与 AI / RAG / 政策数据服务之间封装 BFF，提供页面级 API、SSE 流式响应、政策引用、材料清单、可靠性审查和系统监控能力；同时设计 GOV.UK 政策资料处理、RAG / Agentic RAG 流程与评估体系，使系统能够完成可溯源的政策问答和证据化申请辅助。
+UKImmigrationCompass 是一个面向英国签证场景的 AI 政策证据工作台。我负责前端架构、核心交互和 BFF 层设计，基于 React 19 + TypeScript + Vite 构建多模块 SPA，并通过 FastAPI / Python 在前端与 AI / RAG / 政策数据服务之间封装 BFF，提供页面级 API、SSE 流式响应、政策引用、材料清单、可靠性审查和系统监控能力；同时设计 GOV.UK 政策资料处理、RAG / Agentic RAG 流程与评估体系，使系统能够完成可溯源的政策问答和证据化申请辅助。
 
 **更短版本：**
 

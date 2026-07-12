@@ -1,6 +1,6 @@
 # Backend Python 总览
 
-`apps/backend-python` 是 UKVisaCompass 的政策回答后端，负责 GOV.UK 数据接入、向量检索、Agentic RAG、结构化规则查询、引用验证和离线评估。NestJS BFF 和前端应调用该服务，不应复制政策推理逻辑。
+`apps/backend-python` 是 UKImmigrationCompass 的政策回答后端，负责 GOV.UK 数据接入、向量检索、Agentic RAG、结构化规则查询、引用验证和离线评估。NestJS BFF 和前端应调用该服务，不应复制政策推理逻辑。
 
 ## 当前定位
 

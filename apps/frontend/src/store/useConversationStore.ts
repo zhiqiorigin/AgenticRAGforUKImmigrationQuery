@@ -170,7 +170,7 @@ export const useConversationStore = create<ConversationState>()(
         })),
     }),
     {
-      name: 'memora-conversations',
+      name: 'ukvisacompass-conversations',
       version: 1,
       partialize: (state) => ({
         conversations: state.conversations.slice(0, 20),

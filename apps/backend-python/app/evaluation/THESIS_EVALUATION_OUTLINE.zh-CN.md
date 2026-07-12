@@ -1,6 +1,6 @@
 # 第五章：评估设计与实验结果
 
-本章采用模块化评估框架评估 UKVisaCompass，而不是把系统压缩成一个总分。当前论文结构与 Chapter 5 评估管道保持一致：先评估检索与事实准确性，再评估 grounding、response control、agentic workflow、鲁棒性与效率成本。
+本章采用模块化评估框架评估 UKImmigrationCompass，而不是把系统压缩成一个总分。当前论文结构与 Chapter 5 评估管道保持一致：先评估检索与事实准确性，再评估 grounding、response control、agentic workflow、鲁棒性与效率成本。
 
 ## 5.1 Experimental Setup
 

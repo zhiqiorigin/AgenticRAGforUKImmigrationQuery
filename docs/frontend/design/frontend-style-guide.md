@@ -1,4 +1,4 @@
-# UKVisaCompass 前端设计结构与样式规范
+# UKImmigrationCompass 前端设计结构与样式规范
 
 本文定义前端的初步视觉结构。当前设计以以下页面参考图为准：
 
@@ -276,8 +276,8 @@ workspace-settings-reference.png
 apps/frontend/src/assets/
 |-- index.ts
 |-- brand/
-|   |-- memora-logo-mark.svg
-|   `-- memora-logo-horizontal.svg
+|   |-- ukimmigrationcompass-logo-mark.svg
+|   `-- ukimmigrationcompass-logo-horizontal.svg
 |-- illustrations/
 |   |-- uk-landmark-shield.svg
 |   |-- document-preparation.svg
@@ -298,5 +298,5 @@ apps/frontend/src/assets/
 示例：
 
 ```ts
-import { memoraLogoMark, ukLandmarkShieldIllustration } from '../assets'
+import { ukimmigrationcompassLogoMark, ukLandmarkShieldIllustration } from '../assets'
 ```

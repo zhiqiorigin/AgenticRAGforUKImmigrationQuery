@@ -1,5 +1,5 @@
-import memoraLogoHorizontal from './brand/memora-logo-horizontal.svg'
-import memoraLogoMark from './brand/memora-logo-mark.svg'
+import ukvisacompassLogoHorizontal from './brand/ukvisacompass-logo-horizontal.svg'
+import ukvisacompassLogoMark from './brand/ukvisacompass-logo-mark.svg'
 import checkBadgeIcon from './icons/check-badge.svg'
 import compassStarIcon from './icons/compass-star.svg'
 import paperPlanePathIcon from './icons/paper-plane-path.svg'
@@ -17,8 +17,8 @@ import settingsDashboardIllustration from './illustrations/settings-dashboard.sv
 import ukLandmarkShieldIllustration from './illustrations/uk-landmark-shield.svg'
 
 export const brandAssets = {
-  logoHorizontal: memoraLogoHorizontal,
-  logoMark: memoraLogoMark,
+  logoHorizontal: ukvisacompassLogoHorizontal,
+  logoMark: ukvisacompassLogoMark,
 }
 
 export const illustrationAssets = {
@@ -43,8 +43,8 @@ export const iconAssets = {
 }
 
 export {
-  memoraLogoHorizontal,
-  memoraLogoMark,
+  ukvisacompassLogoHorizontal,
+  ukvisacompassLogoMark,
   checkBadgeIcon,
   compassStarIcon,
   paperPlanePathIcon,

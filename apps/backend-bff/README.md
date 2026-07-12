@@ -1,6 +1,6 @@
-# UKVisaCompass BFF
+# UKImmigrationCompass BFF
 
-This NestJS app is the Backend-for-Frontend layer for UKVisaCompass.
+This NestJS app is the Backend-for-Frontend layer for UKImmigrationCompass.
 
 It does not own RAG, Agentic RAG, embeddings, document retrieval, or citation logic. Those responsibilities live in the Python FastAPI backend under `apps/backend-python`.
 

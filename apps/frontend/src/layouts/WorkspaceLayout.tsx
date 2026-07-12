@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Outlet } from 'react-router-dom'
-import { memoraLogoMark } from '../assets'
+import { ukvisacompassLogoMark } from '../assets'
 import { Sidebar } from './Sidebar'
 
 export function WorkspaceLayout() {
@@ -20,7 +20,7 @@ export function WorkspaceLayout() {
           <span />
         </button>
         <span className="workspace-mobile-brand">
-          <img src={memoraLogoMark} alt="" aria-hidden="true" />
+          <img src={ukvisacompassLogoMark} alt="" aria-hidden="true" />
           <strong>UK Visa Compass</strong>
         </span>
       </header>

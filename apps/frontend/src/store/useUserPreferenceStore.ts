@@ -16,7 +16,7 @@ export const useUserPreferenceStore = create<UserPreferenceState>()(
       toggleLocale: () => set({ locale: get().locale === 'en' ? 'zh-CN' : 'en' }),
     }),
     {
-      name: 'memora-user-preferences',
+      name: 'ukvisacompass-user-preferences',
       version: 1,
     },
   ),

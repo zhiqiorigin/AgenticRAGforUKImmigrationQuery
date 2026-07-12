@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { memoraLogoMark } from '../assets'
+import { ukvisacompassLogoMark } from '../assets'
 import './public-layout.css'
 
 function usePublicNavScroll(scrollRef: RefObject<HTMLElement | null>) {
@@ -42,7 +42,7 @@ function PublicNav({ isScrolled }: { isScrolled: boolean }) {
     <header className={`public-header ${isScrolled ? 'is-scrolled' : ''}`}>
       <nav className="public-nav" aria-label="Public navigation">
         <Link className="public-brand" to="/">
-          <img className="public-brand-mark" src={memoraLogoMark} alt="" aria-hidden="true" />
+          <img className="public-brand-mark" src={ukvisacompassLogoMark} alt="" aria-hidden="true" />
           <span>UKVisaCompass</span>
         </Link>
 

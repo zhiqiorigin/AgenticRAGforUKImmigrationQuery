@@ -1,4 +1,4 @@
-# UKVisaCompass Documentation
+# UKImmigrationCompass Documentation
 
 This directory is the canonical home for project documentation.
 

@@ -17,7 +17,7 @@ describe('AppController', () => {
   describe('root', () => {
     it('should return BFF status', () => {
       expect(appController.getHello()).toMatchObject({
-        name: 'UKVisaCompass BFF',
+        name: 'UKImmigrationCompass BFF',
         status: 'running',
       });
     });

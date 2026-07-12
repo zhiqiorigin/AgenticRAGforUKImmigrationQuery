@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { memoraLogoMark } from '../../../../assets'
+import { ukvisacompassLogoMark } from '../../../../assets'
 import { LineIcon, type IconName } from './LandingOverview'
 
 const TRUST_METRICS = [
@@ -52,7 +52,7 @@ export function WorkspaceCTA() {
         <div className="mx-auto grid w-[var(--lp-content-narrow)] grid-cols-[1.35fr_repeat(4,0.8fr)] gap-8 py-7 max-[1100px]:grid-cols-3 max-[760px]:grid-cols-2 max-[640px]:grid-cols-1">
           <div>
             <Link className="inline-flex items-center gap-3 text-white no-underline" to="/">
-              <img className="h-8 w-8" src={memoraLogoMark} alt="" aria-hidden="true" />
+              <img className="h-8 w-8" src={ukvisacompassLogoMark} alt="" aria-hidden="true" />
               <span>
                 <strong className="block text-[17px] font-black">UKVisaCompass</strong>
                 <em className="not-italic text-[12px] font-semibold text-white/64">Agentic RAG 签证助手</em>
@@ -83,7 +83,7 @@ export function WorkspaceCTA() {
             <h3 className="m-0 text-[15px] font-black">联系我们</h3>
             <ul className="mt-3 grid list-none gap-1.5 p-0 text-[13px] font-semibold leading-[1.5] text-white/70">
               <li>+44 20 1234 5678</li>
-              <li>info@ukvisacompass.com</li>
+              <li>info@ukimmigrationcompass.com</li>
               <li>London, United Kingdom</li>
               <li>Mon-Fri 9:00-18:00</li>
             </ul>

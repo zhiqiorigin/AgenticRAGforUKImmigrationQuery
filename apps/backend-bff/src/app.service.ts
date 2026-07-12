@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 export class AppService {
   getHello() {
     return {
-      name: 'UKVisaCompass BFF',
+      name: 'UKImmigrationCompass BFF',
       status: 'running',
       upstream: process.env.PYTHON_BACKEND_URL ?? 'http://localhost:8000',
     };

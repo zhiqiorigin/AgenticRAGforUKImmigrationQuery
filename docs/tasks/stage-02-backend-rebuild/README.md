@@ -65,7 +65,7 @@ Query & Retrieval Agent -> Evidence Answer Agent -> Reflection Agent
 
 ```powershell
 cd apps/backend-python
-python -m pytest --basetemp F:\code\Memora\.tmp\pytest
+python -m pytest --basetemp F:\code\UKImmigrationCompass\.tmp\pytest
 ```
 
 最近记录结果：`162 passed`。

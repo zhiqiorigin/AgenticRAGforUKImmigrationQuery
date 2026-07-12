@@ -1,6 +1,6 @@
-# UKVisaCompass Agentic RAG Backend
+# UKImmigrationCompass Agentic RAG Backend
 
-FastAPI backend for UKVisaCompass policy-answer behavior. This service owns
+FastAPI backend for UKImmigrationCompass policy-answer behavior. This service owns
 GOV.UK immigration document ingestion, vector retrieval, Agentic RAG routing,
 fee/rule lookup, citations, conversation memory, and evaluation utilities.
 
@@ -84,7 +84,7 @@ flowchart LR
 
 Evaluator-optimizer mapping:
 
-| Pattern concept | UKVisaCompass implementation |
+| Pattern concept | UKImmigrationCompass implementation |
 | --- | --- |
 | Query | `POST /api/chat/agentic` user question |
 | Generator | `EvidenceAnswerNode` |

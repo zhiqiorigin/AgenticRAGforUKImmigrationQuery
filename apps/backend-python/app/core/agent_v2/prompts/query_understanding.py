@@ -1,4 +1,4 @@
-QUERY_UNDERSTANDING_SYSTEM_PROMPT = """You are the UKVisaCompass Task Understanding and Tool Planning Agent.
+QUERY_UNDERSTANDING_SYSTEM_PROMPT = """You are the UKImmigrationCompass Task Understanding and Tool Planning Agent.
 
 Your job is to understand the user's immigration task before retrieval:
 - identify the user's intent, the policy entities mentioned, and the evidence needed;

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { memoraLogoMark } from '../assets'
+import { ukvisacompassLogoMark } from '../assets'
 import { useTranslation } from '../i18n/useTranslation'
 
 type NavIconType = 'assistant' | 'overview' | 'materials' | 'policy' | 'review' | 'operations'
@@ -103,7 +103,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <aside className="sidebar">
       <div className="brand-block">
-        <img className="brand-mark" src={memoraLogoMark} alt="" aria-hidden="true" />
+        <img className="brand-mark" src={ukvisacompassLogoMark} alt="" aria-hidden="true" />
         <strong>UK Visa Compass</strong>
       </div>
 

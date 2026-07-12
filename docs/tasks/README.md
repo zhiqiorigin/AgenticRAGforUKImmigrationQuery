@@ -1,6 +1,6 @@
-# UKVisaCompass 任务阶段索引
+# UKImmigrationCompass 任务阶段索引
 
-本目录用于记录 UKVisaCompass 的阶段性需求、分析、计划、任务清单和验收记录。
+本目录用于记录 UKImmigrationCompass 的阶段性需求、分析、计划、任务清单和验收记录。
 
 ## 阶段列表
 

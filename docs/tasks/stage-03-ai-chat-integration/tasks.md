@@ -96,3 +96,11 @@
 - [ ] Operations smoke：BFF/Python health、monitoring、policy source status 可显示。
 - [ ] Assistant conversations smoke：右侧列表、新建、打开历史消息。
 - [ ] Policy smoke：列表、详情、relations、source status、citation 跳转。
+
+## Project Identity Rename
+
+- [x] Audit legacy `Memora` / `UKVisaCompass` identifiers across product code, configuration, packages, documentation, and local paths.
+- [x] Replace product and technical identifiers with `UKImmigrationCompass` / `ukimmigrationcompass`.
+- [x] Rename product asset and documentation filenames, then verify frontend, BFF, and Python configuration.
+- [x] Retain `UKVisaCompass` / `ukvisacompass` for user-facing frontend branding, visual asset names, and browser-local UI state keys.
+- [ ] Rename the local repository directory and update the local Git remote after the GitHub repository has been renamed.

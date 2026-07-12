@@ -1,4 +1,4 @@
-# UKVisaCompass BFF 模块需求与实施计划
+# UKImmigrationCompass BFF 模块需求与实施计划
 
 ## 目标
 

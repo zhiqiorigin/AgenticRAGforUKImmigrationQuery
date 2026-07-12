@@ -1,8 +1,8 @@
-# UKVisaCompass BFF 架构设计
+# UKImmigrationCompass BFF 架构设计
 
 ## 定位
 
-`apps/backend-bff` 本身就是 UKVisaCompass 的 Backend-for-Frontend 应用。
+`apps/backend-bff` 本身就是 UKImmigrationCompass 的 Backend-for-Frontend 应用。
 
 因此，`src/` 下不应继续扩大一个顶层 `bff/` 目录。BFF 内部应按产品能力和基础设施能力拆分，例如 `chat/`、`conversations/`、`users/`、`cases/`、`monitoring/`、`common/`。
 

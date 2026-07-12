@@ -1,7 +1,7 @@
 {
-  "name": "@ukvisacompass/doc-parser",
+  "name": "@ukimmigrationcompass/doc-parser",
   "version": "0.1.0",
-  "description": "Advanced document parser for UKVisaCompass with layout analysis capabilities",
+  "description": "Advanced document parser for UKImmigrationCompass with layout analysis capabilities",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -35,7 +35,7 @@
     "pdf",
     "parser",
     "layout-analysis",
-    "ukvisacompass"
+    "ukimmigrationcompass"
   ],
   "author": "",
   "license": "ISC"
