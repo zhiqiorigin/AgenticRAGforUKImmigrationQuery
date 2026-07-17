@@ -167,7 +167,7 @@ class FinalResponseNode:
             return "scope_policy"
         if draft.answer_type == "rule_answer":
             return "fee_rule"
-        return "vector_retrieval"
+        return "hybrid_retrieval"
 
     def _next_action(self, verdict: str) -> str:
         return {

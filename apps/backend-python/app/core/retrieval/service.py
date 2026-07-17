@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.embedding.service import get_embedding_service
 from app.core.retrieval.bm25 import BM25Document, BM25Scorer, tokenize
-from app.core.retrieval.query_expansion import expand_retrieval_query
+from app.core.retrieval.query_expansion import build_retrieval_query
 from app.core.retrieval.reranker import RetrievalReranker
 from app.core.retrieval.pipeline import RetrievalPipelineConfig
 from app.core.retrieval.route_registry import DEFAULT_ROUTE_REGISTRY
@@ -79,8 +79,11 @@ class RetrievalService:
         route_id: str | None = None,
         retrieval_profile: object | None = None,
     ) -> RetrievalSearchResponse:
-        retrieval_query = expand_retrieval_query(query)
-        query_embedding = await self.embedding_service.embed_query(retrieval_query)
+        retrieval_query = build_retrieval_query(query)
+        # Preserve the user's exact intent for semantic retrieval and final
+        # relevance scoring. Expansion is recall-only and may contain many
+        # broad route terms that would otherwise swamp section-level intent.
+        query_embedding = await self.embedding_service.embed_query(retrieval_query.original)
 
         query_obj = (
             db.query(
@@ -120,7 +123,7 @@ class RetrievalService:
             lexical_rows.extend(
                 self._lexical_candidate_rows(
                     db=db,
-                    query=retrieval_query,
+                    query=retrieval_query.expanded,
                     knowledge_base_id=knowledge_base_id,
                     retrieval_category=lexical_category,
                     limit=self.pipeline_config.bm25_candidate_limit,
@@ -144,7 +147,7 @@ class RetrievalService:
         )
         constraint_rows = self._constraint_candidate_rows(
             db=db,
-            query=retrieval_query,
+            query=retrieval_query.original,
             route_id=canonical_route_id,
             knowledge_base_id=knowledge_base_id,
             limit=min(self.pipeline_config.bm25_candidate_limit, 12),
@@ -159,7 +162,7 @@ class RetrievalService:
         constraint_ids = {str(row.id) for row in constraint_rows}
 
         bm25_scores = self.bm25.score(
-            query=retrieval_query,
+            query=retrieval_query.original,
             documents=[
                 BM25Document(
                     id=str(row.id),
@@ -197,7 +200,7 @@ class RetrievalService:
                 content=row.content,
                 score=round(
                     self.reranker.score(
-                        query=retrieval_query,
+                        query=retrieval_query.original,
                         title=row.title,
                         distance=getattr(row, "distance", None),
                         vector_rank=vector_ranks.get(str(row.id)),
@@ -218,7 +221,7 @@ class RetrievalService:
                         retrieval_profile,
                     )
                     + self._constraint_boost(
-                        query=retrieval_query,
+                        query=retrieval_query.original,
                         title=row.title,
                         url=row.url,
                         section_title=row.section_title,
@@ -248,7 +251,8 @@ class RetrievalService:
         selected = [result for result in reranked if gate_pass_by_id[result.chunk_id]][:result_limit]
         selected_ids = {result.chunk_id for result in selected}
         trace = {
-            "query": retrieval_query,
+            "query": retrieval_query.original,
+            "expanded_candidate_query": retrieval_query.expanded,
             "namespace": retrieval_category,
             "limits": {
                 "requested_top_k": top_k,

@@ -50,11 +50,14 @@ from app.evaluation.core.artifacts import prepare_run_directory
 
 THESIS_RAGAS_METRICS = ["context_precision", "context_recall", "faithfulness", "answer_relevancy"]
 CHAPTER5_ROOT = EVALUATION_DIR / "results" / "chapter5"
-DEFAULT_E1_CASES = EVALUATION_DIR / "cases" / "govukEvidenceTestSet.jsonl"
+# The thesis E1 run uses the complete, v3-normalised evidence dataset.  The
+# 60-case file remains useful for quick smoke tests only and must be selected
+# explicitly with --e1-cases/--cases.
+DEFAULT_E1_CASES = EVALUATION_DIR / "cases" / "govukEvidenceTestSet250_v3.jsonl"
 DEFAULT_FEE_CASES = EVALUATION_DIR / "cases" / "govukFeeAccuracyTestSet_v3.jsonl"
 DEFAULT_E2_CASES = EVALUATION_DIR / "cases" / "govukScenarioControlSet.jsonl"
 DEFAULT_ROBUSTNESS_SOURCE = EVALUATION_DIR / "cases" / "govukEvidenceRobustnessTestSet.jsonl"
-DEFAULT_ROBUSTNESS_PARAPHRASE = EVALUATION_DIR / "cases" / "govukEvidenceRobustnessParaphraseSet.jsonl"
+DEFAULT_ROBUSTNESS_PARAPHRASE = EVALUATION_DIR / "cases" / "govukEvidenceRobustnessParaphraseSet_v3.jsonl"
 
 
 def validate_judge_repeats(*, judge_repeats: int, skip_judge: bool) -> None:
@@ -141,6 +144,9 @@ def run_ragas_main() -> None:
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
     parser.add_argument("--evaluator-provider", default=None)
     parser.add_argument("--evaluator-model", default=None)
+    parser.add_argument("--timeout-seconds", type=int, default=180)
+    parser.add_argument("--max-workers", type=int, default=2)
+    parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -153,6 +159,9 @@ def run_ragas_main() -> None:
             run_id=args.dataset_role,
             metrics=THESIS_RAGAS_METRICS,
             dry_run=args.dry_run,
+            timeout_seconds=args.timeout_seconds,
+            max_workers=args.max_workers,
+            batch_size=args.batch_size,
         )
     print(f"Chapter 5 RAGAS outputs: {ragas_dir}")
 
@@ -455,7 +464,11 @@ def parse_full_chapter5_args(
     parser.add_argument("--evaluator-model", default=None)
     parser.add_argument("--judge-repeats", type=int, default=3)
     parser.add_argument("--skip-e2", action="store_true")
-    parser.add_argument("--skip-e3", action="store_true")
+    # Robustness is an optional diagnostic, not part of the Chapter 5 primary
+    # evaluation.  Opt in explicitly so a normal full run remains comparable.
+    parser.add_argument("--include-e3", dest="skip_e3", action="store_false")
+    parser.add_argument("--skip-e3", dest="skip_e3", action="store_true", help=argparse.SUPPRESS)
+    parser.set_defaults(skip_e3=True)
     parser.add_argument("--skip-fee", action="store_true")
     parser.add_argument("--skip-ragas", action="store_true")
     parser.add_argument("--skip-judges", action="store_true")

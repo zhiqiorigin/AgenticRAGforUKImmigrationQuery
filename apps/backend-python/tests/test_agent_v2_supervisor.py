@@ -389,7 +389,7 @@ async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(any
 
     assert response.agent_state.mode == "agentic_v2"
     assert response.agent_state.retry_count == 1
-    assert response.agent_state.selected_tool == "vector_retrieval"
+    assert response.agent_state.selected_tool == "hybrid_retrieval"
     assert response.citations
     assert response.agent_state.critic_verdict == "approve"
     assert response.agent_state.token_usage == {

@@ -54,8 +54,13 @@ def run_ragas_scores(
     systems: list[str] | None = None,
     limit: int | None = None,
     dry_run: bool = False,
+    timeout_seconds: int = RAGAS_TIMEOUT_SECONDS,
+    max_workers: int = RAGAS_MAX_WORKERS,
+    batch_size: int = 4,
     evaluator: Callable[[list[dict[str, Any]], list[str]], list[dict[str, Any]]] | None = None,
 ) -> Path:
+    if timeout_seconds < 1 or max_workers < 1 or batch_size < 1:
+        raise ValueError("RAGAS timeout, max_workers, and batch_size must all be positive.")
     selected_systems = systems or DEFAULT_RAGAS_SYSTEMS
     rows = read_ragas_dataset(input_dir / "ragas_dataset.jsonl", limit=limit, systems=selected_systems)
     selected_metrics = metrics or DEFAULT_RAGAS_METRICS
@@ -65,8 +70,19 @@ def run_ragas_scores(
     scores: list[dict[str, Any]] = []
     scorable_rows, skipped_scores = split_scorable_ragas_rows(rows, selected_metrics)
     if not dry_run:
-        score_runner = evaluator or evaluate_with_ragas
-        scores = score_runner(scorable_rows, selected_metrics) if scorable_rows else []
+        scores = (
+            evaluator(scorable_rows, selected_metrics)
+            if evaluator is not None and scorable_rows
+            else evaluate_with_ragas(
+                scorable_rows,
+                selected_metrics,
+                timeout_seconds=timeout_seconds,
+                max_workers=max_workers,
+                batch_size=batch_size,
+            )
+            if scorable_rows
+            else []
+        )
         scores = [normalize_ragas_score_row(row) for row in scores]
         scores.extend(skipped_scores)
 
@@ -79,6 +95,10 @@ def run_ragas_scores(
         "systems": selected_systems,
         "limit": limit,
         "dry_run": dry_run,
+        "timeout_seconds": timeout_seconds,
+        "max_workers": max_workers,
+        "batch_size": batch_size,
+        "ragas_reasoning": False,
         "score_scale": "0_to_1",
         "metric_applicability": thesis_evaluation_protocol()["metric_applicability"]["ragas"],
         "evaluation_protocol": thesis_evaluation_protocol(),
@@ -119,7 +139,14 @@ def read_ragas_dataset(path: Path, *, limit: int | None, systems: list[str] | No
     return rows
 
 
-def evaluate_with_ragas(rows: list[dict[str, Any]], metrics: list[str]) -> list[dict[str, Any]]:
+def evaluate_with_ragas(
+    rows: list[dict[str, Any]],
+    metrics: list[str],
+    *,
+    timeout_seconds: int = RAGAS_TIMEOUT_SECONDS,
+    max_workers: int = RAGAS_MAX_WORKERS,
+    batch_size: int = 4,
+) -> list[dict[str, Any]]:
     try:
         from datasets import Dataset
         from ragas import evaluate
@@ -140,20 +167,20 @@ def evaluate_with_ragas(rows: list[dict[str, Any]], metrics: list[str]) -> list[
         metrics=ragas_metrics,
         llm=llm,
         embeddings=embeddings,
-        run_config=build_ragas_run_config(),
+        run_config=build_ragas_run_config(timeout_seconds=timeout_seconds, max_workers=max_workers),
         raise_exceptions=False,
-        batch_size=4,
+        batch_size=batch_size,
     )
     return rows_from_ragas_result(rows=rows, result=result, metric_names=metrics)
 
 
-def build_ragas_run_config() -> Any:
+def build_ragas_run_config(*, timeout_seconds: int = RAGAS_TIMEOUT_SECONDS, max_workers: int = RAGAS_MAX_WORKERS) -> Any:
     from ragas.run_config import RunConfig
 
     return RunConfig(
-        timeout=RAGAS_TIMEOUT_SECONDS,
+        timeout=timeout_seconds,
         max_retries=RAGAS_MAX_RETRIES,
-        max_workers=RAGAS_MAX_WORKERS,
+        max_workers=max_workers,
     )
 
 
@@ -209,10 +236,11 @@ def build_ragas_llm() -> Any | None:
 
         return LangchainLLMWrapper(
             ChatOllama(
-                model=settings.llm_model,
-                base_url=settings.llm_base_url,
-                temperature=0,
-            )
+            model=settings.llm_model,
+            base_url=settings.llm_base_url,
+            temperature=0,
+            reasoning=False,
+        )
         )
     if provider == "openai":
         from langchain_openai import ChatOpenAI

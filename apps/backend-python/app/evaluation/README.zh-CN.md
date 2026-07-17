@@ -15,7 +15,7 @@ app/evaluation/results/chapter5/<run_id>/
 
 | role | 文件 | 用途 |
 | --- | --- | --- |
-| E1 | `app/evaluation/cases/govukEvidenceTestSet.jsonl` | 5.2 direct answer/citation，5.3 RAGAS，5.7 efficiency |
+| E1 | `app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl`（213 个有效案例） | 5.2 direct answer/citation，5.3 RAGAS，5.7 efficiency |
 | E2 | `app/evaluation/cases/govukScenarioControlSet.jsonl` | 5.4 response control，5.5 agentic workflow，5.7 efficiency |
 | E3 | `app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl` | 5.6 paraphrase robustness |
 
@@ -30,6 +30,8 @@ app/evaluation/results/chapter5/<run_id>/
 ```powershell
 python -m app.evaluation.run_chapter5_full --run-id thesis_ch5_smoke --limit 3 --skip-ragas --skip-judges
 ```
+
+默认全量运行不包含鲁棒性 E3；如需单独的诊断性改写测试，再显式加入 `--include-e3`。
 
 正式跑完整 Chapter 5：
 
@@ -68,7 +70,7 @@ python -m app.evaluation.run_chapter5_full --run-id thesis_ch5 --skip-ragas --sk
 下面的分步命令只在你需要定位某个阶段错误时使用。
 
 ```powershell
-python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukEvidenceTestSet.jsonl --dataset-role e1 --run-id thesis_ch5
+python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl --dataset-role e1 --run-id thesis_ch5
 python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukScenarioControlSet.jsonl --dataset-role e2 --run-id thesis_ch5
 python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl --dataset-role e3 --base-cases app/evaluation/cases/govukEvidenceTestSet.jsonl --run-id thesis_ch5
 ```
@@ -82,7 +84,7 @@ python -m app.evaluation.build_chapter5_robustness_cases
 ### 2.2 冻结四个系统输出
 
 ```powershell
-python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukEvidenceTestSet.jsonl --dataset-role e1 --run-id thesis_ch5
+python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl --dataset-role e1 --run-id thesis_ch5
 python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukScenarioControlSet.jsonl --dataset-role e2 --run-id thesis_ch5
 python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl --dataset-role e3 --run-id thesis_ch5
 ```

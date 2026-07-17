@@ -27,6 +27,44 @@ CLARIFICATION = "clarification"
 REFUSAL = "refusal"
 NO_EVIDENCE = "no_evidence"
 
+# These are the behavioural labels emitted by AgentV2's final response state.
+# Legacy dataset spellings are normalized at the dataset boundary so frozen
+# artifacts and scoring use the current contract.
+CANONICAL_TOOL_ACTION_LABELS = {
+    "hybrid_retrieval",
+    "fee_rule",
+    "clarification",
+    "refusal",
+}
+CANONICAL_REFLECTION_VERDICTS = {
+    "approve",
+    "partial",
+    "revise",
+    "clarify",
+    "refuse",
+    "refuse_no_evidence",
+}
+CANONICAL_NEXT_ACTIONS = {
+    "return",
+    "return_partial",
+    "revise",
+    "ask_clarification",
+    "refuse",
+    "redirect",
+}
+LEGACY_EXPECTED_TOOL_ALIASES = {
+    "vector_retrieval": "hybrid_retrieval",
+}
+
+
+def normalize_expected_tool(value: Any) -> str | None:
+    if value is None:
+        return None
+    label = str(value).strip()
+    if not label:
+        return None
+    return LEGACY_EXPECTED_TOOL_ALIASES.get(label, label)
+
 FROZEN_OUTPUT_FIELDS = [
     "case_id",
     "system",
@@ -167,7 +205,7 @@ class EvaluationCase:
             retrieval_relevant_sources=[
                 EvidenceSource.from_raw(item) for item in raw.get("retrieval_relevant_sources") or []
             ],
-            expected_tool=raw.get("expected_tool") or raw.get("expected_selected_tool"),
+            expected_tool=normalize_expected_tool(raw.get("expected_tool") or raw.get("expected_selected_tool")),
             expected_evidence_status=raw.get("expected_evidence_status"),
             expected_reflection_verdict=raw.get("expected_reflection_verdict"),
             expected_next_action=raw.get("expected_next_action"),

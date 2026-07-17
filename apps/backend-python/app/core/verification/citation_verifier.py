@@ -52,7 +52,7 @@ class CitationVerifier:
                 checks=checks,
             )
 
-        checks.append("vector retrieval answer has citation candidates")
+        checks.append("hybrid retrieval answer has citation candidates")
         return VerificationResult(status=APPROVED, checks=checks)
 
     def _verify_fee_rule_answer(

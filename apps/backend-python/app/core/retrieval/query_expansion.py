@@ -2,6 +2,24 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RetrievalQuery:
+    """Keep recall expansion separate from relevance scoring.
+
+    Expansion can recover route pages, but using the expanded text for the
+    embedding or final ranking dilutes the user's section-level intent.
+    """
+
+    original: str
+    expanded: str
+
+
+def build_retrieval_query(query: str) -> RetrievalQuery:
+    return RetrievalQuery(original=query, expanded=expand_retrieval_query(query))
+
 
 def expand_retrieval_query(query: str) -> str:
     """Append high-value GOV.UK route terms without changing the user question.

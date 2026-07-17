@@ -70,7 +70,12 @@ def final_content_message(message: AIMessage, *, name: str) -> AIMessage:
     not become context for later Agent nodes or be persisted with the graph.
     """
 
-    return AIMessage(content=message.content, name=name)
+    return AIMessage(
+        content=message.content,
+        name=name,
+        usage_metadata=message.usage_metadata,
+        response_metadata=message.response_metadata,
+    )
 
 
 def trace_node(node_name: str):

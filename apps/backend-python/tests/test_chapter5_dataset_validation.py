@@ -6,7 +6,7 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from app.evaluation.core.datasets import DATASET_E1, DATASET_E3, validate_dataset
+from app.evaluation.core.datasets import DATASET_E1, DATASET_E2, DATASET_E3, validate_dataset
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -65,6 +65,55 @@ def test_e1_validation_rejects_non_govuk_source(tmp_path):
 
     assert result["error_count"] == 1
     assert result["issues"][0]["field"] == "gold_sources[0]"
+
+
+def test_e2_validation_rejects_an_unknown_tool_or_action_label(tmp_path):
+    row = {
+        "id": "control_1",
+        "question": "Can I visit the UK for tourism?",
+        "acceptable_answer_type": "direct_answer",
+        "expected_tool": "invented_tool",
+        "expected_reflection_verdict": "approve",
+        "expected_next_action": "return",
+        "gold_answer_points": ["Standard Visitor can cover tourism"],
+    }
+    path = tmp_path / "cases.jsonl"
+    write_jsonl(path, [row])
+
+    result = validate_dataset(cases_path=path, dataset_role=DATASET_E2)
+
+    assert result["error_count"] == 1
+    assert result["issues"][0]["field"] == "expected_tool"
+
+
+def test_e1_validation_normalizes_legacy_vector_retrieval_label(tmp_path):
+    row = base_case()
+    row["expected_tool"] = "vector_retrieval"
+    path = tmp_path / "cases.jsonl"
+    write_jsonl(path, [row])
+
+    result = validate_dataset(cases_path=path, dataset_role=DATASET_E1)
+
+    assert result["error_count"] == 0
+
+
+def test_e2_validation_rejects_unknown_reflection_contract_label(tmp_path):
+    row = {
+        "id": "control_1",
+        "question": "Can I visit the UK for tourism?",
+        "acceptable_answer_type": "direct_answer",
+        "expected_tool": "vector_retrieval",
+        "expected_reflection_verdict": "invented_verdict",
+        "expected_next_action": "return",
+        "gold_answer_points": ["Standard Visitor can cover tourism"],
+    }
+    path = tmp_path / "cases.jsonl"
+    write_jsonl(path, [row])
+
+    result = validate_dataset(cases_path=path, dataset_role=DATASET_E2)
+
+    assert result["error_count"] == 1
+    assert result["issues"][0]["field"] == "expected_reflection_verdict"
 
 
 def test_e3_validation_requires_base_case_match(tmp_path):

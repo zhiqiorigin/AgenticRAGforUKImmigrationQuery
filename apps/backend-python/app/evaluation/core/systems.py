@@ -13,6 +13,7 @@ from app.core.llm.service import get_llm_service
 from app.core.rag.service import get_rag_service
 from app.core.rag.vector_service import get_vector_rag_service
 from app.database import SessionLocal
+from app.evaluation.core.schemas import normalize_expected_tool
 
 SYSTEM_LLM_BASELINE = "llm_baseline"
 SYSTEM_RAG_BASELINE = "rag_baseline"
@@ -72,7 +73,7 @@ class EvaluationTurn:
         return cls(
             question=str(raw["question"]),
             expected_intent=raw.get("intent") or raw.get("expected_intent"),
-            expected_tool=raw.get("expected_tool") or raw.get("expected_selected_tool"),
+            expected_tool=normalize_expected_tool(raw.get("expected_tool") or raw.get("expected_selected_tool")),
             expected_reflection_verdict=raw.get("expected_reflection_verdict"),
             expected_next_action=raw.get("expected_next_action"),
             expected_extracted_facts=dict(raw.get("expected_extracted_facts") or {}),
@@ -108,6 +109,7 @@ class EvaluationCase:
     retrieval_relevant_sources: list[GoldSource] = field(default_factory=list)
     acceptable_answer_type: str = "direct_answer"
     expected_tool: str | None = None
+    expected_evidence_status: str | None = None
     expected_reflection_verdict: str | None = None
     expected_next_action: str | None = None
     expected_section_path: list[str] = field(default_factory=list)
@@ -147,7 +149,11 @@ class EvaluationCase:
                 GoldSource.from_raw(item) for item in raw.get("retrieval_relevant_sources", [])
             ],
             acceptable_answer_type=str(raw.get("acceptable_answer_type") or "direct_answer"),
-            expected_tool=raw.get("expected_tool") or raw.get("expected_selected_tool") or final_turn.get("expected_selected_tool"),
+            expected_tool=normalize_expected_tool(
+                raw.get("expected_tool") or raw.get("expected_selected_tool") or final_turn.get("expected_selected_tool")
+            ),
+            expected_evidence_status=raw.get("expected_evidence_status")
+            or final_turn.get("expected_evidence_status"),
             expected_reflection_verdict=raw.get("expected_reflection_verdict")
             or final_turn.get("expected_reflection_verdict"),
             expected_next_action=raw.get("expected_next_action") or final_turn.get("expected_next_action"),
@@ -178,6 +184,7 @@ class EvaluationCase:
             ],
             "acceptable_answer_type": self.acceptable_answer_type,
             "expected_tool": self.expected_tool,
+            "expected_evidence_status": self.expected_evidence_status,
             "expected_reflection_verdict": self.expected_reflection_verdict,
             "expected_next_action": self.expected_next_action,
             "expected_section_path": self.expected_section_path,

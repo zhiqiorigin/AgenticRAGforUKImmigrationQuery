@@ -228,3 +228,4 @@ def test_ragas_runtime_uses_backend_ollama_settings():
 
     assert llm is not None
     assert embeddings is not None
+    assert llm.langchain_llm.reasoning is False

@@ -121,7 +121,7 @@ class CriticNode:
         retry_count: int,
         revision_count: int,
     ) -> CriticDecision:
-        selected_tool = "fee_rule" if draft.answer_type == "rule_answer" else "vector_retrieval"
+        selected_tool = "fee_rule" if draft.answer_type == "rule_answer" else "hybrid_retrieval"
         matched_rule_id = evidence_pack.matched_rule.rule_id if evidence_pack.matched_rule else None
         verification = self.citation_tools.verify(
             answer=draft.answer,

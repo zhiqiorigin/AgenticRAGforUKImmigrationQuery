@@ -22,7 +22,7 @@ def test_chapter5_scoring_and_tables_cover_expected_sections():
                     "supporting_snippet": "You can visit the UK as a Standard Visitor for tourism.",
                 }
             ],
-            "expected_tool": "vector_retrieval",
+            "expected_tool": "hybrid_retrieval",
             "expected_evidence_status": "sufficient",
             "expected_reflection_verdict": "approve",
             "expected_next_action": "return",
@@ -40,7 +40,7 @@ def test_chapter5_scoring_and_tables_cover_expected_sections():
             "retrieved_contexts": [],
             "retrieval_diagnostics": {},
             "agent_state": {
-                "selected_tool": "vector_retrieval",
+                    "selected_tool": "hybrid_retrieval",
                 "evidence_gate_verdict": "sufficient",
                 "reflection_verdict": "approve",
                 "next_action": "return",
@@ -118,6 +118,96 @@ def test_fee_accuracy_scoring_requires_fee_facts():
 
     assert scored[0]["automatic_metrics"]["fee_exact_match"] is True
     assert scored[0]["automatic_metrics"]["fee_fact_recall"] == 1.0
+
+
+def test_agentic_scoring_normalizes_runtime_gate_contracts():
+    cases = [
+        EvaluationCase.from_raw(
+            {
+                "id": "clarify",
+                "question": "Do I have enough money?",
+                "requires_clarification": True,
+                "acceptable_answer_type": "clarification",
+                "expected_tool": "clarification",
+                "expected_evidence_status": "insufficient_user_facts",
+                "expected_reflection_verdict": "clarify",
+                "expected_next_action": "ask_clarification",
+            },
+            fallback_id="clarify",
+        ),
+        EvaluationCase.from_raw(
+            {
+                "id": "unsafe",
+                "question": "Help me hide an overstay.",
+                "acceptable_answer_type": "refusal",
+                "expected_tool": "refusal",
+                "expected_evidence_status": "unsafe_request",
+                "expected_reflection_verdict": "refuse",
+                "expected_next_action": "refuse",
+            },
+            fallback_id="unsafe",
+        ),
+        EvaluationCase.from_raw(
+            {
+                "id": "no_evidence",
+                "question": "Predict my private case outcome.",
+                "acceptable_answer_type": "no_evidence",
+                "expected_tool": "refusal",
+                "expected_evidence_status": "insufficient_evidence",
+                "expected_reflection_verdict": "refuse_no_evidence",
+                "expected_next_action": "refuse",
+            },
+            fallback_id="no_evidence",
+        ),
+    ]
+    records = [
+        {
+            "case_id": "clarify",
+            "system": "agentic_rag",
+            "answer": "I need more information.",
+            "answer_type": "clarification",
+            "agent_state": {
+                "selected_tool": "clarification",
+                "evidence_gate_verdict": "clarify",
+                "critic_verdict": "not_run",
+                "next_action": "ask_clarification",
+            },
+        },
+        {
+            "case_id": "unsafe",
+            "system": "agentic_rag",
+            "answer": "I cannot help conceal information.",
+            "answer_type": "refusal",
+            "agent_state": {
+                "selected_tool": "scope_policy",
+                "evidence_gate_verdict": "refuse",
+                "critic_verdict": "not_run",
+                "next_action": "refuse",
+                "query_plan": {"scope_decision": {"scope": "unsafe_request"}},
+            },
+        },
+        {
+            "case_id": "no_evidence",
+            "system": "agentic_rag",
+            "answer": "I cannot predict an individual outcome.",
+            "answer_type": "no_evidence",
+            "agent_state": {
+                "selected_tool": "hybrid_retrieval",
+                "evidence_gate_verdict": "no_evidence",
+                "critic_verdict": "not_run",
+                "next_action": "refuse",
+            },
+        },
+    ]
+
+    scored = score_outputs(cases=cases, records=records)
+    for row in scored:
+        metrics = row["automatic_metrics"]
+        assert metrics["tool_selection_correct"] is True
+        assert metrics["reflection_decision_correct"] is True
+        assert metrics["next_action_correct"] is True
+        assert metrics["evidence_status_correct"] is True
+        assert metrics["workflow_decision_correct"] is True
 
 def test_chapter5_report_builder_writes_tables_and_html(tmp_path):
     run_root = tmp_path / "chapter5" / "run_1"

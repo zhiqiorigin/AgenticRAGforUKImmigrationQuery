@@ -46,7 +46,7 @@ case JSONL
 
 | 数据集 | 默认文件 | 覆盖章节 | 必须用途 |
 | --- | --- | --- | --- |
-| E1 GOV.UK evidence QA | `cases/govukEvidenceTestSet.jsonl` | 5.2, 5.3, 5.7 | 直接回答、citation support、RAGAS、效率 |
+| E1 GOV.UK evidence QA | `cases/govukEvidenceTestSet250_v3.jsonl`（213 个有效案例） | 5.2, 5.3, 5.7 | 直接回答、citation support、RAGAS、效率 |
 | E2 scenario control | `cases/govukScenarioControlSet.jsonl` | 5.4, 5.5, 5.7 | 澄清、拒答、无证据、安全控制、agentic workflow |
 | E3 paraphrase robustness | `cases/govukEvidenceRobustnessParaphraseSet.jsonl` | 5.6 | 同义改写鲁棒性 |
 
@@ -306,6 +306,8 @@ app/evaluation/results/chapter5/<run_id>/report/
 python -m app.evaluation.run_chapter5_full --run-id thesis_ch5_smoke --limit 3 --skip-ragas --skip-judges
 ```
 
+默认全量运行不执行 E3 鲁棒性集；它仅供额外诊断，需显式传入 `--include-e3`。
+
 正式完整评估：
 
 ```powershell
@@ -327,11 +329,11 @@ python -m app.evaluation.run_chapter5_agentic --run-id agentic_e1 --skip-e2 --sk
 如果需要逐阶段排错，再使用下面的分步命令。
 
 ```powershell
-python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukEvidenceTestSet.jsonl --dataset-role e1 --run-id <run_id>
+python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl --dataset-role e1 --run-id <run_id>
 python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukScenarioControlSet.jsonl --dataset-role e2 --run-id <run_id>
 python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl --dataset-role e3 --base-cases app/evaluation/cases/govukEvidenceTestSet.jsonl --run-id <run_id>
 
-python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukEvidenceTestSet.jsonl --dataset-role e1 --run-id <run_id>
+python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl --dataset-role e1 --run-id <run_id>
 python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukScenarioControlSet.jsonl --dataset-role e2 --run-id <run_id>
 python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl --dataset-role e3 --run-id <run_id>
 

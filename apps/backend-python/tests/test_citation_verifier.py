@@ -52,7 +52,7 @@ def test_verifier_marks_vector_answer_without_citations_as_needing_citation():
     result = CitationVerifier().verify(
         answer="You may need documents.",
         citations=[],
-        selected_tool="vector_retrieval",
+        selected_tool="hybrid_retrieval",
     )
 
     assert result.status == NEEDS_CITATION

@@ -6,7 +6,7 @@ import pytest
 from app.core.rag.service import RAGService
 from app.core.retrieval.pipeline import RetrievalEvidenceSelector, RetrievalPipelineConfig
 from app.core.agent_v2.contracts import RetrievalProfile
-from app.core.retrieval.query_expansion import expand_retrieval_query
+from app.core.retrieval.query_expansion import build_retrieval_query, expand_retrieval_query
 from app.core.retrieval.reranker import RetrievalReranker
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
 from app.core.retrieval.route_support import RouteEvidenceMatcher
@@ -72,6 +72,19 @@ def test_query_expansion_covers_right_to_work_and_medical_visitor_queries():
     assert "current or expired" in right_to_work
     assert "Visit the UK as a Standard Visitor visit for medical reasons" in medical
     assert "private medical treatment" in medical
+
+
+def test_retrieval_query_uses_expansion_only_for_candidate_recall():
+    question = (
+        "If I am a Homes for Ukraine sponsor applying on behalf of someone, "
+        "what online form and passport upload steps are required?"
+    )
+
+    retrieval_query = build_retrieval_query(question)
+
+    assert retrieval_query.original == question
+    assert retrieval_query.expanded != question
+    assert "Homes for Ukraine scheme eligibility" in retrieval_query.expanded
 
 
 def test_reranker_prefers_right_to_work_over_adjacent_share_code_pages():

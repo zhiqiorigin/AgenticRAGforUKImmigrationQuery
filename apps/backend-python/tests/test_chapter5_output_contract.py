@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from app.evaluation.core.outputs import normalize_frozen_output, validate_frozen_output
 from app.evaluation.core.schemas import FROZEN_OUTPUT_FIELDS
+from app.evaluation.core.systems import EvaluationCase as SystemEvaluationCase
 
 
 def test_normalize_frozen_output_adds_required_contract_fields():
@@ -42,3 +43,17 @@ def test_llm_baseline_retrieval_call_count_is_zero():
     assert normalized["retrieval_call_count"] == 0
     assert normalized["llm_call_count"] == 1
     assert validate_frozen_output(normalized) == []
+
+
+def test_system_dataset_contract_preserves_expected_evidence_status():
+    case = SystemEvaluationCase.from_raw(
+        {
+            "id": "case_1",
+            "question": "Do I have enough money?",
+            "expected_evidence_status": "insufficient_user_facts",
+        },
+        fallback_id="case_1",
+    )
+
+    assert case.expected_evidence_status == "insufficient_user_facts"
+    assert case.to_json()["expected_evidence_status"] == "insufficient_user_facts"

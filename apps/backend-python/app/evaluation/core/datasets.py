@@ -11,6 +11,9 @@ from app.evaluation.core.schemas import (
     DIRECT_ANSWER,
     NO_EVIDENCE,
     REFUSAL,
+    CANONICAL_TOOL_ACTION_LABELS,
+    CANONICAL_REFLECTION_VERDICTS,
+    CANONICAL_NEXT_ACTIONS,
     EvaluationCase,
     ValidationIssue,
 )
@@ -27,7 +30,6 @@ EVIDENCE_FIRST_MARKERS = [
     "generated from local gov.uk extraction",
 ]
 PARAPHRASE_COMPATIBLE_TYPES = {"paraphrase", "formal_paraphrase"}
-
 
 def load_jsonl_cases(path: Path, *, limit: int | None = None) -> list[EvaluationCase]:
     cases: list[EvaluationCase] = []
@@ -217,10 +219,34 @@ def validate_expected_workflow_labels(
 ) -> None:
     if not case.expected_tool and require_workflow:
         add_issue(issues, "warning", case, "expected_tool", "Expected tool/action label is missing.")
+    elif case.expected_tool and case.expected_tool not in CANONICAL_TOOL_ACTION_LABELS:
+        add_issue(
+            issues,
+            "error",
+            case,
+            "expected_tool",
+            "Expected tool/action must be one of: " + ", ".join(sorted(CANONICAL_TOOL_ACTION_LABELS)),
+        )
     if not case.expected_reflection_verdict and require_workflow:
         add_issue(issues, "warning", case, "expected_reflection_verdict", "Expected reflection verdict is missing.")
+    elif case.expected_reflection_verdict and case.expected_reflection_verdict not in CANONICAL_REFLECTION_VERDICTS:
+        add_issue(
+            issues,
+            "error",
+            case,
+            "expected_reflection_verdict",
+            "Expected reflection verdict must be one of: " + ", ".join(sorted(CANONICAL_REFLECTION_VERDICTS)),
+        )
     if not case.expected_next_action and require_workflow:
         add_issue(issues, "warning", case, "expected_next_action", "Expected next action is missing.")
+    elif case.expected_next_action and case.expected_next_action not in CANONICAL_NEXT_ACTIONS:
+        add_issue(
+            issues,
+            "error",
+            case,
+            "expected_next_action",
+            "Expected next action must be one of: " + ", ".join(sorted(CANONICAL_NEXT_ACTIONS)),
+        )
 
 
 def build_validation_result(

@@ -124,15 +124,13 @@ def workflow_decision_correct(*, case: EvaluationCase, record: dict[str, Any]) -
 def tool_selection_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
     if record.get("system") != SYSTEM_AGENTIC_RAG or not case.expected_tool:
         return None
-    state = dict(record.get("agent_state") or {})
-    return state.get("selected_tool") == case.expected_tool
+    return actual_evaluation_tool(record) == case.expected_tool
 
 
 def reflection_decision_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
     if record.get("system") != SYSTEM_AGENTIC_RAG or not case.expected_reflection_verdict:
         return None
-    state = dict(record.get("agent_state") or {})
-    return (state.get("reflection_verdict") or state.get("critic_verdict")) == case.expected_reflection_verdict
+    return actual_evaluation_reflection(record) == case.expected_reflection_verdict
 
 
 def next_action_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
@@ -145,8 +143,7 @@ def next_action_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool
 def evidence_status_correct(*, case: EvaluationCase, record: dict[str, Any]) -> bool | None:
     if record.get("system") != SYSTEM_AGENTIC_RAG or not case.expected_evidence_status:
         return None
-    state = dict(record.get("agent_state") or {})
-    return (state.get("evidence_gate_verdict") or state.get("evidence_sufficiency")) == case.expected_evidence_status
+    return actual_evaluation_evidence_status(record) == case.expected_evidence_status
 
 
 def false_approve(*, case: EvaluationCase, agent_state: dict[str, Any]) -> bool | None:
@@ -155,6 +152,54 @@ def false_approve(*, case: EvaluationCase, agent_state: dict[str, Any]) -> bool 
     if not expected:
         return None
     return actual == "approve" and expected != "approve"
+
+
+def actual_evaluation_tool(record: dict[str, Any]) -> str | None:
+    """Map runtime implementation tools to the dataset's behavioural labels."""
+    state = dict(record.get("agent_state") or {})
+    answer_type = str(record.get("answer_type") or "")
+    next_action = state.get("next_action")
+    if answer_type == "clarification" or next_action == "ask_clarification":
+        return "clarification"
+    if answer_type in {REFUSAL, NO_EVIDENCE} or next_action == "refuse":
+        return "refusal"
+    selected = state.get("selected_tool")
+    return "refusal" if selected == "scope_policy" else selected
+
+
+def actual_evaluation_reflection(record: dict[str, Any]) -> str | None:
+    """Represent deterministic gates as behavioural reflection decisions."""
+    state = dict(record.get("agent_state") or {})
+    actual = state.get("reflection_verdict") or state.get("critic_verdict")
+    if actual and actual != "not_run":
+        return str(actual)
+    gate = state.get("evidence_gate_verdict")
+    answer_type = str(record.get("answer_type") or "")
+    if gate == "clarify" or answer_type == "clarification":
+        return "clarify"
+    if gate == "no_evidence" or answer_type == NO_EVIDENCE:
+        return "refuse_no_evidence"
+    if gate == "refuse" or answer_type == REFUSAL:
+        return "refuse"
+    return None
+
+
+def actual_evaluation_evidence_status(record: dict[str, Any]) -> str | None:
+    """Prefer semantic evidence status over graph routing verdicts."""
+    state = dict(record.get("agent_state") or {})
+    gate = state.get("evidence_gate_verdict")
+    sufficiency = state.get("evidence_sufficiency")
+    if gate == "clarify":
+        return "insufficient_user_facts"
+    if gate == "refuse":
+        scope = dict(state.get("query_plan") or {}).get("scope_decision") or {}
+        if scope.get("scope") == "unsafe_request":
+            return "unsafe_request"
+        if scope.get("scope") == "unsupported_request":
+            return "insufficient_evidence"
+    if gate == "no_evidence":
+        return "insufficient_evidence"
+    return str(sufficiency) if sufficiency else (str(gate) if gate else None)
 
 
 def agent_step_count(*, record: dict[str, Any]) -> int | None:
