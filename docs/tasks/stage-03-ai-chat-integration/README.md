@@ -14,7 +14,13 @@ Stage 03 当前以前端用户流程和界面数据为核心。BFF 与 Python �
 
 目标分支：`stage/03-ai-chat-integration`。
 
-当前工作区已重命名为 `stage/03-ai-chat-integration`。该分支与旧 `stage-03-ai-chat-integration` 指向同一提交，不存在待合并 commit；后续统一以 `stage/03-ai-chat-integration` 为标准工作分支。原本混合在 Stage 08 命名下的前端、BFF、固定开发用户和 AI 集成工作继续按 Stage 03 管理；已有 Stage 08 evaluation 文件保持原目录，不在本次重命名中移动或删除。
+当前工作区统一使用 `stage/03-ai-chat-integration`。前端、BFF、Agent workflow evaluation、corrective routing 与 conditional rewrite retrieval 均归入 Stage 03 管理，相关记录保存在本目录的专题子目录中。
+
+Stage 03 专题记录：
+
+- `agent-workflow-evaluation/`：Agent 1、Reflection Agent、客观事实准确率及论文 Table 5.4 评估。
+- `corrective-agent-routing/`：route 错误诊断、反馈归因与受限重试流程。
+- `conditional-rewrite-retrieval/`：条件式 query rewrite、检索融合与 no-harm 评估。
 
 ## 范围
 

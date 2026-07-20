@@ -1,4 +1,4 @@
-# Safety Reflection Evaluation: Isolated Replay and Three-Agent Workflow
+# Stage 03 Safety Reflection Evaluation: Isolated Replay and Three-Agent Workflow
 
 ## Purpose
 

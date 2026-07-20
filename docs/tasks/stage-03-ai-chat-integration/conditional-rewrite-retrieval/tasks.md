@@ -1,13 +1,13 @@
-# Stage 10 Tasks
+# Stage 03 Conditional Rewrite Retrieval Tasks
 
 Overall task: make Agent 1 rewriting conditional, fused, measurable, and
 non-harmful.
 
 ## Current Baseline
 
-- [x] Inspect Stage 09 results and historical D1 runs.
+- [x] Inspect the Stage 03 corrective-routing results and historical D1 runs.
 - [x] Inspect Agent 1, production retrieval, D1 comparator, scoring, and reports.
-- [x] Freeze the baseline and create Stage 10 kickoff documents.
+- [x] Freeze the baseline and create the Stage 03 conditional-rewrite task documents.
 
 ## Conditional Rewrite
 

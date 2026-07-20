@@ -1,4 +1,4 @@
-# Agent 1 Conditional Rewrite Result
+# Stage 03 Agent 1 Conditional Rewrite Result
 
 Run ID: `agent1_rewrite_conditional_v1`
 

@@ -1,4 +1,4 @@
-# Stage 09 Tasks
+# Stage 03 Corrective Agent Routing Tasks
 
 Overall task: implement bounded, evidence-based corrective routing for Agentic
 RAG without weakening the accepted-evidence boundary.
@@ -8,7 +8,7 @@ RAG without weakening the accepted-evidence boundary.
 - [x] Inspect repository and dirty-worktree state.
 - [x] Inspect current Agent v2 graph, contracts, retrieval tools, and tests.
 - [x] Define the scoped-retrieval and diagnostic-fallback architecture.
-- [x] Create Stage 09 kickoff documents.
+- [x] Create the Stage 03 corrective-routing task documents.
 
 ## Contracts and Policies
 

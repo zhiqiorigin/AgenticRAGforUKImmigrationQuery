@@ -1,4 +1,4 @@
-# Stage 09 Plan
+# Stage 03 Corrective Agent Routing Plan
 
 ## Approach
 
@@ -48,4 +48,3 @@ termination, and traceable state invalidation.
 cd apps/backend-python
 python -m pytest tests/test_agent_v2_architecture.py tests/test_agent_v2_supervisor.py tests/test_agent_workflow_contracts.py
 ```
-

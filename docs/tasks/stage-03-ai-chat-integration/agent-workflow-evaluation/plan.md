@@ -1,4 +1,4 @@
-# Stage 08 Plan
+# Stage 03 Agent Workflow Evaluation Plan
 
 ## Approach
 

@@ -1,4 +1,4 @@
-# Stage 10 Plan
+# Stage 03 Conditional Rewrite Retrieval Plan
 
 ## Workstream 1: Conditional Rewrite
 

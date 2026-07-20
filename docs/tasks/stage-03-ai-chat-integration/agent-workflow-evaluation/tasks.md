@@ -1,4 +1,4 @@
-# Stage 08 Tasks
+# Stage 03 Agent Workflow Evaluation Tasks
 
 Overall task: maintain a reproducible, clearly separated evaluation for Agent 1
 and Safety Reflection, with integrated workflow runs retained only as diagnostics.

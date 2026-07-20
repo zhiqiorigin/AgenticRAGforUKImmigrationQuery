@@ -1,4 +1,4 @@
-# Final Metrics Contract
+# Stage 03 Agent Workflow Final Metrics Contract
 
 The evaluation reports separate Agent capabilities; it does not collapse them
 into a single opaque Agentic score.

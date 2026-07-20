@@ -1,4 +1,4 @@
-# Stage 08 Upload Notes
+# Stage 03 Agent Workflow Evaluation Upload Notes
 
 ## Branch
 
@@ -10,7 +10,7 @@
 
 ## Suggested PR Title
 
-`Stage 08: evaluate Agent 1, Safety Reflection and workflow handoffs`
+`Stage 03: integrate and evaluate Agent workflow handoffs`
 
 ## Suggested PR Summary
 

@@ -1,4 +1,4 @@
-# Stage 09 Analysis
+# Stage 03 Corrective Agent Routing Analysis
 
 ## Scope Inspected
 
@@ -56,4 +56,3 @@ keeping answer Reflection independently testable.
 cd apps/backend-python
 python -m pytest tests/test_agent_v2_architecture.py tests/test_agent_v2_supervisor.py tests/test_agent_workflow_contracts.py
 ```
-

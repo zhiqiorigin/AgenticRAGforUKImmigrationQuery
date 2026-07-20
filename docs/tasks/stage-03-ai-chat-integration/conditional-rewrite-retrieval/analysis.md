@@ -1,4 +1,4 @@
-# Stage 10 Analysis
+# Stage 03 Conditional Rewrite Retrieval Analysis
 
 ## Scope Inspected
 
@@ -6,7 +6,7 @@
 - Retrieval plan and tool-queue construction.
 - Multi-query candidate fusion.
 - D1 live retrieval comparator, scoring, reports, and tests.
-- Stage 09 live-model results.
+- Stage 03 corrective-routing live-model results.
 
 ## Existing Behavior
 
@@ -41,4 +41,3 @@
 - PRF can amplify a wrong initial retrieval. Same-topic provenance alone is not
   sufficient, so repeated title/section terms and preservation checks are
   mandatory.
-

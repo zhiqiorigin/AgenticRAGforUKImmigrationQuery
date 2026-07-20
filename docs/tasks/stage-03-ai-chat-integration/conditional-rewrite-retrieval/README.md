@@ -1,4 +1,4 @@
-# Stage 10: Conditional Rewrite Retrieval
+# Stage 03: Conditional Rewrite Retrieval
 
 Date: 2026-07-20
 

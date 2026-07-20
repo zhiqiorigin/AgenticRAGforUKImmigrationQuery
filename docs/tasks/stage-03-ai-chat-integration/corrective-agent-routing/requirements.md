@@ -1,4 +1,4 @@
-# Stage 09 Requirements
+# Stage 03 Corrective Agent Routing Requirements
 
 ## Goal
 
@@ -55,4 +55,3 @@ Reflection contract into an overloaded workflow controller.
 - Free-form model selection of arbitrary tools or topics.
 - Passing rejected or global diagnostic candidates into answer generation.
 - Replacing the current D1/D2 thesis results before a new frozen evaluation.
-

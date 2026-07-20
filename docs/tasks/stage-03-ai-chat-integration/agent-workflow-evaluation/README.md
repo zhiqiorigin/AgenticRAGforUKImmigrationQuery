@@ -1,4 +1,4 @@
-# Stage 08: Agent Workflow Evaluation
+# Stage 03: Agent Workflow Evaluation
 
 Date: 2026-07-17
 
@@ -90,7 +90,7 @@ explicitly records that an independent second review has not yet occurred.
 
 Status: active on the existing dirty `stage/03-ai-chat-integration` worktree.
 Branch switching is deliberately deferred because it could overwrite unrelated
-Stage 03 and Stage 08 changes.
+Stage 03 changes.
 
 D2 v4 will preserve every D2 v3 row, split and label, then append 60 unseen
 fixtures derived from 20 previously unused evidence cases: 20 supported drafts,

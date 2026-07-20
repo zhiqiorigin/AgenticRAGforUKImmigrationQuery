@@ -1,4 +1,4 @@
-# Stage 09: Corrective Agent Routing
+# Stage 03: Corrective Agent Routing
 
 Date: 2026-07-20
 

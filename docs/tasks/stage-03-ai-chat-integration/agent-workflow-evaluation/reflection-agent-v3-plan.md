@@ -1,4 +1,4 @@
-# Reflection Agent v3 Execution Plan
+# Stage 03 Reflection Agent v3 Execution Plan
 
 Date: 2026-07-19
 
@@ -191,9 +191,9 @@ remain visible in the report rather than being hidden through label changes.
 ## Branch and Worktree Risk
 
 The shared worktree is currently on `stage/03-ai-chat-integration` and contains
-substantial uncommitted Stage 03 and Stage 08 work. Switching branches could
+substantial uncommitted Stage 03 work. Switching branches could
 overwrite unrelated changes, so this execution remains narrowly scoped to the
-existing Stage 08 and Python evaluation files. Branch separation must be handled
+existing Stage 03 and Python evaluation files. Branch separation must be handled
 at a later clean checkpoint.
 
 ## Execution Log

@@ -1,4 +1,4 @@
-# Reflection-to-Agent-2 Answer Revision Loop
+# Stage 03 Reflection-to-Agent-2 Answer Revision Loop
 
 Date: 2026-07-20
 
