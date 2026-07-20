@@ -73,3 +73,31 @@ Python `AgentState` 很丰富，包含 route selection、facts、reflection、ev
 - 隐藏过多 `agent_state` 会削弱 citations、clarification 和 reliability UX。
 - 如果 Python 还没有真实 token streaming，强行实现 streaming wrapper 可能只会增加复杂度。
 - 本地完整集成验证可能被数据库、vector index 或 model provider 可用性阻塞。
+
+## 2026-07-19：当前申请与 AI 上下文断点
+
+固定开发用户模式已经建立，基础链路 `frontend -> BFF -> Python Agent` 也已存在。当前最优先的缺口位于 Case 上下文，而不是用户认证或基础 chat route：
+
+- 前端 `useApplicationStore` 仍把完整 `CaseWorkflow` 持久化在浏览器本地，没有调用 BFF `/cases`。
+- 前端创建 conversation 时没有传入当前申请对应的 `caseId`。
+- 前端非流式和 SSE chat payload 都没有携带 `caseId`。
+- BFF 的 conversation DTO 和 chat DTO 已支持 `caseId`，`ChatService` 也已经能据此合并 Case facts，并把 Python 提取出的 facts 同步回 Case；现有能力尚未被前端接通。
+- BFF Case 与 Conversation 当前使用内存存储，重启服务后数据会丢失，但这不阻塞当前单用户端到端验证。
+- BFF `/chat/agentic/stream` 当前等待完整 Python 回答后再切片输出，并不是真正的上游 token streaming。
+
+### 两端 Case 模型边界
+
+前端 `CaseWorkflow` 包含字段、步骤、材料、proposal、版本和活动记录；BFF `VisaCase` 只包含路线、阶段、地点、家属、已知事实和缺失事实等紧凑 AI 上下文。首个接入切片不能把整个前端 workflow 强行塞进当前 BFF DTO。
+
+本阶段采用以下边界：
+
+- BFF Case 负责服务端 `caseId`、所有权和已确认的 AI 上下文。
+- 前端暂时继续负责完整 workflow、proposal 草稿、版本和材料等富状态。
+- 前端保存 BFF 返回的 Case ID，可直接作为本地 workflow ID，或增加明确的 `serverCaseId`；不能另外生成一个无法关联的 ID。
+- 首批只同步 BFF 已支持的核心字段：title、route、location、stage、dependants 和 confirmed `knownFacts`。
+- AI 提议和用户尚未确认的字段不能作为 confirmed facts 写入 BFF Case；它们仍先进入前端 proposal 审核。
+- 完整 workflow 的服务端持久化契约在端到端链路稳定后单独设计，不在首个切片中隐式扩展。
+
+### 下一项任务结论
+
+下一项实现是“Case context integration”：新增前端 Cases API adapter，创建/恢复当前 BFF Case，把该 ID 绑定到 conversation，并在所有 chat 请求中传递 `caseId`。完成后用一个真实问题验证：已确认申请事实进入 BFF -> BFF 合并上下文 -> Python 回答并提取事实 -> BFF 更新 Case -> 前端只生成待确认 proposal。

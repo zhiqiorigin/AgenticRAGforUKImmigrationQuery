@@ -1,8 +1,8 @@
 const SUGGESTIONS = [
   {
     icon: 'family',
-    title: '我想申请探索签证',
-    prompt: 'How much does a family visa cost?',
+    title: '我还不确定适合哪种签证',
+    prompt: 'I am not sure which UK visa route fits my situation. What information do you need from me?',
   },
   {
     icon: 'briefcase',

@@ -7,6 +7,14 @@ from app.core.agent_v2.graph.nodes.query_understanding import QueryUnderstanding
 from app.core.agent_v2.graph.nodes.simple_retrieval_planning import SimpleRetrievalPlanningNode
 from app.core.agent_v2.graph.nodes.scope_decision import ScopeDecisionNode, ScopeResponseNode
 from app.core.agent_v2.graph.nodes.final_response import FinalResponseNode
+from app.core.agent_v2.graph.nodes.retrieval_reflection import (
+    RetrievalReflectionNode,
+    corrective_failure_response,
+    prepare_corrective_retrieval_retry,
+    prepare_global_diagnostic,
+    prepare_route_retry,
+)
+from app.core.agent_v2.agents import RetrievalReflectionAgent
 from app.core.agent_v2.graph.nodes.tool_execution import (
     advance_tool_queue,
     assemble_retrieval_bundle,
@@ -15,6 +23,8 @@ from app.core.agent_v2.graph.nodes.tool_execution import (
 from app.core.agent_v2.graph.nodes.tool_dispatch import ToolDispatchNode
 from app.core.agent_v2.graph.routes import (
     route_after_evidence_review,
+    route_after_assembly,
+    route_after_retrieval_reflection,
     route_after_scope_decision,
     route_after_tool_execution,
     route_after_understanding,
@@ -48,9 +58,18 @@ class AgentV2Graph:
         builder.add_node("advance_tool_queue", advance_tool_queue)
         builder.add_node("assemble_retrieval", assemble_retrieval_bundle)
         builder.add_node("evidence_review", EvidenceReviewNode())
+        builder.add_node(
+            "retrieval_reflection",
+            RetrievalReflectionNode(
+                agent=RetrievalReflectionAgent(llm_service=critic_agent.llm_service)
+            ),
+        )
         builder.add_node("evidence_answer", evidence_answer_agent)
         builder.add_node("critic", critic_agent)
-        builder.add_node("prepare_retrieval_retry", self._prepare_retrieval_retry)
+        builder.add_node("prepare_global_diagnostic", prepare_global_diagnostic)
+        builder.add_node("prepare_route_retry", prepare_route_retry)
+        builder.add_node("prepare_corrective_retrieval_retry", prepare_corrective_retrieval_retry)
+        builder.add_node("corrective_failure_response", corrective_failure_response)
         builder.add_node("prepare_answer_revision", self._prepare_answer_revision)
         builder.add_node("final_response", FinalResponseNode())
 
@@ -73,12 +92,34 @@ class AgentV2Graph:
             route_after_tool_execution,
             {"plan_tool": "tool_dispatch", "assemble": "assemble_retrieval"},
         )
-        builder.add_edge("assemble_retrieval", "evidence_review")
+        builder.add_conditional_edges(
+            "assemble_retrieval",
+            route_after_assembly,
+            {"review": "evidence_review", "reflect": "retrieval_reflection"},
+        )
         builder.add_conditional_edges(
             "evidence_review",
             route_after_evidence_review,
-            {"answer": "evidence_answer", "retry": "prepare_retrieval_retry", "finish": "final_response"},
+            {
+                "answer": "evidence_answer",
+                "diagnose": "prepare_global_diagnostic",
+                "corrective_finish": "corrective_failure_response",
+                "finish": "final_response",
+            },
         )
+        builder.add_edge("prepare_global_diagnostic", "tool_dispatch")
+        builder.add_conditional_edges(
+            "retrieval_reflection",
+            route_after_retrieval_reflection,
+            {
+                "reroute": "prepare_route_retry",
+                "retry_retrieval": "prepare_corrective_retrieval_retry",
+                "finish": "corrective_failure_response",
+            },
+        )
+        builder.add_edge("prepare_route_retry", "query_understanding")
+        builder.add_edge("prepare_corrective_retrieval_retry", "tool_dispatch")
+        builder.add_edge("corrective_failure_response", "final_response")
         builder.add_edge("evidence_answer", "critic")
         builder.add_conditional_edges(
             "critic",
@@ -88,7 +129,6 @@ class AgentV2Graph:
                 "finish": "final_response",
             },
         )
-        builder.add_edge("prepare_retrieval_retry", "query_understanding")
         builder.add_edge("prepare_answer_revision", "evidence_answer")
         builder.add_edge("final_response", END)
         return builder.compile()
@@ -99,7 +139,9 @@ class AgentV2Graph:
         *,
         context: AgentV2RuntimeContext,
     ) -> AgentV2GraphState:
-        return await self.graph.ainvoke(state, context=context, config={"recursion_limit": 20})
+        # A failed scoped pass can add one diagnostic pass and one bounded
+        # corrective pass; each queued tool consumes several graph steps.
+        return await self.graph.ainvoke(state, context=context, config={"recursion_limit": 50})
 
     def _prepare_retrieval_retry(self, state: AgentV2GraphState) -> dict:
         count = state.get("retrieval_retry_count", 0) + 1

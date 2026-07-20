@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 
-from app.evaluation.core.aggregation import build_chapter5_summary
+from app.evaluation.core.aggregation import (
+    build_chapter5_summary,
+    summarize_objective_accuracy_by_category,
+)
 from app.evaluation.core.commands import build_chapter5_report
 from app.evaluation.core.scoring import score_outputs
 from app.evaluation.core.schemas import EvaluationCase
@@ -71,28 +74,23 @@ def test_chapter5_scoring_and_tables_cover_expected_sections():
     assert scored[0]["automatic_metrics"]["evidence_status_correct"] is True
     assert scored[0]["automatic_metrics"]["retrieval_retry_used"] is True
     assert scored[0]["automatic_metrics"]["revision_used"] is False
-    assert summary["agentic_workflow"]["agentic_rag"]["tool_selection_accuracy"] == 1.0
-    assert summary["agentic_workflow"]["agentic_rag"]["retry_rate"] == 1.0
     assert set(tables) == {
         "table_5_1_metric_map",
-        "table_5_2a_retrieval_only",
-        "table_5_2b_fee_accuracy",
-        "table_5_3_ragas_grounding",
-        "table_5_4_response_control",
-        "table_5_5_agentic_workflow",
-        "table_5_6_robustness",
-        "table_5_7_efficiency",
+        "table_5_2_retrieval_only",
+        "table_5_3a_objective_accuracy",
+        "table_5_3b_ragas_grounding",
+        "table_5_5_efficiency",
     }
 
 
-def test_fee_accuracy_scoring_requires_fee_facts():
+def test_objective_accuracy_scoring_normalizes_single_numeric_answer():
     case = EvaluationCase.from_raw(
         {
-            "id": "fee_case_1",
-            "question": "How much is the application fee?",
-            "intent": "fees",
+            "id": "objective_case_1",
+            "question": "How much is the application fee? Reply with one number only.",
             "acceptable_answer_type": "direct_answer",
-            "gold_answer_points": ["The fee is GBP 3,226."],
+            "objective_answer_type": "number",
+            "gold_answer": "3226",
             "gold_sources": [
                 {
                     "url": "https://www.gov.uk/example",
@@ -100,14 +98,14 @@ def test_fee_accuracy_scoring_requires_fee_facts():
                 }
             ],
         },
-        fallback_id="fee_case_1",
+        fallback_id="objective_case_1",
     )
 
     scored = score_outputs(
         cases=[case],
         records=[
             {
-                "case_id": "fee_case_1",
+                "case_id": "objective_case_1",
                 "system": "agentic_rag",
                 "answer": "The fee is 3,226.",
                 "answer_type": "direct_answer",
@@ -116,8 +114,111 @@ def test_fee_accuracy_scoring_requires_fee_facts():
         ],
     )
 
-    assert scored[0]["automatic_metrics"]["fee_exact_match"] is True
-    assert scored[0]["automatic_metrics"]["fee_fact_recall"] == 1.0
+    assert scored[0]["automatic_metrics"]["objective_answer_correct"] is True
+    assert scored[0]["automatic_metrics"]["objective_response_valid"] is True
+
+
+def test_objective_accuracy_rejects_multiple_conflicting_numbers():
+    case = EvaluationCase.from_raw(
+        {
+            "id": "objective_case_2",
+            "question": "How many weeks? Reply with one number only.",
+            "objective_answer_type": "number",
+            "gold_answer": "3",
+            "gold_sources": [
+                {
+                    "url": "https://www.gov.uk/example",
+                    "supporting_snippet": "The decision usually takes 3 weeks.",
+                }
+            ],
+        },
+        fallback_id="objective_case_2",
+    )
+    scored = score_outputs(
+        cases=[case],
+        records=[
+            {
+                "case_id": case.id,
+                "system": "agentic_rag",
+                "answer": "It may take 3 or 8 weeks.",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            }
+        ],
+    )
+    metrics = scored[0]["automatic_metrics"]
+    assert metrics["objective_response_valid"] is False
+    assert metrics["objective_answer_correct"] is False
+
+
+def test_objective_accuracy_ignores_numeric_citation_marker():
+    case = EvaluationCase.from_raw(
+        {
+            "id": "objective_case_3",
+            "question": "How many months? Reply with one number only.",
+            "objective_answer_type": "number",
+            "gold_answer": "6",
+            "gold_sources": [
+                {
+                    "url": "https://www.gov.uk/example",
+                    "supporting_snippet": "The usual stay is 6 months.",
+                }
+            ],
+        },
+        fallback_id="objective_case_3",
+    )
+
+    scored = score_outputs(
+        cases=[case],
+        records=[
+            {
+                "case_id": case.id,
+                "system": "hybrid_rerank_rag",
+                "answer": "[4] GOV.UK source\nThe usual stay is 6 months.",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            }
+        ],
+    )
+
+    metrics = scored[0]["automatic_metrics"]
+    assert metrics["objective_response_valid"] is True
+    assert metrics["objective_answer_correct"] is True
+
+
+def test_objective_accuracy_can_be_summarized_by_topic():
+    rows = summarize_objective_accuracy_by_category(
+        [
+            {
+                "system": "rag_baseline",
+                "category": "work-visas",
+                "automatic_metrics": {
+                    "objective_answer_correct": True,
+                    "objective_response_valid": True,
+                },
+            },
+            {
+                "system": "rag_baseline",
+                "category": "work-visas",
+                "automatic_metrics": {
+                    "objective_answer_correct": False,
+                    "objective_response_valid": True,
+                },
+            },
+        ]
+    )
+
+    assert rows == [
+        {
+            "system": "rag_baseline",
+            "category": "work-visas",
+            "case_count": 2,
+            "correct_count": 1,
+            "objective_accuracy": 0.5,
+            "valid_count": 2,
+            "valid_response_rate": 1.0,
+        }
+    ]
 
 
 def test_agentic_scoring_normalizes_runtime_gate_contracts():
@@ -213,8 +314,8 @@ def test_chapter5_report_builder_writes_tables_and_html(tmp_path):
     run_root = tmp_path / "chapter5" / "run_1"
     scored_dir = run_root / "scored_outputs" / "e1"
     scored_dir.mkdir(parents=True)
-    fee_dir = run_root / "scored_outputs" / "fee"
-    fee_dir.mkdir(parents=True)
+    objective_dir = run_root / "scored_outputs" / "objective"
+    objective_dir.mkdir(parents=True)
     judge_dir = run_root / "judges" / "e1_citation"
     judge_dir.mkdir(parents=True)
     ragas_dir = run_root / "ragas" / "e1"
@@ -241,16 +342,15 @@ def test_chapter5_report_builder_writes_tables_and_html(tmp_path):
         }
     ]
     (scored_dir / "scored_outputs.json").write_text(json.dumps(scored), encoding="utf-8")
-    (fee_dir / "scored_outputs.json").write_text(
+    (objective_dir / "scored_outputs.json").write_text(
         json.dumps(
             [
                 {
-                    "case_id": "fee_case_1",
+                    "case_id": "objective_case_1",
                     "system": "agentic_rag",
                     "automatic_metrics": {
-                        "fee_exact_match": True,
-                        "fee_fact_recall": 1.0,
-                        "unsupported_answer": False,
+                        "objective_answer_correct": True,
+                        "objective_response_valid": True,
                     },
                 }
             ]
@@ -341,7 +441,7 @@ def test_chapter5_report_builder_writes_tables_and_html(tmp_path):
     assert (report_dir / "evaluation_summary.json").exists()
     summary = json.loads((report_dir / "evaluation_summary.json").read_text(encoding="utf-8"))
     assert "direct_answer_quality" not in summary
-    assert summary["fee_accuracy"]["agentic_rag"]["fee_exact_match_rate"] == 1.0
+    assert summary["objective_accuracy"]["agentic_rag"]["objective_accuracy"] == 1.0
     assert summary["retrieval_only"]["dense_vector_retrieval"]["precision_at_3"] == 0.3333
     assert summary["retrieval_only"]["hybrid_candidates_retrieval"]["recall_at_3"] == 0.5
     assert summary["retrieval_only"]["dense_vector_retrieval"]["recall_at_10"] == 1.0
@@ -350,9 +450,9 @@ def test_chapter5_report_builder_writes_tables_and_html(tmp_path):
     assert summary["ragas_grounding"]["rag_baseline"]["context_precision"] == 0.8
     assert (report_dir / "report.html").exists()
     assert (report_dir / "tables" / "table_5_1_metric_map.csv").exists()
-    assert (report_dir / "tables" / "table_5_2a_retrieval_only.csv").exists()
+    assert (report_dir / "tables" / "table_5_2_retrieval_only.csv").exists()
     assert not (report_dir / "tables" / "table_5_2b_hybrid_evidence_selection.csv").exists()
-    assert (report_dir / "tables" / "table_5_2b_fee_accuracy.csv").exists()
+    assert (report_dir / "tables" / "table_5_3a_objective_accuracy.csv").exists()
     assert not (report_dir / "tables" / "table_5_2b_end_to_end_answer.csv").exists()
-    assert (report_dir / "tables" / "table_5_6_robustness.csv").exists()
-    assert (report_dir / "tables" / "table_5_7_efficiency.csv").exists()
+    assert not (report_dir / "tables" / "table_5_6_robustness.csv").exists()
+    assert (report_dir / "tables" / "table_5_5_efficiency.csv").exists()

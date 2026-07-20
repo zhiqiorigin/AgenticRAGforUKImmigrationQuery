@@ -6,6 +6,7 @@ from app.core.agent_v2.contracts.decisions import (
     ReflectionDecision,
     ReflectionVerdict,
     ScopeRouteDecision,
+    ValidatedRevisionFeedback,
 )
 from app.core.agent_v2.contracts.agent_io import AgentIORecord, AgentName
 from app.core.agent_v2.contracts.evidence import (
@@ -28,6 +29,20 @@ from app.core.agent_v2.contracts.plans import (
     RetrievalTarget,
 )
 from app.core.agent_v2.runtime.tracing import ToolCallTrace
+from app.core.agent_v2.contracts.workflow import (
+    AcceptedEvidenceV1,
+    Agent2HandoffV1,
+    CitationReferenceV1,
+    RetrievalReflectionDecisionV1,
+    RetrievalReflectionVerdict,
+    FeedbackTarget,
+    RouteRewriteDecisionV1,
+    SafetyReflectionDecisionV1,
+    SafetyReflectionAuditV1,
+    accepted_evidence_payload,
+    citation_reference_payload,
+    normalize_reflection_payload,
+)
 
 __all__ = [
     "AnswerType",
@@ -40,6 +55,7 @@ __all__ = [
     "ReflectionDecision",
     "ReflectionVerdict",
     "ScopeRouteDecision",
+    "ValidatedRevisionFeedback",
     "DraftAnswer",
     "EvidencePack",
     "EvidenceGap",
@@ -55,4 +71,16 @@ __all__ = [
     "RetrievalTarget",
     "RuleEvidence",
     "ToolCallTrace",
+    "AcceptedEvidenceV1",
+    "Agent2HandoffV1",
+    "CitationReferenceV1",
+    "RetrievalReflectionDecisionV1",
+    "RetrievalReflectionVerdict",
+    "FeedbackTarget",
+    "RouteRewriteDecisionV1",
+    "SafetyReflectionDecisionV1",
+    "SafetyReflectionAuditV1",
+    "accepted_evidence_payload",
+    "citation_reference_payload",
+    "normalize_reflection_payload",
 ]

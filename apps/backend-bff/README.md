@@ -10,9 +10,20 @@ The BFF provides a stable frontend-facing API and proxies requests to the Python
 
 ```env
 PORT=3001
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 PYTHON_BACKEND_URL=http://localhost:8000
-PYTHON_BACKEND_TIMEOUT_MS=30000
+PYTHON_BACKEND_TIMEOUT_MS=120000
+DEV_SINGLE_USER_MODE=true
+DEFAULT_USER_ID=00000000-0000-4000-8000-000000000001
 ```
+
+In development single-user mode, the BFF ignores client-supplied identity
+headers and injects `DEFAULT_USER_ID` for every request. Set
+`DEV_SINGLE_USER_MODE=false` only after a token-based identity provider is
+configured; until then protected requests fail with `401 Unauthorized`.
+
+`CORS_ORIGINS` is a comma-separated allowlist. The development defaults allow
+the Vite frontend on both `localhost:5173` and `127.0.0.1:5173`.
 
 ## Run
 

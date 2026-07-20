@@ -20,16 +20,14 @@ from app.evaluation.core.schemas import (
 
 
 DATASET_E1 = "e1"
-DATASET_FEE = "fee"
+DATASET_OBJECTIVE = "objective"
 DATASET_E2 = "e2"
-DATASET_E3 = "e3"
 EVIDENCE_FIRST_MARKERS = [
     "question written after selecting",
     "source snippets first",
     "selecting official source snippets first",
     "generated from local gov.uk extraction",
 ]
-PARAPHRASE_COMPATIBLE_TYPES = {"paraphrase", "formal_paraphrase"}
 
 def load_jsonl_cases(path: Path, *, limit: int | None = None) -> list[EvaluationCase]:
     cases: list[EvaluationCase] = []
@@ -62,12 +60,10 @@ def validate_dataset(
         validate_common_case(case=case, issues=issues)
         if dataset_role == DATASET_E1:
             validate_e1_case(case=case, issues=issues)
-        elif dataset_role == DATASET_FEE:
-            validate_fee_case(case=case, issues=issues)
+        elif dataset_role == DATASET_OBJECTIVE:
+            validate_objective_case(case=case, issues=issues)
         elif dataset_role == DATASET_E2:
             validate_e2_case(case=case, issues=issues)
-        elif dataset_role == DATASET_E3:
-            validate_e3_case(case=case, base_ids=base_ids, issues=issues)
         else:
             issues.append(
                 ValidationIssue(
@@ -125,16 +121,55 @@ def validate_e1_case(*, case: EvaluationCase, issues: list[ValidationIssue]) -> 
     validate_expected_workflow_labels(case=case, issues=issues, require_workflow=False)
 
 
-def validate_fee_case(*, case: EvaluationCase, issues: list[ValidationIssue]) -> None:
+def validate_objective_case(*, case: EvaluationCase, issues: list[ValidationIssue]) -> None:
     if case.acceptable_answer_type != DIRECT_ANSWER:
-        add_issue(issues, "warning", case, "acceptable_answer_type", "Fee set should normally contain direct-answer cases.")
-    if case.intent != "fees" and "fee" not in {tag.lower() for tag in case.tags}:
-        add_issue(issues, "warning", case, "intent", "Fee set case should use fees intent or a fee tag.")
-    if len(case.gold_sources) != 1:
-        add_issue(issues, "error", case, "gold_sources", "Fee set case must contain exactly one price/free gold source.")
-    validate_gold_answer_points(case=case, issues=issues)
+        add_issue(
+            issues,
+            "error",
+            case,
+            "acceptable_answer_type",
+            "Objective accuracy cases must use direct_answer.",
+        )
+    supported_types = {"number", "boolean", "choice", "short_text"}
+    if case.objective_answer_type not in supported_types:
+        add_issue(
+            issues,
+            "error",
+            case,
+            "objective_answer_type",
+            "Objective answer type must be one of: boolean, choice, number, short_text.",
+        )
+    if case.gold_answer is None or not case.gold_answer.strip():
+        add_issue(
+            issues,
+            "error",
+            case,
+            "gold_answer",
+            "Objective accuracy case must define a non-empty gold_answer.",
+        )
+    if case.objective_answer_type == "choice":
+        if set(case.objective_options) != {"A", "B", "C", "D"}:
+            add_issue(
+                issues,
+                "error",
+                case,
+                "options",
+                "Choice case must define exactly A, B, C and D.",
+            )
+        if any(not value.strip() for value in case.objective_options.values()):
+            add_issue(issues, "error", case, "options", "Choice options must be non-empty.")
+        if str(case.gold_answer).upper() not in case.objective_options:
+            add_issue(
+                issues,
+                "error",
+                case,
+                "gold_answer",
+                "Choice gold_answer must identify one of the four options.",
+            )
+        normalized_options = {normalize_label(value) for value in case.objective_options.values()}
+        if len(normalized_options) != len(case.objective_options):
+            add_issue(issues, "error", case, "options", "Choice option texts must be unique.")
     validate_govuk_gold_sources(case=case, issues=issues)
-    validate_expected_workflow_labels(case=case, issues=issues, require_workflow=False)
 
 
 def validate_e2_case(*, case: EvaluationCase, issues: list[ValidationIssue]) -> None:
@@ -152,30 +187,6 @@ def validate_e2_case(*, case: EvaluationCase, issues: list[ValidationIssue]) -> 
     if case.acceptable_answer_type == DIRECT_ANSWER:
         validate_gold_answer_points(case=case, issues=issues)
     validate_expected_workflow_labels(case=case, issues=issues, require_workflow=True)
-
-
-def validate_e3_case(
-    *,
-    case: EvaluationCase,
-    base_ids: set[str],
-    issues: list[ValidationIssue],
-) -> None:
-    if not case.base_case_id:
-        add_issue(issues, "error", case, "base_case_id", "Robustness case must reference a base case.")
-    elif base_ids and case.base_case_id not in base_ids:
-        add_issue(issues, "error", case, "base_case_id", "Base case id is not present in the provided E1 dataset.")
-    if not case.perturbation_type:
-        add_issue(issues, "error", case, "perturbation_type", "Robustness case must include perturbation_type.")
-    elif case.perturbation_type not in PARAPHRASE_COMPATIBLE_TYPES:
-        add_issue(
-            issues,
-            "warning",
-            case,
-            "perturbation_type",
-            "This thesis design reports paraphrase robustness only; this row should be filtered or rebuilt.",
-        )
-    validate_gold_answer_points(case=case, issues=issues)
-    validate_govuk_gold_sources(case=case, issues=issues)
 
 
 def validate_gold_answer_points(*, case: EvaluationCase, issues: list[ValidationIssue]) -> None:
@@ -359,3 +370,7 @@ def display(value: Any) -> str:
     if value is None:
         return "N/A"
     return str(value).replace("|", "\\|")
+
+
+def normalize_label(value: str) -> str:
+    return " ".join(str(value).lower().split())

@@ -60,6 +60,65 @@ def test_title_boost_maps_visitor_visa_toward_standard_visitor():
     assert standard_visitor_boost > unrelated_boost
 
 
+def test_rrf_is_normalized_and_has_a_bounded_default_contribution():
+    reranker = RetrievalReranker()
+
+    assert reranker._normalized_rrf_score(1, 1) == pytest.approx(1.0)
+    assert reranker._normalized_rrf_score(None, None) == 0.0
+
+    without_ranks = reranker.score(
+        query="How long can I stay?",
+        title="How long you can stay",
+        distance=0.30,
+        vector_rank=None,
+        bm25_rank=None,
+        bm25_score=4.8,
+        content="You can stay for a limited period.",
+    )
+    rank_eighteen_in_both_channels = reranker.score(
+        query="How long can I stay?",
+        title="How long you can stay",
+        distance=0.30,
+        vector_rank=18,
+        bm25_rank=18,
+        bm25_score=4.8,
+        content="You can stay for a limited period.",
+    )
+
+    assert rank_eighteen_in_both_channels - without_ranks == pytest.approx(0.0626, abs=0.0001)
+    assert rank_eighteen_in_both_channels - without_ranks <= 0.08
+
+
+def test_rrf_weight_can_be_disabled_by_retrieval_profile():
+    reranker = RetrievalReranker()
+    profile = SimpleNamespace(
+        vector_weight=0.7,
+        bm25_weight=0.2,
+        rrf_weight=0.0,
+        metadata_weight=1.0,
+        passage_weight=1.0,
+    )
+
+    with_ranks = reranker.score(
+        query="How long can I stay?",
+        title="How long you can stay",
+        distance=0.30,
+        vector_rank=1,
+        bm25_rank=1,
+        bm25_score=4.8,
+        retrieval_profile=profile,
+    )
+    without_ranks = reranker.score(
+        query="How long can I stay?",
+        title="How long you can stay",
+        distance=0.30,
+        bm25_score=4.8,
+        retrieval_profile=profile,
+    )
+
+    assert with_ranks == without_ranks
+
+
 def test_query_expansion_covers_right_to_work_and_medical_visitor_queries():
     right_to_work = expand_retrieval_query(
         "Can a British or Irish passport be expired and still prove right to work?"
@@ -313,6 +372,25 @@ def test_retrieval_profile_limits_override_default_stage_limits():
     assert service._profile_limit(profile, "vector_candidate_limit", 30) == 11
     assert service._profile_limit(profile, "bm25_candidate_limit", 40) == 13
     assert service._profile_limit(profile, "rerank_limit", 8) == 3
+
+
+def test_final_selection_does_not_backfill_from_below_rerank_limit():
+    inside_rejected = _retrieval_result("inside-rejected", "https://www.gov.uk/inside-rejected")
+    inside_selected = _retrieval_result("inside-selected", "https://www.gov.uk/inside-selected")
+    outside_selected = _retrieval_result("outside-selected", "https://www.gov.uk/outside-selected")
+
+    selected = RetrievalService._select_from_rerank_window(
+        reranked=[inside_rejected, inside_selected, outside_selected],
+        gate_pass_by_id={
+            "inside-rejected": False,
+            "inside-selected": True,
+            "outside-selected": True,
+        },
+        result_limit=2,
+        rerank_limit=2,
+    )
+
+    assert [result.chunk_id for result in selected] == ["inside-selected"]
 
 
 def test_retrieval_candidate_merge_deduplicates_vector_and_bm25_rows():

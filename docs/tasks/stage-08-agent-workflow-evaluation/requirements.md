@@ -18,12 +18,16 @@
 }
 ```
 
+- Agent 1 内部按两个强制工具步骤执行：`select_govuk_directory(route)` 只负责 route，随后 `submit_retrieval_rewrite(rewritten_query)` 只负责 rewrite；第二步必须接收第一步最终通过 policy 校验后的 route、官方名称和范围。
+- Rewrite 必须保留原始意图、签证/计划名称、申请人与 sponsor 事实、金额、日期、时长、地点、否定、比较、申请阶段和任务动词。允许删除礼貌包装、在含义明确时展开缩写、重排或压缩措辞，以及加入不改变意图的 route 内 GOV.UK 检索术语。
+- Rewrite 不得回答问题、预测 eligibility，或新增原问题中不存在的 route、身份、sponsor 状态、资格条件、金额、日期、地点和个人事实；不得改变否定、比较、时段、申请阶段或切换目录。
+
 - `route` 是规范化 route/topic enum；`rewritten_query` 是非空字符串。缺字段、多余字段、非法 route 或空 rewrite 均计为 contract failure。
 - `contract_version`、prompt version、model version 和 validation error 属于系统运行元数据，不要求模型生成。
 - `retrieval_namespace` 由系统根据 `route` 的确定性映射产生，不要求模型重复输出。
 - confidence、missing facts、clarification decision 和 tool queue 不属于 Agent 1 输出。out-of-scope 与必须澄清的请求应在进入 Agent 1 前由相应 policy/gate 处理；D1 只测试可路由查询。
 - 合法 route 必须作为真实候选值传给模型；实现应优先生成带 enum 的动态 JSON schema，或使用稳定 route ID 后做同等严格校验。
-- Agent 2 的业务输入固定为 `original_query + rewritten_query + route`。系统用 original query 做 lexical/BM25 检索，用 rewritten query 做 dense/semantic 检索，并由 route 推导 namespace/filter；Agent 2 不得静默重新计算 route 或 rewrite。
+- Agent 2 的业务输入固定为 `original_query + rewritten_query + route`。系统用 original query 做 lexical/BM25 检索，用 rewritten query 做 dense/semantic 检索；route 只用于形成 route-conditioned rewrite、handoff 与行为评估，不作为向量/BM25 metadata filter。Agent 2 不得静默重新计算 route 或 rewrite。
 - Agent 2 必须输出并持久化 `draft_answer + accepted_evidence + citations`，作为 Reflection 的直接输入；这些字段不得在 handoff 中被静默重建或替换。
 - 必须区分 `route selection` 和 `tool selection`：Agent 1 选择检索 route；业务工具仍由显式 tool policy 决定，除非本阶段另行修改架构并增加对应评估。
 
@@ -53,9 +57,10 @@
 ### D1: Agent 1 Route and Rewrite Set
 
 - 新文件建议：`app/evaluation/cases/govukAgent1RouteRewriteSet_v1.jsonl`。
-- 从已有 GOV.UK source-first evidence set 中抽样并重新审核，不直接复制 E2 标签。
+- 从已有 GOV.UK source-first evidence set 中抽样，但 route 金标必须依据当前官方 12 目录范围独立审核；不得直接复制语料 `category/topic_slug` 或旧 E2 标签。
+- 对确实跨目录列出的页面，记录 `acceptable_routes` 和标注理由，不强迫制造唯一金标；单一 `gold_route` 只用于目录归属无歧义的 case。
 - 首版目标 120 条：12 个一级 route/topic 每类 10 条；每类包含清晰、口语化、冗余、含歧义词和邻近 route 易混淆表达。
-- 每条必须有 `gold_route`、`gold_namespace`、`gold_source_urls`、`must_preserve_terms`、`forbidden_added_constraints` 和 split。
+- 每条必须有 `gold_route`、`gold_source_urls`、`must_preserve_terms`、`forbidden_added_constraints` 和 split。旧版 `gold_namespace` 仅为兼容字段，不参与检索评分。
 - 不标注唯一 `gold_rewrite`；rewrite 通过不变量和下游检索效果评价。
 - 固定 `dev/test`，建议 40/80；test split 冻结后仅用于最终报告。
 
@@ -127,11 +132,10 @@
 
 ## Reporting Requirements
 
-- `Table 5.4a Agent 1 Route and Query-Rewrite Performance`。
-- `Table 5.4b Safety Reflection Performance`。
-- `Table 5.4c Three-Agent Workflow and Controlled Ablation`。
+- `Table 5.4 Agent 1 and Reflection Agent Performance`，使用同一张表分组展示两类指标。
+- D3 three-Agent workflow diagnostics（仅内部回归，不进入论文主表）。
 - 报告必须包含 dataset card、模型与 prompt/schema 版本、temperature/seed、检索索引版本、运行时间、失败分类和代表性 case。
-- 论文文字必须明确：模型只输出 `route` 和 `rewritten_query`；系统由 route 推导 namespace，确定性 policy 再选择业务工具。
+- 论文文字必须明确：模型只输出 `route` 和 `rewritten_query`；route 用于约束 rewrite 与记录 Agent 行为，检索在同一全局语料库中执行，不根据 route metadata 过滤。
 
 ## Verification Requirements
 

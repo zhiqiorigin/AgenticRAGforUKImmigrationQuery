@@ -3,6 +3,7 @@ from dataclasses import replace
 from langchain_core.messages import HumanMessage
 
 from app.core.agent_v2.contracts import AgentIORecord, QueryPlan, RetrievalPlan, RetrievalTarget
+from app.domain.immigration.categories import GOVUK_TOPICS
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.fact_extraction import extract_user_facts
 from app.core.agent_v2.policies.answer_points import build_answer_points
@@ -74,7 +75,7 @@ class QueryUnderstandingNode:
                 "tool_queue": tool_queue,
                 "agent_io": [
                     AgentIORecord(
-                        agent="policy_evidence_agent",
+                        agent="query_planning_agent",
                         input={
                             "phase": "retrieval_retry_planning",
                             "question": state["question"],
@@ -151,36 +152,18 @@ class QueryUnderstandingNode:
             "messages": [HumanMessage(content=state["question"], id="current-user-question")],
             "agent_io": [
                 AgentIORecord(
-                    agent="policy_evidence_agent",
+                    agent="query_planning_agent",
                     input={
                         "phase": "query_understanding",
-                        "question": state["question"],
-                        "category_hint": state.get("category"),
-                        "known_fact_keys": sorted((state.get("known_facts") or {}).keys()),
-                        "prior_intent": state.get("prior_intent"),
+                        "original_query": state["question"],
+                        "allowed_routes": sorted(GOVUK_TOPICS),
                     },
                     output={
-                        "intent": query_plan.intent,
-                        "intent_summary": query_plan.intent_summary,
-                        "category": query_plan.category,
-                        "route_id": query_plan.route_id,
-                        "requires_clarification": query_plan.requires_clarification,
-                        "missing_facts": query_plan.missing_facts,
-                        "answer_point_ids": [point.id for point in query_plan.answer_points],
-                        "retrieval_targets": [
-                            {
-                                "query": target.query,
-                                "namespace": target.namespace,
-                                "route_id": target.route_id,
-                                "purpose": target.purpose,
-                                "required": target.required,
-                            }
-                            for target in query_plan.retrieval_targets
-                        ],
-                        "retrieval_profile": (
-                            retrieval_plan.retrieval_profile.name
-                            if retrieval_plan.retrieval_profile
-                            else None
+                        "route": query_plan.category or "what-you-need-to-do",
+                        "rewritten_query": (
+                            retrieval_plan.semantic_queries[0]
+                            if retrieval_plan.semantic_queries
+                            else state["question"]
                         ),
                     },
                     tool_requests=tool_queue,
@@ -416,7 +399,7 @@ class QueryUnderstandingNode:
             return [
                 RetrievalTarget(
                     query="Electronic travel authorisation ETA children babies need their own ETA apply for someone else",
-                    namespace="arriving-in-the-uk",
+                    namespace="what-you-need-to-do",
                     route_id="eta",
                     purpose="primary_answer",
                 )
@@ -515,7 +498,7 @@ class QueryUnderstandingNode:
             return [
                 RetrievalTarget(
                     query="Visa to pass through the UK in transit changing flights Standard Visitor visa",
-                    namespace="arriving-in-the-uk",
+                    namespace="tourist-short-stay-visas",
                     route_id="transit-visa",
                     purpose="primary_answer",
                 )
@@ -916,7 +899,7 @@ class QueryUnderstandingNode:
         if self._dependant_identity_route_id(normalized):
             return "work-visas"
         if self._is_transit_question(normalized):
-            return "arriving-in-the-uk"
+            return "tourist-short-stay-visas"
         if "child student" in normalized or "child study visa" in normalized:
             return "student-visas"
         if any(term in normalized for term in ["student dependant", "student dependent", "student visa dependant", "student visa dependent"]) or (
@@ -925,7 +908,7 @@ class QueryUnderstandingNode:
         ):
             return "student-visas"
         if "graduate visa" in normalized or "graduate route" in normalized:
-            return "student-visas"
+            return "work-visas"
         if any(term in normalized for term in ["bno", "bn(o)", "british national overseas"]):
             return "commonwealth-british-nationals-overseas"
         if any(term in normalized for term in ["eu settlement scheme family permit", "family permit", "pre-settled", "settled status"]):

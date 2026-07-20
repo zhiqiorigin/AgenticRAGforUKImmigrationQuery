@@ -41,7 +41,7 @@ class FinalResponseNode:
         if removed_claims:
             agent_io_trace.append(
                 AgentIORecord(
-                    agent="reflection_agent",
+                    agent="system_guard",
                     input={
                         "phase": "final_answer_self_check",
                         "critic_verdict": decision.verdict,
@@ -97,7 +97,11 @@ class FinalResponseNode:
                     if draft.answer_type == "refusal" and state.get("scope_decision")
                     else self._next_action(decision.verdict)
                 ),
-                query_plan=self._query_plan_trace(bundle, state.get("scope_decision")),
+                query_plan=self._query_plan_trace(
+                    bundle,
+                    state.get("scope_decision"),
+                    state=state,
+                ),
                 retrieval_plan=self._retrieval_plan_trace(bundle),
                 tool_calls=self._tool_call_traces(state),
                 retrieval_trace=self._retrieval_trace(state, evidence_pack),
@@ -183,8 +187,11 @@ class FinalResponseNode:
             "revise": "generation",
         }.get(verdict, "reflection")
 
-    def _query_plan_trace(self, bundle, scope=None) -> dict:
+    def _query_plan_trace(self, bundle, scope=None, *, state: AgentV2GraphState | None = None) -> dict:
         plan = bundle.query_plan
+        retrieval_reflection = (
+            state.get("retrieval_reflection_decision") if state is not None else None
+        )
         return {
             "category": plan.category,
             "intent": plan.intent,
@@ -220,6 +227,14 @@ class FinalResponseNode:
             ],
             "route_confidence": plan.route_confidence,
             "decision_source": plan.decision_source,
+            "route_history": list(state.get("route_history", [])) if state is not None else [],
+            "route_retry_count": state.get("route_retry_count", 0) if state is not None else 0,
+            "diagnostic_retry_count": (
+                state.get("diagnostic_retry_count", 0) if state is not None else 0
+            ),
+            "retrieval_reflection": (
+                retrieval_reflection.model_dump() if retrieval_reflection is not None else None
+            ),
             "scope_decision": (
                 {
                     "scope": scope.scope,

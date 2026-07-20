@@ -20,6 +20,7 @@ class RAGQueryRequest(BaseModel):
     top_k: int = Field(default=10, ge=1, le=20)
     knowledge_base_id: str | None = None
     conversation_id: str | None = None
+    user_id: str | None = None
     category: str | None = None
     known_facts: dict[str, Any] = Field(default_factory=dict)
     prior_intent: str | None = None

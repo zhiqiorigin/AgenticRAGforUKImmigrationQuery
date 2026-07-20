@@ -4,6 +4,10 @@ from langgraph.runtime import Runtime
 from app.core.agent_v2.contracts import RetrievalBundle, RetrievalPass
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.runtime.context import AgentV2RuntimeContext
+from app.core.agent_v2.policies.pseudo_relevance_feedback import (
+    build_prf_query,
+    extract_bounded_prf_terms,
+)
 from app.core.agent_v2.tools.registry import AGENT_V2_TOOLS
 
 
@@ -12,7 +16,38 @@ def build_tool_execution_node() -> ToolNode:
 
 
 def advance_tool_queue(state: AgentV2GraphState) -> dict:
-    return {"tool_queue": state.get("tool_queue", [])[1:]}
+    queue = list(state.get("tool_queue", []))
+    if not queue:
+        return {"tool_queue": []}
+    current = queue[0]
+    remaining = queue[1:]
+    purpose = (current.get("args") or {}).get("purpose")
+    if purpose != "original_query" or state.get("retrieval_phase") == "global_diagnostic":
+        return {"tool_queue": remaining}
+    if state["query_plan"].facts.get("rewrite_mode") not in {"expand", "multi_intent"}:
+        return {"tool_queue": remaining}
+    active_pass_id = state.get("active_pass_id", "initial")
+    active_results = [
+        result
+        for result in state.get("tool_results", [])
+        if result.pass_id == active_pass_id and result.candidates
+    ]
+    candidates = active_results[-1].candidates if active_results else []
+    topic = state["retrieval_plan"].primary_namespace
+    terms = extract_bounded_prf_terms(candidates=candidates, selected_topic=topic)
+    prf_query = build_prf_query(original_query=state["question"], terms=terms)
+    if prf_query is None:
+        return {"tool_queue": remaining}
+    prf_request = {
+        "name": "route_search",
+        "args": {
+            "query": prf_query,
+            "namespace": topic,
+            "route_id": state["retrieval_plan"].route_id,
+            "purpose": "bounded_prf",
+        },
+    }
+    return {"tool_queue": [*remaining, prf_request]}
 
 
 def assemble_retrieval_bundle(
@@ -26,7 +61,8 @@ def assemble_retrieval_bundle(
     results, citations, traces, rule_evidence = collect_tool_outputs(active_results)
 
     search_tools = runtime.context.search_tools
-    fused_results = search_tools.fuse_results(results)
+    candidate_lists = [result.candidates for result in active_results if result.candidates]
+    fused_results = search_tools.fuse_ranked_results(candidate_lists)
     bundle = RetrievalBundle(
         query_plan=state["query_plan"],
         retrieval_plan=state["retrieval_plan"],

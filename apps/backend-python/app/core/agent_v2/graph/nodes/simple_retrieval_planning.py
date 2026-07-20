@@ -7,6 +7,7 @@ from dataclasses import replace
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.core.agent_v2.contracts import AgentIORecord, QueryPlan, RetrievalPlan, RetrievalTarget
+from app.core.agent_v2.agents import QueryPlanningAgent
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.answer_points import build_answer_points
 from app.core.agent_v2.policies.retrieval_profile import RetrievalProfilePolicy
@@ -18,6 +19,7 @@ from app.core.agent_v2.tools.search_tools import AgentV2SearchTools
 from app.core.llm.service import LLMService, get_llm_service
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
 from app.core.retrieval.route_registry import DEFAULT_ROUTE_REGISTRY
+from app.domain.immigration.categories import GOVUK_TOPICS
 
 
 class SimpleRetrievalPlanningNode:
@@ -42,18 +44,37 @@ class SimpleRetrievalPlanningNode:
         self.llm_service = llm_service or get_llm_service()
         self.namespace_registry = namespace_registry or RetrievalNamespaceRegistry()
         self.retrieval_profile_policy = RetrievalProfilePolicy()
+        self.query_planning_agent = QueryPlanningAgent(llm_service=self.llm_service)
 
     @trace_node("query_understanding")
     async def __call__(self, state: AgentV2GraphState) -> dict:
-        retry = state.get("retrieval_retry_count", 0) > 0
-        if retry and state.get("query_plan") and state.get("evidence_gap"):
-            return self._retry_plan(state)
-
         query_plan = self._build_query_plan(state["question"])
-        rewrite = await self._rewrite_queries(
+        reflection = state.get("retrieval_reflection_decision")
+        is_route_retry = state.get("route_retry_count", 0) > 0 and reflection is not None
+        diagnostic_evidence = self._diagnostic_evidence(state) if is_route_retry else []
+        planning = await self.query_planning_agent.plan(
             question=state["question"],
-            mode=query_plan.intent,
-            route_title_hint=query_plan.facts.get("route_title_hint"),
+            previous_route=state.get("previous_route") if is_route_retry else None,
+            reflection_feedback=state.get("retrieval_reflection_feedback") if is_route_retry else None,
+            validated_suggested_route=(reflection.suggested_route if is_route_retry else None),
+            diagnostic_evidence=diagnostic_evidence,
+        )
+        rewrite = {
+            "rewritten_queries": [planning.decision.rewritten_query],
+            "must_keep_terms": [],
+            "avoid_terms": [],
+            "source": planning.source,
+        }
+        query_plan = replace(
+            query_plan,
+            category=planning.decision.route,
+            route_namespace=planning.decision.route,
+            facts={
+                **query_plan.facts,
+                "rewrite_mode": planning.rewrite_mode,
+                "rewrite_reason": planning.rewrite_reason,
+            },
+            decision_source="model" if planning.source == "model" else "taxonomy",
         )
         query_plan = self._with_rewrite_plan(
             query_plan=query_plan,
@@ -76,28 +97,32 @@ class SimpleRetrievalPlanningNode:
             "query_plan": query_plan,
             "retrieval_plan": retrieval_plan,
             "tool_queue": tool_queue,
+            "retrieval_phase": "route_retry_scoped" if is_route_retry else "primary",
             "messages": [HumanMessage(content=state["question"], id="current-user-question")],
             "agent_io": [
                 AgentIORecord(
-                    agent="policy_evidence_agent",
+                    agent="query_planning_agent",
                     input={
                         "phase": "simple_retrieval_planning",
-                        "question": state["question"],
-                        "mode": query_plan.intent,
+                        "original_query": state["question"],
+                        "allowed_routes": sorted(GOVUK_TOPICS),
+                        "rewrite_mode": planning.rewrite_mode,
+                        "rewrite_reason": planning.rewrite_reason,
+                        "previous_route": state.get("previous_route") if is_route_retry else None,
+                        "reflection_feedback": (
+                            state.get("retrieval_reflection_feedback") if is_route_retry else None
+                        ),
+                        "validated_suggested_route": (
+                            reflection.suggested_route if is_route_retry else None
+                        ),
+                        "diagnostic_evidence": diagnostic_evidence,
                     },
                     output={
-                        "intent": query_plan.intent,
-                        "route_id": query_plan.route_id,
-                        "semantic_queries": retrieval_plan.semantic_queries,
-                        "must_keep_terms": query_plan.facts.get("rewrite_must_keep_terms", []),
-                        "avoid_terms": query_plan.facts.get("rewrite_avoid_terms", []),
-                        "rewrite_source": query_plan.facts.get("rewrite_source"),
-                        "primary_namespace": retrieval_plan.primary_namespace,
-                        "allow_global_fallback": retrieval_plan.allow_global_fallback,
-                        "retrieval_profile": (
-                            retrieval_plan.retrieval_profile.name
-                            if retrieval_plan.retrieval_profile
-                            else None
+                        "route": query_plan.category or "what-you-need-to-do",
+                        "rewritten_query": (
+                            retrieval_plan.semantic_queries[0]
+                            if retrieval_plan.semantic_queries
+                            else state["question"]
                         ),
                     },
                     tool_requests=tool_queue,
@@ -114,57 +139,6 @@ class SimpleRetrievalPlanningNode:
                 reason_code="uk_immigration_request",
             )
         return update
-
-    def _retry_plan(self, state: AgentV2GraphState) -> dict:
-        query_plan = state["query_plan"]
-        gap = state["evidence_gap"]
-        retry_query = gap.retry_query or state["question"]
-        retrieval_plan = RetrievalPlan(
-            primary_namespace=gap.allowed_route,
-            route_id=gap.allowed_route_id or query_plan.route_id,
-            semantic_queries=[retry_query, state["question"]],
-            lexical_queries=[state["question"]],
-            section_targets=[gap.missing_section] if gap.missing_section else [],
-            retrieval_profile=self.retrieval_profile_policy.select(query_plan=query_plan, retry=True),
-            fallback_used=True,
-            allow_global_fallback=gap.allowed_route is None,
-            fallback_reason=gap.reason,
-        )
-        tool_queue = build_tool_queue(
-            query_plan=query_plan,
-            retrieval_plan=retrieval_plan,
-            retry=True,
-            evidence_gap=gap,
-        )
-        return {
-            "retrieval_plan": retrieval_plan,
-            "tool_queue": tool_queue,
-            "agent_io": [
-                AgentIORecord(
-                    agent="policy_evidence_agent",
-                    input={
-                        "phase": "retrieval_retry_planning",
-                        "question": state["question"],
-                        "mode": "retrieval_retry",
-                        "evidence_gap": {
-                            "answer_point_id": gap.answer_point_id,
-                            "requirement_text": gap.requirement_text,
-                            "missing_section": gap.missing_section,
-                            "allowed_route": gap.allowed_route,
-                            "allowed_route_id": gap.allowed_route_id,
-                            "failure_reason": gap.failure_reason,
-                        },
-                    },
-                    output={
-                        "semantic_queries": retrieval_plan.semantic_queries,
-                        "section_targets": retrieval_plan.section_targets,
-                        "retrieval_profile": retrieval_plan.retrieval_profile.name,
-                        "fallback_reason": retrieval_plan.fallback_reason,
-                    },
-                    tool_requests=tool_queue,
-                )
-            ],
-        }
 
     def _build_query_plan(self, question: str) -> QueryPlan:
         intent = "fees" if self._is_fee_question(question) else "general"
@@ -208,9 +182,24 @@ class SimpleRetrievalPlanningNode:
             section_targets=[],
             retrieval_profile=self.retrieval_profile_policy.select(query_plan=query_plan, retry=retry),
             fallback_used=False,
-            allow_global_fallback=True,
+            allow_global_fallback=False,
             fallback_reason=None,
         )
+
+    def _diagnostic_evidence(self, state: AgentV2GraphState) -> list[dict]:
+        decision = state.get("retrieval_reflection_decision")
+        allowed_ids = set(decision.diagnostic_evidence_ids if decision is not None else [])
+        return [
+            {
+                "evidence_id": item.chunk_id,
+                "topic": item.topic_slug or item.category,
+                "title": item.title,
+                "section": item.section_title,
+                "url": item.url,
+            }
+            for item in state["bundle"].candidates[:5]
+            if not allowed_ids or item.chunk_id in allowed_ids
+        ]
 
     async def _rewrite_queries(
         self,

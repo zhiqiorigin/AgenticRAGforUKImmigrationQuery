@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { AgenticChatRequestDto } from '../chat/dto/chat-request.dto';
 import { AgenticChatResponseDto } from '../chat/dto/chat-response.dto';
@@ -64,18 +64,18 @@ export class ConversationsService {
     };
   }
 
-  get(id: string): Conversation {
-    return this.toConversation(this.getRecord(id));
+  get(id: string, userId?: string): Conversation {
+    return this.toConversation(this.getRecord(id, userId));
   }
 
-  getMessages(id: string): ConversationMessage[] {
-    return [...this.getRecord(id).messages].sort((a, b) =>
+  getMessages(id: string, userId?: string): ConversationMessage[] {
+    return [...this.getRecord(id, userId).messages].sort((a, b) =>
       a.createdAt.localeCompare(b.createdAt),
     );
   }
 
-  update(id: string, input: UpdateConversationDto): Conversation {
-    const record = this.getRecord(id);
+  update(id: string, input: UpdateConversationDto, userId?: string): Conversation {
+    const record = this.getRecord(id, userId);
     const now = new Date().toISOString();
 
     if (input.title !== undefined) {
@@ -90,17 +90,32 @@ export class ConversationsService {
     return this.toConversation(record);
   }
 
-  resolvePythonConversationId(conversationId?: string): string | undefined {
+  resolvePythonConversationId(
+    conversationId?: string,
+    userId?: string,
+  ): string | undefined {
     if (!conversationId) {
       return undefined;
     }
 
-    const record = this.conversations.get(conversationId);
+    const record = this.findRecord(conversationId, userId);
     if (record?.pythonConversationId) {
       return record.pythonConversationId;
     }
 
     return undefined;
+  }
+
+  assertCaseBinding(id: string | undefined, caseId: string | undefined, userId?: string): void {
+    if (!id) return;
+    const record = this.findRecord(id, userId);
+    if (!record) return;
+    if ((record.caseId ?? undefined) !== caseId) {
+      throw new BadRequestException({
+        code: 'conversation_case_mismatch',
+        message: 'Conversation is not linked to the requested case',
+      });
+    }
   }
 
   saveAgenticExchange(input: {
@@ -153,12 +168,14 @@ export class ConversationsService {
   }): ConversationRecord {
     const requestedId = input.requestedConversationId;
     if (requestedId && this.conversations.has(requestedId)) {
-      return this.getRecord(requestedId);
+      return this.getRecord(requestedId, input.userId);
     }
 
     const pythonConversationId = input.response.conversationId ?? requestedId;
     const existingByPythonId = [...this.conversations.values()].find(
-      (conversation) => conversation.pythonConversationId === pythonConversationId,
+      (conversation) =>
+        conversation.pythonConversationId === pythonConversationId &&
+        (!input.userId || conversation.userId === input.userId),
     );
     if (existingByPythonId) {
       return existingByPythonId;
@@ -176,8 +193,13 @@ export class ConversationsService {
     return record;
   }
 
-  private getRecord(id: string): ConversationRecord {
+  private findRecord(id: string, userId?: string): ConversationRecord | undefined {
     const record = this.conversations.get(id);
+    return record && (!userId || record.userId === userId) ? record : undefined;
+  }
+
+  private getRecord(id: string, userId?: string): ConversationRecord {
+    const record = this.findRecord(id, userId);
     if (!record) {
       throw new NotFoundException({
         code: 'conversation_not_found',

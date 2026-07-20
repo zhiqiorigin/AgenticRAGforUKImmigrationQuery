@@ -28,6 +28,15 @@ class EvidenceGateDecision:
 
 
 @dataclass(frozen=True)
+class ValidatedRevisionFeedback:
+    issue_type: str
+    failed_claim: str
+    evidence_ids: list[str] = field(default_factory=list)
+    evidence_relation: str = "unsupported"
+    instruction: str = ""
+
+
+@dataclass(frozen=True)
 class ReflectionDecision:
     verdict: ReflectionVerdict
     checks: dict[str, bool] = field(default_factory=dict)
@@ -36,6 +45,7 @@ class ReflectionDecision:
     unsupported_claims: list[str] = field(default_factory=list)
     overgeneralized_claims: list[str] = field(default_factory=list)
     revision_instruction: str | None = None
+    validated_revision: ValidatedRevisionFeedback | None = None
 
 
 # Compatibility aliases for existing internal imports while callers migrate to

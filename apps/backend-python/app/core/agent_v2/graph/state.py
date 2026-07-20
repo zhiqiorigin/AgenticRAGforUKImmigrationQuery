@@ -15,6 +15,7 @@ from app.core.agent_v2.contracts import (
     EvidencePack,
     QueryPlan,
     RetrievalBundle,
+    RetrievalReflectionDecisionV1,
     RetrievalPlan,
     RetrievalPass,
     ScopeRouteDecision,
@@ -43,6 +44,14 @@ class AgentV2GraphState(TypedDict, total=False):
     active_pass_id: str
     bundle: RetrievalBundle
     evidence_pack: EvidencePack
+    scoped_bundle: RetrievalBundle
+    scoped_evidence_pack: EvidencePack
+    scoped_evidence_gap: EvidenceGap
+    retrieval_reflection_decision: RetrievalReflectionDecisionV1
+    retrieval_reflection_feedback: str
+    retrieval_phase: str
+    previous_route: str
+    route_history: list[str]
     draft: DraftAnswer
     decision: CriticDecision
     gate_decision: EvidenceGateDecision
@@ -51,6 +60,8 @@ class AgentV2GraphState(TypedDict, total=False):
     retry_count: int
     revision_count: int
     retrieval_retry_count: int
+    route_retry_count: int
+    diagnostic_retry_count: int
     answer_revision_count: int
     node_traces: Annotated[list[NodeTrace], operator.add]
     response: RAGQueryResponse

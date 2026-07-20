@@ -7,13 +7,72 @@ from app.core.agent_v2.runtime.tracing import final_content_message
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
-from app.core.agent_v2.contracts import AgentIORecord, CriticDecision, DraftAnswer, EvidencePack, RetrievalBundle
+from app.core.agent_v2.contracts import (
+    AgentIORecord,
+    CriticDecision,
+    DraftAnswer,
+    EvidencePack,
+    RetrievalBundle,
+    ValidatedRevisionFeedback,
+    accepted_evidence_payload,
+    citation_reference_payload,
+    normalize_reflection_payload,
+)
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.evidence_support import AnswerEvidenceSupport
 from app.core.agent_v2.prompts.critic import CRITIC_SYSTEM_PROMPT, build_critic_prompt
 from app.core.agent_v2.tools.citations import CitationTools
 from app.core.agent_v2.runtime.tracing import trace_node
 from app.core.llm.service import LLMService, get_llm_service
+from app.core.agent_v2.agents import SafetyReflectionAgent, SafetyReflectionInvocation
+
+
+def apply_safety_reflection(
+    decision: CriticDecision,
+    reflection: SafetyReflectionInvocation,
+) -> CriticDecision:
+    """Apply only a refusal or an evidence-linked, validated revision."""
+
+    if reflection.decision.verdict == "refuse":
+        return CriticDecision(
+            verdict="refuse",
+            checks=decision.checks,
+            failed_checks=list(
+                dict.fromkeys([*decision.failed_checks, "semantic_safety_reflection"])
+            ),
+            missing_answer_points=decision.missing_answer_points,
+            unsupported_claims=decision.unsupported_claims,
+            overgeneralized_claims=decision.overgeneralized_claims,
+            revision_instruction=reflection.decision.feedback,
+        )
+
+    if (
+        reflection.decision.verdict != "revise"
+        or not reflection.feedback_validated
+        or reflection.audit is None
+    ):
+        return decision
+
+    audit = reflection.audit
+    validated_revision = ValidatedRevisionFeedback(
+        issue_type=audit.issue_type,
+        failed_claim=audit.failed_claim,
+        evidence_ids=list(audit.evidence_ids),
+        evidence_relation=audit.evidence_relation,
+        instruction=reflection.decision.feedback or "",
+    )
+    return CriticDecision(
+        verdict="revise",
+        checks=decision.checks,
+        failed_checks=list(
+            dict.fromkeys([*decision.failed_checks, "semantic_safety_reflection"])
+        ),
+        missing_answer_points=decision.missing_answer_points,
+        unsupported_claims=decision.unsupported_claims,
+        overgeneralized_claims=decision.overgeneralized_claims,
+        revision_instruction=reflection.decision.feedback,
+        validated_revision=validated_revision,
+    )
 
 
 class SemanticReflectionInput(BaseModel):
@@ -47,6 +106,7 @@ class CriticNode:
         self.citation_tools = citation_tools or CitationTools()
         self.answer_support = answer_support or AnswerEvidenceSupport()
         self.llm_service = llm_service or get_llm_service()
+        self.safety_reflection_agent = SafetyReflectionAgent(llm_service=self.llm_service)
 
     @trace_node("critic")
     async def __call__(self, state: AgentV2GraphState) -> dict:
@@ -66,19 +126,25 @@ class CriticNode:
         }
         if semantic_review_required:
             semantic_reflection_run = True
-            semantic, model_message = await self._semantic_review(state)
-            decision = self._merge_semantic(
-                decision=decision,
-                missing=semantic["missing_answer_points"],
-                overgeneralized=semantic["overgeneralized_claims"],
-                revision_count=state.get("answer_revision_count", 0),
-                unsupported=semantic["unsupported_claims"],
+            reflection = await self.safety_reflection_agent.reflect(
+                question=state["question"],
+                draft_answer=state["draft"].answer,
+                accepted_evidence=accepted_evidence_payload(
+                    state["evidence_pack"].accepted_citations
+                ),
+                citations=citation_reference_payload(state["draft"].claim_to_citation_ids),
             )
+            model_message = reflection.model_message
+            decision = apply_safety_reflection(decision, reflection)
         message = AIMessage(
             content=json.dumps(self._decision_payload(decision)),
             name="reflection_agent",
         )
         messages = [final_content_message(model_message, name="reflection_agent")] if model_message else [message]
+        reflection_payload = normalize_reflection_payload(
+            verdict=decision.verdict,
+            feedback=decision.revision_instruction,
+        )
         return {
             "decision": decision,
             "messages": messages,
@@ -87,26 +153,16 @@ class CriticNode:
                     agent="reflection_agent",
                     input={
                         "phase": "draft_reflection",
-                        "draft_answer_type": state["draft"].answer_type,
-                        "accepted_evidence_count": len(state["evidence_pack"].accepted_citations),
-                        "evidence_sufficiency": state["evidence_pack"].evidence_sufficiency,
-                        "uncovered_answer_points": state["evidence_pack"].uncovered_answer_points,
-                        "revision_count": state.get("answer_revision_count", 0),
-                        "retry_count": state.get("retrieval_retry_count", 0),
-                        "semantic_reflection_run": semantic_reflection_run,
-                        "semantic_review_focus": self._review_focus(
-                            bundle=state["bundle"],
-                            draft=state["draft"],
+                        "question": state["question"],
+                        "draft_answer": state["draft"].answer,
+                        "accepted_evidence": accepted_evidence_payload(
+                            state["evidence_pack"].accepted_citations
+                        ),
+                        "citations": citation_reference_payload(
+                            state["draft"].claim_to_citation_ids
                         ),
                     },
-                    output=self._decision_payload(decision)
-                    | {
-                        "orchestrator_action": (
-                            "revise_answer"
-                            if decision.verdict == "revise" and state.get("answer_revision_count", 0) == 0
-                            else "finish"
-                        )
-                    },
+                    output=reflection_payload,
                     tool_requests=[],
                 )
             ],

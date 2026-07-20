@@ -16,6 +16,7 @@ GOVUK_TOPICS = {
             "contract negotiations",
             "medical treatment",
             "transit",
+            "airport transit",
         ],
         "required_fact_questions": {
             "duration": "How long do you plan to stay in the UK?",
@@ -81,12 +82,29 @@ GOVUK_TOPICS = {
         "required_fact_questions": {},
     },
     "arriving-in-the-uk": {
-        "keywords": ["arriving in the uk", "border control", "passport control", "evisa", "eta", "electronic travel authorisation"],
+        "keywords": [
+            "travelling to the uk",
+            "border control",
+            "passport control",
+            "entering the uk",
+            "moving belongings",
+            "personal belongings",
+            "customs",
+            "customs duty",
+            "duty-free",
+            "transfer of residence",
+            "declare goods",
+            "declare cash",
+            "tax when travelling",
+        ],
         "required_fact_questions": {},
     },
     "what-you-need-to-do": {
         "keywords": [
             "check if you need a visa",
+            "eta",
+            "electronic travel authorisation",
+            "evisa",
             "what you need to do",
             "right to work",
             "right to rent",
@@ -119,6 +137,35 @@ TOPIC_NAMES = {
     "arriving-in-the-uk": "Travelling to the UK",
 }
 
+TOPIC_DESCRIPTIONS = {
+    "what-you-need-to-do": (
+        "Check if you need a UK Visa, electronic travel authorisation (ETA) or get access "
+        "to an eVisa to prove your immigration status if you’re not a British citizen or Irish national"
+    ),
+    "tourist-short-stay-visas": (
+        "Visit for tourism, business or a short stay (up to 6 months), airport transit visas"
+    ),
+    "work-visas": "Skilled Worker visa, Graduate visa, other work visas, right to work",
+    "student-visas": "Student visas for courses, degrees and independent schools",
+    "family-visas": "Partner, spouse, dependant and family member visas and permits",
+    "eu-eea-swiss": (
+        "Settled and pre-settled status, EU Settlement Scheme family permit, Frontier Worker permit"
+    ),
+    "ukrainian-nationals": (
+        "Find the right visa, Homes for Ukraine Sponsorship scheme, Ukraine Permission "
+        "Extension scheme, Ukraine Family Scheme visa"
+    ),
+    "commonwealth-british-nationals-overseas": "BNO visa, right of abode, UK Ancestry visa",
+    "settle-in-the-uk": (
+        "Ways to settle in the UK, indefinite leave to remain (ILR) and routes to British citizenship"
+    ),
+    "asylum": "Claiming asylum as a refugee, the asylum process and support",
+    "immigration-appeals": (
+        "Appeal against a visa, settlement or asylum decision, immigration status problems"
+    ),
+    "arriving-in-the-uk": "Moving your belongings, going through customs and tax",
+}
+
 
 RETRIEVAL_TOPIC_NAMESPACES = {
     topic_slug: topic_slug for topic_slug in GOVUK_TOPICS
@@ -131,8 +178,24 @@ STRONG_TOPIC_SIGNALS = {
     "work-visas": ["skilled worker visa", "certificate of sponsorship", "graduate visa", "graduate route"],
     "ukrainian-nationals": ["homes for ukraine", "ukraine permission extension", "ukraine scheme"],
     "immigration-appeals": ["appeal against a visa or immigration decision", "decision letter", "visa refusal"],
-    "arriving-in-the-uk": ["border control", "passport control", "entering the uk"],
-    "what-you-need-to-do": ["right to rent", "immigration health surcharge", "priority service", "super priority"],
+    "arriving-in-the-uk": [
+        "border control",
+        "passport control",
+        "entering the uk",
+        "moving belongings",
+        "customs",
+        "declare goods",
+        "declare cash",
+    ],
+    "what-you-need-to-do": [
+        "electronic travel authorisation",
+        "evisa",
+        "share code",
+        "right to rent",
+        "immigration health surcharge",
+        "priority service",
+        "super priority",
+    ],
 }
 
 
@@ -217,12 +280,9 @@ def _topic_scores(normalized: str) -> dict[str, int]:
     if _has_any(normalized, ["evisa", "share code", "biometric residence permit", "brp", "prove immigration status"]):
         scores["what-you-need-to-do"] += 8
 
-    if _has_any(normalized, ["graduate visa", "graduate route"]) and _has_any(
-        normalized,
-        ["student visa", "uk degree", "finished", "completed", "after my course", "after my degree"],
-    ):
-        scores["student-visas"] += 8
-        scores["work-visas"] = max(0, scores["work-visas"] - 3)
+    if _has_any(normalized, ["graduate visa", "graduate route"]):
+        scores["work-visas"] += 8
+        scores["student-visas"] = max(0, scores["student-visas"] - 3)
 
     if _has_any(normalized, ["uk ancestry", "ancestry visa"]) or (
         "ancestry" in normalized and _has_any(normalized, ["grandparent", "grandparents"])
@@ -247,9 +307,17 @@ def _topic_scores(normalized: str) -> dict[str, int]:
         scores["ukrainian-nationals"] += 9
         scores["family-visas"] = max(0, scores["family-visas"] - 2)
 
-    if _has_any(normalized, ["border control", "passport control", "entering the uk"]):
+    if _has_any(
+        normalized,
+        ["border control", "passport control", "entering the uk", "moving belongings", "customs", "declare goods", "declare cash"],
+    ):
         scores["arriving-in-the-uk"] += 6
-        scores["tourist-short-stay-visas"] = max(0, scores["tourist-short-stay-visas"] - 2)
+
+    if _has_any(normalized, ["eta", "electronic travel authorisation"]):
+        scores["what-you-need-to-do"] += 8
+
+    if _has_any(normalized, ["transit visa", "airport transit", "change flights", "changing flights"]):
+        scores["tourist-short-stay-visas"] += 8
 
     return scores
 

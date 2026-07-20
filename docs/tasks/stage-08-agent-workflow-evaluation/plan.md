@@ -111,9 +111,8 @@ app/evaluation/results/agent_workflow/<run_id>/
   per_agent_metrics.json
   scored_cases.jsonl
   summary.json
-  table_5_4a_agent1_route_rewrite.csv
-  table_5_4b_reflection_safety.csv
-  table_5_4c_workflow_ablation.csv
+  table_5_4_agent_performance.csv
+  workflow_diagnostics.csv
   error_analysis.csv
   report.html
 ```
@@ -122,7 +121,7 @@ app/evaluation/results/agent_workflow/<run_id>/
 
 - 5.4.1 Agent 1 Route and Rewrite Evaluation
 - 5.4.2 Safety Reflection Evaluation
-- 5.4.3 Controlled Workflow Contribution
+- D3 integrated workflow 仅作为内部诊断，不进入论文结构
 
 不要再以旧 E2 的单个 `workflow decision accuracy` 作为主结论。
 
@@ -132,10 +131,10 @@ app/evaluation/results/agent_workflow/<run_id>/
 cd apps/backend-python
 python -m pytest tests/test_agent1_route_rewrite_contract.py tests/test_reflection_safety_contract.py
 python -m pytest tests/test_agent_workflow_dataset_validation.py tests/test_agent_workflow_scoring.py tests/test_agent_workflow_report.py
-python -m app.evaluation.run_reflection_eval --split dev --limit 8 --run-id reflection_smoke
-python -m app.evaluation.run_reflection_eval --split test --run-id thesis_reflection_v1
-python -m app.evaluation.run_agent_workflow_eval --dataset all --split dev --limit 8 --run-id agent_workflow_smoke
-python -m app.evaluation.run_agent_workflow_eval --dataset all --split test --run-id thesis_agent_workflow_v1
+python -m app.evaluation agents run-reflection --split dev --limit 8 --run-id reflection_smoke
+python -m app.evaluation agents run-reflection --split test --run-id thesis_reflection_v1
+python -m app.evaluation agents run --split dev --limit 8 --run-id agent_workflow_smoke
+python -m app.evaluation agents run --split test --run-id thesis_agent_workflow_v1
 python -m pytest
 ```
 

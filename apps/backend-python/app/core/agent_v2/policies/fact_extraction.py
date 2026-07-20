@@ -147,6 +147,13 @@ def _asks_work_general_rule(normalized: str) -> bool:
             "seasonal worker",
             "dependant",
             "dependent",
+            "graduate route",
+            "graduate visa",
+            "after my course",
+            "after my degree",
+            "finished a uk degree",
+            "finished uk degree",
+            "completed a uk degree",
         ],
     )
 
@@ -159,13 +166,6 @@ def _asks_student_general_rule(normalized: str) -> bool:
             "dependent",
             "partner and children",
             "bring my child",
-            "graduate route",
-            "graduate visa",
-            "after my course",
-            "after my degree",
-            "finished a uk degree",
-            "finished uk degree",
-            "completed a uk degree",
         ],
     )
 

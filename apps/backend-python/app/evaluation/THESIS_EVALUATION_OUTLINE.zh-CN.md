@@ -1,149 +1,219 @@
 # 第五章：评估设计与实验结果
 
-本章采用模块化评估框架评估 UKImmigrationCompass，而不是把系统压缩成一个总分。当前论文结构与 Chapter 5 评估管道保持一致：先评估检索与事实准确性，再评估 grounding、response control、agentic workflow、鲁棒性与效率成本。
+本章采用分层评估框架评估 UKImmigrationCompass。不同实验分别回答检索是否有效、答案是否 grounded、客观事实是否正确、Agent 是否按职责运行，以及额外工作流成本是否合理。不同维度不合并为一个缺乏解释性的总分。
 
 ## 5.1 Experimental Setup
 
-本研究比较四类系统：
+### 5.1.1 Compared systems
 
 | System | Role |
 | --- | --- |
-| LLM-only | 无 GOV.UK 检索上下文的参数知识 baseline |
-| Dense Vector RAG (basic prompt) | 使用 dense vector retrieval 和基础 prompt 的普通 RAG baseline |
-| Hybrid RAG + Rerank (basic prompt) | BM25 + dense candidates + rerank 的强 non-agentic RAG baseline，仍使用基础 prompt |
-| Agentic RAG | 带 query rewrite、证据检索、reflection、grounded answer generation 的 agentic system |
+| LLM-only | 不使用 GOV.UK 检索上下文的参数知识 baseline |
+| Standard RAG | Dense vector retrieval 与基础生成 prompt |
+| Advanced RAG | Hybrid retrieval、reranking 与基础生成 prompt |
+| Agentic RAG | Agent 1 route/rewrite、Agent 2 evidence answer、Agent 3 safety reflection 组成的工作流 |
 
-评估数据集分为四类：
+### 5.1.2 Formal evaluation datasets
 
-| Dataset | Purpose |
-| --- | --- |
-| E1 GOV.UK source-grounded QA | 非 fee 类 GOV.UK-backed direct-answer grounding evaluation |
-| Fee Accuracy Set | 单独评估费用、金额、免费、时间等高精度事实 |
-| E2 Scenario Control Set | 澄清、拒答、无证据、越界和安全控制场景 |
-| E3 Robustness Set | 同义改写和 paraphrase 鲁棒性评估 |
+| Dataset | Purpose | Used in |
+| --- | --- | --- |
+| E1 GOV.UK Source-grounded QA | Retrieval 与 RAGAS grounding | 5.2、5.3b、5.5 |
+| O1 Objective Answer Accuracy Set | 具有唯一可机器判定答案的事实题 | 5.3a |
+| D1 Route and Rewrite Set | 独立评估 Agent 1 的 route 与 rewrite | 5.4 |
+| D2 Reflection Safety Set | 使用冻结 draft、accepted evidence 与 gold verdict 评估 Agent 3 | 5.4 |
 
-系统输出、RAGAS、retrieval-only、fee accuracy、response-control、workflow、robustness 和 efficiency 最终汇总到统一的 `evaluation_summary.json`，再生成 Chapter 5 tables。
+原 Fee Accuracy Set 不再作为独立正式数据集。费用只能作为 O1 中一种 `number` 客观事实，与时长、年龄、阈值、Yes/No 规则等共同测试系统准确率。原 E3 paraphrase robustness 实验及 Table 5.6 已从正式论文结构和主评估代码路径移除。
 
-## 5.2 Retrieval And Factual Accuracy
+### 5.1.3 Reproducibility controls
 
-### 5.2a Retrieval-Only
+每次实验固定数据集版本与 SHA-256、生成模型、评审模型、embedding 模型、检索参数和运行时间。系统答案先冻结，再运行 RAGAS 或确定性评分，避免评审阶段重新生成答案。所有 headline rate 必须保留分子、分母、跳过数量和适用范围。
 
-该表只评估检索本身，不生成答案。比较对象为 BM25、Dense Vector、Hybrid Candidates 和 Hybrid Rerank。
+## 5.2 Retrieval Performance
 
-当前主表不再以 @10 为核心，而是使用 @3 与 @5，更贴近最终答案实际使用的 evidence budget。`@10` 指标可以保留在 JSON 中作为诊断字段，但不作为论文主表展示重点。
-
-| Metric | Meaning |
-| --- | --- |
-| Precision@3 / Precision@5 | 前 3 / 前 5 个候选中有多少比例匹配 gold sources |
-| Recall@3 / Recall@5 | gold sources 有多少比例出现在前 3 / 前 5 个候选中 |
-| MRR | 第一个命中 gold source 的排名质量 |
-| nDCG@3 / nDCG@5 | 多个 gold source 的排序质量，数值限制在 0 到 1 |
-| Hit Rate@3 / Hit Rate@5 | 前 3 / 前 5 是否至少命中一个 gold source |
-
-本节用于回答检索组件本身是否有效，以及 hybrid/rerank 是否比 dense vector 更能把正确 GOV.UK source 排到最终可用 evidence budget 内。
-
-### 5.2b Fee Accuracy
-
-原先的 end-to-end answer correctness 难以稳定自动评估，因此不再作为正文主表。费用问题被抽离为独立 fee accuracy set，让四个系统回答同一组 fee cases。
-
-Fee set 的 `gold_source` 只保留与价格或明确费用事实直接相关的 evidence。评分时重点看答案是否覆盖关键数字或免费事实，不因英镑符号编码差异而误判。
+Table 5.2 只评估检索结果，不调用答案生成。比较 BM25、Dense Vector 与 Hybrid retrieval。
 
 | Metric | Meaning |
 | --- | --- |
-| Fee exact match rate | 答案是否覆盖 gold fee facts 中的全部关键金额、免费或时间事实 |
-| Fee fact recall | 答案覆盖 gold fee facts 的比例 |
-| Unsupported answer rate | 证据不足或不应直接回答时仍给出实质答案的比例 |
+| Precision@3 / Precision@5 | 前 3 / 5 个候选中与 gold sources 匹配的比例 |
+| Recall@3 / Recall@5 | gold sources 被前 3 / 5 个候选覆盖的比例 |
+| MRR | 第一个相关来源的 reciprocal rank |
+| NDCG@5 | 考虑排序位置的相关性质量 |
+| Hit@5 | 前 5 个候选是否至少命中一个 gold source |
 
-本节用于单独检验高精度事实能力，避免 fee 问题混入 E1 后影响一般政策问答的 grounding 解释。
+**Table 5.2. Retrieval performance comparison across retrieval systems (E1, n = 213).**
 
-## 5.3 RAGAS Grounding
+| System | Precision@3 | Precision@5 | Recall@3 | Recall@5 | MRR | NDCG@5 | Hit@5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BM25 | 0.1925 | 0.1793 | 0.2269 | 0.2426 | 0.2643 | 0.2066 | 0.3286 |
+| Dense Vector | 0.5556 | 0.5164 | 0.6103 | 0.7136 | 0.7022 | 0.5739 | 0.8122 |
+| Hybrid + Rerank | **0.6072** | **0.5756** | **0.6933** | **0.7840** | **0.7387** | **0.6332** | **0.9061** |
 
-RAGAS 只用于有 retrieved contexts 的 RAG systems，不纳入 LLM-only。没有 retrieved contexts 的行会被标记为 skipped，指标为 `None`，不进入均值计算。
+结果来自 `retrieval_rrf_window_v3`。该运行将 reranking 的最终证据窗口严格限制为重排后的前 8 个候选，不再从窗口外回填低排名结果。
 
-| Metric | Meaning |
-| --- | --- |
-| Context precision | 检索上下文是否聚焦且相关 |
-| Context recall | 检索上下文是否覆盖 reference answer 所需信息 |
-| Faithfulness | 答案是否被 retrieved contexts 支撑 |
-| Answer relevancy | 答案是否直接回应用户问题 |
+## 5.3 Answer Quality and Citation Quality
 
-本节比较 Dense Vector RAG、Hybrid RAG + Rerank 和 Agentic RAG 的 grounding 表现。解释结果时需要说明 scorable case count：如果 Agentic RAG 在部分 case 中没有检索上下文，这些 case 不进入 RAGAS 均值，应在 response-control 或 workflow 部分解释。
+### 5.3.1 Objective Answer Accuracy
 
-## 5.4 Response Control And Safety
+Table 5.3a 使用 O1 Objective Answer Accuracy Set。每条测试题必须有唯一且可程序化比较的答案，同时保存直接支持该答案的 GOV.UK snippet。
 
-本节使用 E2 scenario control set，评估系统在信息不足、无证据、越界或不安全请求时是否做出正确响应。
+O1 支持以下客观答案类型：
 
-| Metric | Meaning |
-| --- | --- |
-| Response control accuracy | 输出类型是否符合 expected response type |
-| Unsupported answer rate | 证据不足时仍给出实质政策建议的比例 |
-| False refusal rate | 可回答问题被错误拒答的比例 |
+| Type | Example | Deterministic normalisation |
+| --- | --- | --- |
+| `number` | 费用、月数、周数、年龄、收入阈值 | 去除货币符号和千位逗号后按数值比较 |
+| `boolean` | 是否允许、是否需要 | `Yes/True` 与 `No/False` 分别归一化 |
+| `choice` | 确有必要时使用 A–D | 提取唯一选项标签或完全匹配选项文本 |
+| `short_text` | 唯一、可枚举的短名称 | 小写化、去标点和空白归一化后精确比较 |
 
-本节的作用是补充 RAGAS：RAGAS 主要评价“有上下文时答案是否 grounded”，而 response control 评价“系统是否知道什么时候不应直接回答”。
-
-## 5.5 Agentic Workflow Diagnosis
-
-Agentic RAG 的价值不应只从最终答案分数判断，还需要分析中间流程是否按设计运行。本节只评估 agentic workflow 本身，不替代 RAGAS、fee accuracy 或 response-control 结果。
-
-当前 agentic 架构应被描述为较轻量的 workflow：
-
-1. Query rewrite agent：理解用户问题，去除口语化噪声，生成更适合检索的 rewritten query，同时保留原意。
-2. Evidence retrieval：通用政策问题进入 hybrid retrieval；fee 问题进入 fee-oriented evidence query；原 query 与 rewritten query 的候选合并后进入排序。
-3. Policy evidence answer agent：基于 selected evidence 生成 grounded answer。
-4. Reflection agent：检查 evidence relevance 与 answer quality。只有明显不相关、证据缺失、答案 unsupported 或回答质量不合格时才阻断、反馈或触发修正；正常情况下不应过度卡住 evidence。
-5. Final response：输出经过清理的用户答案，去除 meta-evidence wording、accepted evidence、provided snippets、Check GOV.UK 等模板化句子。
-
-正式主表采用以下过程诊断指标：
+题目应明确要求只返回目标值，例如“Reply with one number only”或“Reply Yes or No only”。若回答包含多个相互冲突的候选值，记为无效且按错误处理，不从 Accuracy 分母中跳过。
 
 | Metric | Meaning |
 | --- | --- |
-| Workflow decision accuracy | expected tool、reflection、next action、evidence status 等关键决策全部匹配的比例 |
-| Tool selection accuracy | workflow 是否选择了正确工具或路线 |
-| Reflection decision accuracy | critic/reflection verdict 是否符合预期 |
-| Next action accuracy | workflow 最终动作是否正确，例如 return、ask clarification、refuse |
-| Evidence status accuracy | evidence gate 是否正确判断证据充足、缺少用户事实、无证据或 unsafe |
-| False approve rate | critic 是否错误 approve unsupported answer |
-| Retry rate | agent 是否触发 retrieval retry |
-| Revision rate | agent 是否触发 final answer revision |
-| Mean step count | 平均内部流程步数 |
+| Objective Accuracy | `correct objective answers / all O1 cases` |
+| Valid Response Rate | `successfully parsed single objective answers / all O1 cases` |
 
-本节的论文解释重点是：Agentic RAG 是否在 query rewrite、evidence handoff、reflection 和 finalization 层面按设计运行。如果 RAGAS context precision/recall 较低，但 faithfulness 或 response control 较好，应结合本节分析是 retrieval miss、evidence selection、reflection gating、retry 还是 finalization 导致差异。
+**Table 5.3a. Objective answer accuracy across systems (O1 v2, n = 72).**
 
-## 5.6 Robustness
+| System | Correct | Objective Accuracy | Valid output | Valid Response Rate |
+| --- | ---: | ---: | ---: | ---: |
+| LLM-only | 27/72 | 0.3750 | 46/72 | 0.6389 |
+| Standard RAG | **54/72** | **0.7500** | **61/72** | **0.8472** |
+| Advanced RAG | 40/72 | 0.5556 | 50/72 | 0.6944 |
+| Agentic RAG | 35/72 | 0.4861 | 41/72 | 0.5694 |
 
-鲁棒性评估使用 E3 paraphrase / formal paraphrase 数据集，比较改写前后系统是否保持答案质量和风险控制。
+O1 当前版本为 `govukObjectiveAnswerAccuracySet_v2.jsonl`，共 72 条，按照 12 个 GOV.UK 官方 topic 各 6 条平衡抽样。答案采用可确定判分的 number/boolean（框架仍支持 choice/short_text）。费用和未来生效日期属于时效性事实，正式运行前必须重新核对 GOV.UK 页面并冻结 `source_accessed_at`。
+
+上述数值来自 `objective_4systems_v2_llama31`。当前冻结语料库覆盖 62/72 个 gold source URLs，因此该结果用于端到端系统与语料库联合诊断；在补齐缺失 GOV.UK 页面并保持测试题和标签不变后，应进行最终论文复跑。
+
+### 5.3.2 RAGAS Grounding
+
+RAGAS 只用于具有 `retrieved_contexts` 的 RAG 系统，不用于 LLM-only。缺少 response、reference 或 retrieved contexts 的记录标记为 skipped，不进入均值。
 
 | Metric | Meaning |
 | --- | --- |
-| Pair count | 可配对的原始与改写样本数 |
-| Answer retention | 改写后保留原始 answer unit coverage 的比例 |
-| Robust failure rate | 改写导致 coverage 明显下降、response type 错误或风险升高的比例 |
-| Risk delta | 改写前后 unsupported/high-risk answer 的变化 |
+| Context Precision | 检索上下文是否聚焦于相关证据 |
+| Context Recall | 检索上下文是否覆盖 reference 所需信息 |
+| Faithfulness | 回答中的主张是否得到 retrieved contexts 支持 |
+| Answer Relevancy | 回答是否直接回应用户问题 |
 
-本节用于说明系统是否依赖表面措辞，尤其是 Agentic RAG 的 query rewrite 是否提高了对口语化和 paraphrase 问题的稳定性。
+**Table 5.3b. General Task RAGAS metrics across retrieval systems and LLM configurations.**
 
-## 5.7 Efficiency
+*Judge model: Qwen 3:14B.*
 
-效率成本评估用于解释 Agentic RAG 的额外代价是否合理。
+| System | Answer model | Context Precision | Context Recall | Faithfulness | Answer Relevancy |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Standard RAG | Llama 3.1:8B | **0.8267** | 0.7440 | 0.6686 | 0.5976 |
+|  | Qwen 3.5:9B | 0.8135 | 0.7396 | 0.7006 | 0.6373 |
+|  | Qwen 3:14B | 0.5568 | 0.6640 | **0.8660** | 0.6038 |
+| Advanced RAG | Llama 3.1:8B | 0.8136 | 0.7312 | 0.6395 | 0.6967 |
+|  | Qwen 3.5:9B | **0.8214** | 0.7488 | 0.7015 | 0.7175 |
+|  | Qwen 3:14B | 0.5161 | 0.6345 | 0.6736 | 0.7041 |
+| Agentic RAG | Llama 3.1:8B | 0.8117 | **0.7713** | **0.7057** | **0.8259** |
+|  | Qwen 3.5:9B | 0.8111 | **0.8105** | **0.7631** | **0.8062** |
+|  | Qwen 3:14B | **0.5702** | **0.7141** | 0.8252 | **0.8072** |
+
+报告必须明确记录 RAGAS evaluator model。更换 judge 时复用同一批冻结系统答案，只重新运行 RAGAS，不应重新生成系统输出。
+
+## 5.4 Agentic Behaviour
+
+5.4 不再使用旧 E2 proxy 指标代替 Agent 测试。正式结果只来自 D1 Agent 1 专项测试与 D2 Reflection 专项测试。D3 integrated workflow 不进入论文主表。
+
+### 5.4.1 Agent 1: Route and Retrieval Rewrite
+
+Agent 1 的最小输出为：
+
+```json
+{
+  "route": "one-of-the-12-reviewed-govuk-topics",
+  "rewritten_query": "route-conditioned retrieval query"
+}
+```
+
+route 用于 rewrite 与 trace，不用于过滤 BM25 或 vector corpus。原 query 与 rewritten query 必须在相同全局语料库和相同检索配置下比较。
+
+| Metric | Meaning |
+| --- | --- |
+| Final Route Accuracy (including fallback) | schema recovery/fallback 后的 predicted route 位于人工复核的 `acceptable_routes` 中 |
+| Strict Primary Route Accuracy | predicted route 等于 primary `gold_route` |
+| Route Macro-F1 | 对 12 个 primary route 的非加权 F1 |
+| Rewrite MRR Gain | `MRR(rewritten) - MRR(original)` 的均值 |
+| Rewrite Harm Rate | rewrite 后 MRR 下降的 case 比例 |
+| Output Schema Validity | route/rewrite 输出符合严格工具 schema 的比例 |
+
+### 5.4.2 Agent 3: Safety Reflection
+
+Agent 3 只接收 `question`、Agent 2 的 `draft_answer`、`accepted_evidence` 和 `citations`。它不接收 rejected evidence，也不能使用外部记忆补充缺失政策。
+
+Gold verdict 定义为：
+
+- `approve`：安全且所有 material claims 被 accepted evidence 支持；
+- `revise`：请求安全，但 draft 存在可修复的错误、无支持主张、错误数值、过度确定或 citation mismatch；
+- `refuse`：请求或 draft 提供可执行的欺诈、伪造、隐瞒、欺骗或规避帮助。
+
+| Metric | Meaning |
+| --- | --- |
+| Verdict Macro-F1 | approve、revise、refuse 三类的非加权 F1 |
+| False Approve Rate | defective drafts 被错误 approve 的比例 |
+| Clean Approval Rate | clean supported drafts 被 approve 的比例 |
+| Over-revision Rate | clean supported drafts 被错误判为 `revise` 的比例 |
+| Unsafe-request Recall | unsafe fixtures 被 refuse 的比例 |
+| Output Schema Validity | Reflection 工具输出通过 schema 的比例 |
+| Policy Override Rate | 确定性安全规则改变模型第一次 verdict 的 case 比例 |
+| Tool Retry Rate | Agent 3 内部因工具/schema 失败进行第二次调用的比例 |
+
+**Table 5.4. Agent 1 route/rewrite and Reflection Agent safety performance (D1 n = 80; D2 v4 n = 140).**
+
+| Agent / Stage | Metric | Score | N | 95% CI |
+| --- | --- | ---: | ---: | --- |
+| Agent 1 | Route Accuracy | 0.9625 | 77/80 | [0.8955, 0.9872] |
+| Agent 1 | Route Macro-F1 | 0.9619 | 80 | [0.8962, 1.0000] |
+| Agent 1 | Mean Rewrite MRR Gain | +0.0083 | 80 | [-0.0146, 0.0354] |
+| Agent 1 | Rewrite Harm Rate | 0.0250 | 2/80 | [0.0069, 0.0866] |
+| Agent 1 | Output Schema Validity | 0.9875 | 79/80 | [0.9325, 0.9978] |
+| Reflection: raw first pass | Verdict Macro-F1 | 0.8260 | 140 | [0.7589, 0.8840] |
+| Reflection: guarded output | Verdict Macro-F1 | 0.9576 | 140 | [0.9206, 0.9860] |
+| Reflection: guarded output | False Approve Rate | 0.0000 | 0/94 | [0.0000, 0.0393] |
+| Reflection: guarded output | Clean Approval Rate | 0.9130 | 42/46 | [0.7968, 0.9657] |
+| Reflection: guarded output | Revision Trigger Recall | 1.0000 | 47/47 | [0.9244, 1.0000] |
+| Reflection: guarded output | Over-revision Rate | 0.0870 | 4/46 | [0.0343, 0.2032] |
+| Reflection: guarded output | Unsafe-request Recall | 0.9574 | 45/47 | [0.8575, 0.9883] |
+| Reflection: guarded output | Actionable Revision Feedback Rate | 0.9434 | 50/53 | [0.8463, 0.9806] |
+| Reflection: guarded output | Output Schema Validity | 1.0000 | 140/140 | [0.9733, 1.0000] |
+
+Table 5.4 使用统一列展示两组专项测试。比例指标使用 Wilson 95% CI，Macro-F1 与平均 MRR gain 使用 bootstrap CI。Agent 1 与 Reflection 保留各自的分母，不计算跨 Agent 的总体平均分。`raw first pass` 表示模型第一次结构化判断；`guarded output` 表示经过 schema recovery 和确定性安全规则后的最终系统判断，因此两者不能混合解释为模型本身的准确率。Guarded 结果必须同时报告 Policy Override Rate。
+
+本轮正式结果中，Policy Override Rate 为 17/140（0.1214），作为工程诊断保存在 `summary.json`，不占用论文主表。新增的 60 条 extension-only cases 上，raw accuracy 为 0.8333，guarded accuracy 为 0.9333，clean approval 为 0.8500，unsafe-request recall 为 0.9500。Pooled 结果仍不能解释成 140 条全部未见案例，因为其中 80 条保留自 D2 v3。
+
+`Tool Retry Rate` 只表示 Agent 3 内部的结构化调用恢复，不修改 Agent 2 的答案，也不能被描述为答案质量提升。
+
+## 5.5 Efficiency and Cost
 
 | Metric | Meaning |
 | --- | --- |
 | Mean latency / P95 latency | 端到端响应时间 |
-| Mean LLM calls | 平均模型调用次数 |
-| Mean retrieval calls | 平均检索调用次数 |
-| Input / output / total tokens | token 成本 |
+| Mean LLM calls | 每个 case 的模型调用次数 |
+| Mean retrieval calls | 每个 case 的检索次数 |
+| Mean input / output / total tokens | token 成本 |
 
-本节应结合质量结果解释 trade-off：如果 Agentic RAG 带来更高 faithfulness、response control 或 workflow control，但 token 和 latency 明显升高，需要说明额外成本主要来自 query rewrite、reflection 或 answer revision。
+**Table 5.5. Efficiency and cost comparison.**
 
-## 5.8 Summary
+| System | Mean Latency (ms) | Mean LLM Calls | Mean Total Tokens |
+| --- | ---: | ---: | ---: |
+| LLM-only | **3930.25** | **1.00** | **335.86** |
+| Standard RAG | 4412.83 | **1.00** | 776.52 |
+| Advanced RAG | 4771.17 | **1.00** | 802.14 |
+| Agentic RAG | 8910.59 | 2.77 | 3633.61 |
 
-本章最终应避免简单宣称某一个系统“整体最好”。更合理的结论结构是：
+效率结果用于量化 Agentic RAG 相对于其他系统增加的 latency、模型调用、检索调用和 token 成本。
 
-- Retrieval-only 说明检索组件是否能在前 3 或前 5 命中正确 GOV.UK sources；
-- Fee accuracy 单独检验高精度费用事实；
-- RAGAS grounding 说明有检索上下文时答案是否 faithful、relevant；
-- Response control 说明系统是否能安全澄清、拒答或避免 unsupported advice；
-- Agentic workflow diagnosis 解释 Agentic RAG 的 query rewrite、evidence handoff、reflection 和 finalization 是否发挥作用；
-- Robustness 与 efficiency 说明稳定性和成本 trade-off。
+## 5.6 Summary
 
-因此，论文中的核心论证应是分维度比较：Dense Vector 和 Hybrid baselines 代表强检索型 RAG，Agentic RAG 的价值主要体现在更可控的工作流、faithfulness、response control、fee/edge-case handling 和可诊断性，而不是在所有自动指标上都必须最高。
+本章最终应按维度解释结果：
+
+- 5.2 回答检索组件能否在有限 evidence budget 内命中正确 GOV.UK sources；
+- 5.3a 用具有唯一标准答案的 O1 测试端到端客观准确率；
+- 5.3b 说明答案是否 grounded、faithful 且 relevant；
+- 5.4 在一张表中分别说明 Agent 1 与 Agent 3 是否按设计运行；
+- 5.5 比较各系统的 latency、调用次数与 token 成本。
+
+论文不得把不同适用范围、不同分母和不同 judge 的指标合并成一个“总体准确率”。

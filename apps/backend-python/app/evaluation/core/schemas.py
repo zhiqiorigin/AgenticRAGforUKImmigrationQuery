@@ -108,11 +108,8 @@ AUTOMATIC_METRIC_FIELDS = [
     "agent_step_count",
     "retrieval_retry_used",
     "revision_used",
-    "answer_retention",
-    "robust_failure",
-    "risk_delta",
-    "fee_fact_recall",
-    "fee_exact_match",
+    "objective_answer_correct",
+    "objective_response_valid",
     "latency_ms",
     "input_tokens",
     "output_tokens",
@@ -174,6 +171,10 @@ class EvaluationCase:
     expected_next_action: str | None = None
     source_accessed_at: str | None = None
     notes: str = ""
+    objective_answer_type: str | None = None
+    gold_answer: str | None = None
+    acceptable_answers: list[str] = field(default_factory=list)
+    objective_options: dict[str, str] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -211,6 +212,19 @@ class EvaluationCase:
             expected_next_action=raw.get("expected_next_action"),
             source_accessed_at=raw.get("source_accessed_at"),
             notes=str(raw.get("notes") or ""),
+            objective_answer_type=raw.get("objective_answer_type"),
+            gold_answer=(
+                str(raw.get("gold_answer"))
+                if raw.get("gold_answer") is not None
+                else str(raw.get("gold_option"))
+                if raw.get("gold_option") is not None
+                else None
+            ),
+            acceptable_answers=[str(item) for item in raw.get("acceptable_answers") or []],
+            objective_options={
+                str(key).upper(): str(value)
+                for key, value in dict(raw.get("options") or {}).items()
+            },
             raw=dict(raw),
         )
 
@@ -236,6 +250,10 @@ class EvaluationCase:
             "expected_next_action": self.expected_next_action,
             "source_accessed_at": self.source_accessed_at,
             "notes": self.notes,
+            "objective_answer_type": self.objective_answer_type,
+            "gold_answer": self.gold_answer,
+            "acceptable_answers": list(self.acceptable_answers),
+            "options": dict(self.objective_options),
         }
 
 

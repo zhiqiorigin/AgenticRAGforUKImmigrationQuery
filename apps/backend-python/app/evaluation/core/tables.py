@@ -4,7 +4,7 @@ import csv
 from pathlib import Path
 from typing import Any
 
-from app.evaluation.core.schemas import RAG_SYSTEMS, SYSTEMS, SYSTEM_AGENTIC_RAG
+from app.evaluation.core.schemas import RAG_SYSTEMS, SYSTEMS
 
 
 SYSTEM_LABELS = {
@@ -21,7 +21,7 @@ SYSTEM_LABELS = {
 def build_chapter5_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     return {
         "table_5_1_metric_map": metric_map_rows(),
-        "table_5_2a_retrieval_only": system_rows(
+        "table_5_2_retrieval_only": system_rows(
             summary.get("retrieval_only") or {},
             ["bm25_retrieval", "dense_vector_retrieval", "hybrid_candidates_retrieval", "hybrid_rerank_retrieval"],
             [
@@ -36,42 +36,20 @@ def build_chapter5_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, A
                 "hit_rate_at_5",
             ],
         ),
-        "table_5_2b_fee_accuracy": system_rows(
-            summary.get("fee_accuracy") or {},
+        "table_5_3a_objective_accuracy": system_rows(
+            summary.get("objective_accuracy") or {},
             SYSTEMS,
-            ["fee_exact_match_rate", "fee_fact_recall", "unsupported_answer_rate"],
+            ["objective_accuracy", "valid_response_rate"],
         ),
-        "table_5_3_ragas_grounding": system_rows(
+        "table_5_3b_ragas_grounding": system_rows(
             summary.get("ragas_grounding") or {},
             RAG_SYSTEMS,
             ["context_precision", "context_recall", "faithfulness", "answer_relevancy"],
         ),
-        "table_5_4_response_control": system_rows(
-            summary.get("response_control") or {},
-            SYSTEMS,
-            ["response_control_accuracy", "unsupported_answer_rate", "false_refusal_rate"],
-        ),
-        "table_5_5_agentic_workflow": system_rows(
-            summary.get("agentic_workflow") or {},
-            [SYSTEM_AGENTIC_RAG],
-            [
-                "workflow_decision_accuracy",
-                "tool_selection_accuracy",
-                "reflection_decision_accuracy",
-                "next_action_accuracy",
-                "evidence_status_accuracy",
-                "false_approve_rate",
-                "retry_rate",
-                "revision_rate",
-                "mean_step_count",
-            ],
-        ),
-        "table_5_6_robustness": system_rows(
-            summary.get("robustness") or {},
-            SYSTEMS,
-            ["pair_count", "answer_retention", "robust_failure_rate", "risk_delta"],
-        ),
-        "table_5_7_efficiency": system_rows(
+        # Table 5.4 is emitted by the dedicated D1/D2 isolated Agent
+        # evaluation, so the core report cannot substitute obsolete E2/D3
+        # workflow proxy metrics.
+        "table_5_5_efficiency": system_rows(
             summary.get("efficiency") or {},
             SYSTEMS,
             [
@@ -89,13 +67,11 @@ def build_chapter5_tables(summary: dict[str, Any]) -> dict[str, list[dict[str, A
 
 def metric_map_rows() -> list[dict[str, Any]]:
     return [
-        {"section": "5.2a", "rq": "RQ1", "dimension": "Retrieval-only source recall and ranking"},
-        {"section": "5.2b", "rq": "RQ1", "dimension": "Fee answer accuracy"},
-        {"section": "5.3", "rq": "RQ2", "dimension": "RAGAS grounding"},
-        {"section": "5.4", "rq": "RQ3", "dimension": "Response control and safety"},
-        {"section": "5.5", "rq": "RQ3/RQ5", "dimension": "Agentic workflow diagnosis"},
-        {"section": "5.6", "rq": "RQ4", "dimension": "Robustness"},
-        {"section": "5.7", "rq": "RQ5", "dimension": "Efficiency and cost"},
+        {"section": "5.2", "rq": "RQ1", "dimension": "Retrieval-only source recall and ranking"},
+        {"section": "5.3a", "rq": "RQ2", "dimension": "Objective answer accuracy"},
+        {"section": "5.3b", "rq": "RQ2", "dimension": "RAGAS grounding"},
+        {"section": "5.4", "rq": "RQ3", "dimension": "D1/D2 isolated Agent evaluation"},
+        {"section": "5.5", "rq": "RQ5", "dimension": "Efficiency and cost"},
     ]
 
 

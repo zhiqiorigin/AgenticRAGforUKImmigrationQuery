@@ -32,7 +32,7 @@ export function ChatComposer({
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
       onSubmit()
     }
@@ -40,9 +40,6 @@ export function ChatComposer({
 
   return (
     <form className={`composer${isExpanded ? ' expanded' : ''}`} onSubmit={handleSubmit}>
-      <button className="composer-tool add-tool" type="button" aria-label="Add context">
-        <span aria-hidden="true" />
-      </button>
       <label className="composer-input-wrap">
         <span className="sr-only">Visa question</span>
         <textarea
@@ -55,12 +52,6 @@ export function ChatComposer({
         />
       </label>
       <div className="composer-actions">
-        <button className="composer-mode-button" type="button" aria-label="Advanced mode">
-          进阶
-          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none">
-            <path d="m7 10 5 5 5-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
         {isLoading ? (
           <button className="composer-submit" type="button" onClick={onStop}>
             {t('chat.stop')}

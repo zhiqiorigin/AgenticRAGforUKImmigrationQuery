@@ -71,11 +71,14 @@ export class CasesService {
       location: input.location ?? existing.location,
       stage: input.stage ?? existing.stage,
       dependants: input.dependants ?? existing.dependants,
-      knownFacts: {
-        ...existing.knownFacts,
-        ...this.buildKnownFacts(input),
-        ...(input.knownFacts ?? {}),
-      },
+      knownFacts: this.buildKnownFacts({
+        route: input.route ?? existing.route,
+        nationality: input.nationality ?? existing.nationality,
+        location: input.location ?? existing.location,
+        stage: input.stage ?? existing.stage,
+        dependants: input.dependants ?? existing.dependants,
+        knownFacts: input.knownFacts ?? existing.knownFacts,
+      }),
       updatedAt: now,
       archivedAt:
         input.status === 'archived'

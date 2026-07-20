@@ -20,7 +20,21 @@ def build_tool_queue(
         and query.strip().lower() != original_query.strip().lower()
     )
     if retry:
-        if evidence_gap is None or evidence_gap.allowed_route is None:
+        if evidence_gap is None:
+            return []
+        if retrieval_plan.allow_global_fallback:
+            return [
+                {
+                    "name": "route_search",
+                    "args": {
+                        "query": evidence_gap.retry_query,
+                        "namespace": None,
+                        "route_id": None,
+                        "purpose": "global_retrieval_retry",
+                    },
+                }
+            ]
+        if evidence_gap.allowed_route is None:
             return []
         return [
             {
@@ -58,11 +72,20 @@ def build_tool_queue(
             args["purpose"] = purpose
         queue.append({"name": "route_search", "args": args})
 
+    # Retrieve the unmodified user query first. Its same-topic candidates can
+    # support one bounded PRF expansion before evidence assembly.
+    if original_query is not None:
+        append_route_search(
+            search_query=original_query,
+            namespace=retrieval_plan.primary_namespace,
+            route_id=retrieval_plan.route_id,
+            purpose="original_query",
+        )
     append_route_search(
         search_query=query,
         namespace=retrieval_plan.primary_namespace,
         route_id=retrieval_plan.route_id if query_is_rewritten or query_plan.intent == "fees" else None,
-        purpose="primary_answer" if query_is_rewritten else None,
+        purpose="rewritten_query" if query_is_rewritten else None,
     )
     for semantic_query in retrieval_plan.semantic_queries[1:]:
         append_route_search(

@@ -5,13 +5,20 @@ import { ConversationsService } from './conversations.service';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { ConversationListQueryDto } from './dto/conversation-list-query.dto';
 import { UpdateConversationDto } from './dto/update-conversation.dto';
+import { CasesService } from '../cases/cases.service';
 
 @Controller('conversations')
 export class ConversationsController {
-  constructor(private readonly conversationsService: ConversationsService) {}
+  constructor(
+    private readonly conversationsService: ConversationsService,
+    private readonly casesService: CasesService,
+  ) {}
 
   @Post()
   create(@Body() body: CreateConversationDto, @CurrentUserContext() user: CurrentUser) {
+    if (body.caseId) {
+      this.casesService.getForUser(user.id, body.caseId);
+    }
     return this.conversationsService.create(body, user.id);
   }
 
@@ -21,17 +28,21 @@ export class ConversationsController {
   }
 
   @Get(':id')
-  get(@Param('id') id: string) {
-    return this.conversationsService.get(id);
+  get(@Param('id') id: string, @CurrentUserContext() user: CurrentUser) {
+    return this.conversationsService.get(id, user.id);
   }
 
   @Get(':id/messages')
-  getMessages(@Param('id') id: string) {
-    return this.conversationsService.getMessages(id);
+  getMessages(@Param('id') id: string, @CurrentUserContext() user: CurrentUser) {
+    return this.conversationsService.getMessages(id, user.id);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: UpdateConversationDto) {
-    return this.conversationsService.update(id, body);
+  update(
+    @Param('id') id: string,
+    @Body() body: UpdateConversationDto,
+    @CurrentUserContext() user: CurrentUser,
+  ) {
+    return this.conversationsService.update(id, body, user.id);
   }
 }

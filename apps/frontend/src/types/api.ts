@@ -102,6 +102,42 @@ export type ConversationListResponse = {
   offset: number
 }
 
+export type VisaCaseStatus = 'active' | 'archived'
+
+export type VisaCase = {
+  id: string
+  userId: string
+  title: string
+  status: VisaCaseStatus
+  route?: string
+  nationality?: string
+  location?: string
+  stage?: string
+  dependants?: number
+  knownFacts: Record<string, unknown>
+  missingFacts: string[]
+  createdAt: string
+  updatedAt: string
+  archivedAt?: string | null
+}
+
+export type VisaCaseInput = {
+  title?: string
+  route?: string
+  nationality?: string
+  location?: string
+  stage?: string
+  dependants?: number
+  knownFacts?: Record<string, unknown>
+}
+
+export type VisaCaseListResponse = {
+  items: VisaCase[]
+  total: number
+  limit: number
+  offset: number
+}
+
 export type PolicyPage = {
   id: string
   title: string

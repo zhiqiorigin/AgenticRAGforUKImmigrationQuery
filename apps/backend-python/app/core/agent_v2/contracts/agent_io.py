@@ -2,7 +2,13 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 
-AgentName = Literal["policy_evidence_agent", "reflection_agent"]
+AgentName = Literal[
+    "query_planning_agent",
+    "evidence_answer_agent",
+    "reflection_agent",
+    "system_guard",
+    "policy_evidence_agent",
+]
 
 
 @dataclass(frozen=True)

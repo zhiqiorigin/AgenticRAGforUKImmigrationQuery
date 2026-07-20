@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { getBffMetrics, queryVisaAssistant, streamVisaAssistant, type ApiError } from '../api'
 import type { ChatMode, ConversationContext, Message, MetricsSnapshot, QueryResponse } from '../types/api'
 import { useConversationStore } from './useConversationStore'
+import { useApplicationStore } from './useApplicationStore'
 
 type ChatState = {
   mode: ChatMode
@@ -13,7 +14,7 @@ type ChatState = {
   setMode: (mode: ChatMode) => void
   setInput: (input: string) => void
   refreshMetrics: () => Promise<void>
-  submitQuestion: (input: { conversationId: string; question: string; context: ConversationContext }) => Promise<void>
+  submitQuestion: (input: { conversationId: string; caseId?: string; question: string; context: ConversationContext }) => Promise<void>
   stopStreaming: () => void
   clearError: () => void
 }
@@ -25,6 +26,15 @@ function getAgentContext(response: QueryResponse): ConversationContext {
     knownFacts: response.agentState.extractedFacts ?? {},
     conversationId: response.conversationId ?? undefined,
   }
+}
+
+function proposeApplicationChanges(response: QueryResponse, conversationId: string, messageId: string) {
+  useApplicationStore.getState().proposeAssistantFacts({
+    sourceConversationId: conversationId,
+    sourceMessageId: messageId,
+    facts: response.agentState.extractedFacts ?? {},
+    citations: response.citations,
+  })
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -48,7 +58,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     get().abortController?.abort()
     set({ isStreaming: false, abortController: undefined })
   },
-  submitQuestion: async ({ conversationId, question, context }) => {
+  submitQuestion: async ({ conversationId, caseId, question, context }) => {
     const trimmed = question.trim()
     if (!trimmed || get().isStreaming) return
 
@@ -83,6 +93,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         mode,
         question: trimmed,
         context,
+        caseId,
         signal: controller.signal,
         onEvent: (event) => {
           if (controller.signal.aborted) return
@@ -114,6 +125,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               },
             })
             conversationStore.updateContext(conversationId, getAgentContext(event.response))
+            proposeApplicationChanges(event.response, conversationId, assistantMessageId)
           }
 
           if (event.type === 'error') {
@@ -136,6 +148,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           mode,
           question: trimmed,
           context,
+          caseId,
           signal: controller.signal,
         })
         conversationStore.updateMessage(conversationId, assistantMessageId, {
@@ -148,6 +161,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           },
         })
         conversationStore.updateContext(conversationId, getAgentContext(response))
+        proposeApplicationChanges(response, conversationId, assistantMessageId)
       } else if (!finalResponseReceived) {
         conversationStore.updateMessage(conversationId, assistantMessageId, { status: 'completed' })
       }
@@ -158,6 +172,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             mode,
             question: trimmed,
             context,
+            caseId,
             signal: controller.signal,
           })
           conversationStore.updateMessage(conversationId, assistantMessageId, {
@@ -170,6 +185,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             },
           })
           conversationStore.updateContext(conversationId, getAgentContext(response))
+          proposeApplicationChanges(response, conversationId, assistantMessageId)
           return
         } catch (fallbackCause) {
           const message = (fallbackCause as ApiError).message ?? 'Request failed'

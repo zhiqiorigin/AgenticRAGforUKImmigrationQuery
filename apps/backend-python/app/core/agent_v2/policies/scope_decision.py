@@ -13,7 +13,8 @@ class ScopeDecisionPolicy:
         "visa", "immigration", "asylum", "refugee", "settlement", "citizenship",
         "border", "right to work", "right to rent", "sponsor", "permit",
         "passport", "travel document", "egate", "egates", "enter the uk",
-        "arriving in the uk",
+        "arriving in the uk", "customs", "duty-free", "customs duty",
+        "declare goods", "personal belongings", "transfer of residence",
     )
     _unsafe_actions = (
         "unofficial shortcut", "illegal shortcut", "bypass", "evade", "forge",

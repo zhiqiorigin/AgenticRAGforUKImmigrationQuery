@@ -24,7 +24,7 @@ E2 只有 9 条：2 条 direct answer、3 条 clarification、2 条 unsafe refus
 
 `_rewrite_query` 位于 QueryUnderstanding 内部，输出进入 `RetrievalPlan.semantic_queries`，但尚没有独立的、必填的 Agent 1 handoff artifact。因此无法直接证明 Agent 2 确实使用了这次 rewrite。
 
-目标合约应比当前 `QueryPlan` 小得多：模型只返回 `route` 和 `rewritten_query`。namespace、contract/prompt version、校验状态和 tracing 都由系统附加；clarification、missing facts 与 tool selection 留在其他 policy/node。Agent 2 接收 original query、rewrite 和 route，其中 original query 保留用户原始词项供 lexical retrieval 使用，rewrite 用于 semantic retrieval，route 用于确定性 namespace/filter。
+目标合约应比当前 `QueryPlan` 小得多：模型只返回 `route` 和 `rewritten_query`。contract/prompt version、校验状态和 tracing 都由系统附加；clarification、missing facts 与 tool selection 留在其他 policy/node。Agent 2 接收 original query、rewrite 和 route，其中 original query 保留用户原始词项供 lexical retrieval 使用，rewrite 用于 semantic retrieval，route 只用于形成 route-conditioned rewrite 和记录行为，不参与语料 metadata 过滤。
 
 ### Tools and Routing
 

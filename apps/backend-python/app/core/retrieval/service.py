@@ -236,10 +236,12 @@ class RetrievalService:
             for row in rows
         ]
         reranked.sort(key=lambda item: item.score, reverse=True)
-        result_limit = min(
-            top_k,
-            self._profile_limit(retrieval_profile, "rerank_limit", self.pipeline_config.rerank_limit),
+        rerank_limit = self._profile_limit(
+            retrieval_profile,
+            "rerank_limit",
+            self.pipeline_config.rerank_limit,
         )
+        result_limit = min(top_k, rerank_limit)
         gate_pass_by_id = {
             result.chunk_id: self._passes_final_candidate_gate(
                 result=result,
@@ -248,7 +250,13 @@ class RetrievalService:
             )
             for result in reranked
         }
-        selected = [result for result in reranked if gate_pass_by_id[result.chunk_id]][:result_limit]
+        rerank_window = reranked[:rerank_limit]
+        selected = self._select_from_rerank_window(
+            reranked=reranked,
+            gate_pass_by_id=gate_pass_by_id,
+            result_limit=result_limit,
+            rerank_limit=rerank_limit,
+        )
         selected_ids = {result.chunk_id for result in selected}
         trace = {
             "query": retrieval_query.original,
@@ -297,6 +305,7 @@ class RetrievalService:
                 for rank, row in enumerate(constraint_rows, start=1)
             ],
             "merged_candidate_ids": list(rows_by_id),
+            "rerank_window_candidate_ids": [result.chunk_id for result in rerank_window],
             "reranked_candidates": [
                 {
                     "chunk_id": result.chunk_id,
@@ -321,6 +330,21 @@ class RetrievalService:
             "selected_candidate_ids": [result.chunk_id for result in selected],
         }
         return RetrievalSearchResponse(results=selected, trace=trace)
+
+    @staticmethod
+    def _select_from_rerank_window(
+        *,
+        reranked: list[RetrievalResult],
+        gate_pass_by_id: dict[str, bool],
+        result_limit: int,
+        rerank_limit: int,
+    ) -> list[RetrievalResult]:
+        """Select only from the bounded rerank window; never backfill from lower ranks."""
+        return [
+            result
+            for result in reranked[:rerank_limit]
+            if gate_pass_by_id[result.chunk_id]
+        ][:result_limit]
 
     def _candidate_trace(self, row, *, stage: str, rank: int) -> dict:
         return {
@@ -674,6 +698,7 @@ class RetrievalService:
             "name": getattr(retrieval_profile, "name", None),
             "vector_weight": getattr(retrieval_profile, "vector_weight", None),
             "bm25_weight": getattr(retrieval_profile, "bm25_weight", None),
+            "rrf_weight": getattr(retrieval_profile, "rrf_weight", None),
             "metadata_weight": getattr(retrieval_profile, "metadata_weight", None),
             "passage_weight": getattr(retrieval_profile, "passage_weight", None),
             "constraint_weight": getattr(retrieval_profile, "constraint_weight", None),

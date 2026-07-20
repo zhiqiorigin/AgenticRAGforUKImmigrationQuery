@@ -14,3 +14,4 @@ class AgentV2RuntimeContext:
     knowledge_base_id: str | None
     search_tools: AgentV2SearchTools
     rule_tools: AgentV2RuleTools
+    user_id: str | None = None

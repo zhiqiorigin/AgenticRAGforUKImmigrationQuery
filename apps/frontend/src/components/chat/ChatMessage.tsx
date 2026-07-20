@@ -1,10 +1,15 @@
 import type { Message } from '../../types/api'
 import { ChatMarkdown } from './ChatMarkdown'
 import { ChatMessageActions } from './ChatMessageActions'
+import { WorkflowProposalReview } from '../workflow/WorkflowProposalReview'
+import { useApplicationStore } from '../../store/useApplicationStore'
+import { EvidenceDisclosure } from './EvidenceDisclosure'
 
-export function ChatMessage({ message }: { message: Message }) {
+export function ChatMessage({ message, onSuggestedReply }: { message: Message; onSuggestedReply?: (value: string) => void }) {
   const isAssistant = message.role === 'assistant'
   const isStreaming = message.status === 'streaming'
+  const proposal = useApplicationStore((state) => state.application?.proposals.find((item) => item.sourceMessageId === message.id))
+  const response = message.response
 
   return (
     <article className={`message ${message.role} ${message.status ?? ''}`}>
@@ -28,6 +33,17 @@ export function ChatMessage({ message }: { message: Message }) {
         <p>{message.text}</p>
       )}
       {message.error ? <p className="message-error">{message.error}</p> : null}
+      {isAssistant && response?.agentState.nextQuestion ? (
+        <section className="chat-clarification-card">
+          <span>Information needed</span>
+          <strong>{response.agentState.nextQuestion}</strong>
+          <p>This answer may change when you provide the missing information.</p>
+          <button type="button" className="secondary-action" onClick={() => onSuggestedReply?.(response.agentState.nextQuestion ?? '')}>Answer this question</button>
+        </section>
+      ) : null}
+      {isAssistant && response ? <EvidenceDisclosure response={response} /> : null}
+      {isAssistant && response?.agentState.nextAction ? <div className="chat-next-action"><span>Suggested next step</span><strong>{response.agentState.nextAction}</strong></div> : null}
+      {isAssistant && proposal ? <WorkflowProposalReview proposal={proposal} variant="compact" /> : null}
       {isAssistant && message.text ? <ChatMessageActions content={message.text} /> : null}
     </article>
   )

@@ -379,6 +379,43 @@ class AgentV2SearchTools:
             reverse=True,
         )
 
+    def fuse_ranked_results(
+        self,
+        ranked_lists: list[list[RetrievalResult]],
+        *,
+        limit: int | None = None,
+        constant: int = 60,
+    ) -> list[RetrievalResult]:
+        """Fuse separate query rankings without comparing raw reranker scores.
+
+        The returned result keeps its strongest original score for downstream
+        evidence policies; reciprocal-rank scores determine ordering only.
+        """
+
+        non_empty = [items for items in ranked_lists if items]
+        if not non_empty:
+            return []
+        if len(non_empty) == 1:
+            return self.result_deduplicate(non_empty[0])[:limit]
+        rrf_scores: dict[str, float] = {}
+        strongest: dict[str, RetrievalResult] = {}
+        first_seen: dict[str, tuple[int, int]] = {}
+        for list_index, items in enumerate(non_empty):
+            for rank, item in enumerate(items, start=1):
+                rrf_scores[item.chunk_id] = rrf_scores.get(item.chunk_id, 0.0) + 1.0 / (
+                    constant + rank
+                )
+                first_seen.setdefault(item.chunk_id, (list_index, rank))
+                current = strongest.get(item.chunk_id)
+                if current is None or item.score > current.score:
+                    strongest[item.chunk_id] = item
+        ordered_ids = sorted(
+            rrf_scores,
+            key=lambda chunk_id: (-rrf_scores[chunk_id], first_seen[chunk_id]),
+        )
+        selected = ordered_ids if limit is None else ordered_ids[:limit]
+        return [strongest[chunk_id] for chunk_id in selected]
+
     def citations_for_results(
         self,
         *,

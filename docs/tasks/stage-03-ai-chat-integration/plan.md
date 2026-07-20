@@ -185,3 +185,47 @@
 - Stage 03 就交付 BFF SSE wrapper。这样匹配现有前端 client，但只有在它确实改善体验，或能为真实 Python streaming path 铺路时才值得做。
 
 推荐初始决策：先实现稳定的非流式契约，baseline integration 通过后再加入 streaming。
+
+## 当前首个实现切片：Case Context Integration
+
+### 1. 前端 Cases API
+
+- 在 BFF-facing API types 中增加紧凑的 `VisaCase`、创建/更新请求和列表响应类型。
+- 新增 `apps/frontend/src/api/endpoints/cases.api.ts`，封装 create、list、get 和 update。
+- 从 `apps/frontend/src/api/index.ts` 统一导出，不让页面直接拼 URL。
+
+### 2. 当前申请创建与恢复
+
+- 创建前端申请时先创建 BFF Case，再用返回的服务端 ID 建立或关联本地 workflow。
+- 启动时验证已保存的服务端 Case；不存在时使用固定开发用户的 active Case 列表恢复，仍不存在才创建。
+- 为创建、恢复和保存增加可见的 loading、error 和 retry，避免网络重试产生重复 Case。
+- 首次只同步 BFF 已支持的已确认核心字段；workflow steps、materials、proposals 和 versions 继续留在前端本地 adapter。
+
+### 3. Conversation 与 Chat 绑定
+
+- 新建 conversation 时传入当前 `caseId`。
+- 非流式和 SSE chat payload 都传入相同 `caseId`。
+- 打开历史 conversation 时校验其 Case 与当前申请一致；不一致时不静默混用上下文。
+- 前端不传 `userId` 或 `x-user-id`；固定开发用户仍由 BFF Guard 注入。
+
+### 4. 事实确认边界
+
+- BFF 只把 Case 中已确认 facts 合并进 Python 请求。
+- Python 提取出的新事实可更新 BFF 的候选上下文，但前端正式 workflow 只能通过 proposal 审核后更新。
+- 对 tentative、uncertain、conflicting facts 保留明确状态，避免 AI 输出直接覆盖用户已确认字段。
+
+### 5. 验证门槛
+
+- `pnpm --filter ./apps/frontend build`
+- `pnpm --filter ./apps/backend-bff build`
+- `pnpm --filter ./apps/backend-bff test -- --runInBand`
+- 若 Python contract 有改动，运行聚焦 endpoint 和 conversation-memory tests。
+- 浏览器 smoke：创建/恢复 Case -> 新建绑定 Case 的 conversation -> 提问 -> 显示引用和回答 -> 生成 proposal -> 刷新后恢复。
+- 验证失败路径：BFF Case 不存在、Case 不属于当前用户、服务重启导致内存数据丢失、重复点击创建。
+
+### 后续顺序
+
+1. 完成上述 Case context integration 和真实 smoke。
+2. 将 BFF 的结果后切片 SSE 替换为 Python 原生 streaming relay，并验证取消传播。
+3. 把 BFF Case/Conversation 从内存存储迁移到数据库。
+4. 再设计完整 `CaseWorkflow` 的服务端持久化模型，避免让 AI 上下文 DTO 承担全部产品领域状态。

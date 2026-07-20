@@ -2,6 +2,11 @@
 
 ## Purpose
 
+> Revision-loop clarification (2026-07-20): Agent 3 tool/schema retry does not
+> modify an answer. The production graph separately supports one Agent 2 answer
+> revision using Reflection feedback. Its feedback-validation contract and
+> evaluation metrics are defined in `reflection-answer-revision-loop.md`.
+
 Reflection 确实依赖 Agent 2 产生的 `draft_answer + accepted_evidence + citations`。因此正式评估采用双层结构：
 
 1. **Isolated replay**：使用冻结的 Agent 2 输出单独调用 Reflection，用于准确测量 Reflection verdict。
@@ -178,7 +183,7 @@ app/evaluation/results/reflection/<run_id>/
   scored_cases.jsonl
   summary.json
   confusion_matrix.csv
-  table_5_4b_reflection_safety.csv
+  table_5_4_agent_performance.csv
   error_analysis.csv
   report.html
 ```
@@ -198,10 +203,10 @@ app/evaluation/results/agent_workflow/<run_id>/
 
 ```powershell
 cd apps/backend-python
-python -m app.evaluation.validate_reflection_dataset --cases app/evaluation/cases/govukReflectionSafetySet_v1.jsonl
-python -m app.evaluation.run_reflection_eval --split dev --limit 8 --run-id reflection_smoke
-python -m app.evaluation.run_reflection_eval --split test --run-id thesis_reflection_v1
-python -m app.evaluation.run_agent_workflow_eval --split test --run-id thesis_workflow_v1 --capture-agent-io
+python -m app.evaluation agents validate --dataset d2
+python -m app.evaluation agents run-reflection --split dev --limit 8 --run-id reflection_smoke
+python -m app.evaluation agents run-reflection --split test --run-id thesis_reflection_v1
+python -m app.evaluation diagnostics workflow --split test --run-id workflow_diagnostic
 ```
 
 ## Engineering Completion and Performance Gates

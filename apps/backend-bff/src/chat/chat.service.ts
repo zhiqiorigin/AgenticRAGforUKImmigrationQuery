@@ -37,8 +37,16 @@ export class ChatService {
       },
     });
     const requestedConversationId = request.conversationId ?? request.conversation_id;
+    this.conversationsService.assertCaseBinding(
+      requestedConversationId,
+      request.caseId,
+      options.user?.id,
+    );
     const pythonConversationId =
-      this.conversationsService.resolvePythonConversationId(requestedConversationId);
+      this.conversationsService.resolvePythonConversationId(
+        requestedConversationId,
+        options.user?.id,
+      );
     const knownFacts = this.resolveKnownFacts(request, options.user);
     try {
       const response = await this.pythonAgentClient.agentic(
@@ -47,6 +55,7 @@ export class ChatService {
           top_k: request.top_k ?? 10,
           knowledge_base_id: request.knowledge_base_id,
           conversation_id: pythonConversationId,
+          user_id: options.user?.id,
           category: request.category,
           known_facts: knownFacts,
           prior_intent: request.prior_intent,

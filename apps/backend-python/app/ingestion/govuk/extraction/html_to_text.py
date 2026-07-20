@@ -12,7 +12,6 @@ from lxml import html as lxml_html
 
 from app.domain.immigration.taxonomy import detect_category
 
-
 BLOCK_TAG_RE = re.compile(r"(?is)<(script|style|noscript|svg|figure|img|picture|video|audio).*?>.*?</\1>")
 TAG_RE = re.compile(r"(?is)<[^>]+>")
 LINE_BREAK_RE = re.compile(r"(?is)</(p|div|li|h1|h2|h3|h4|h5|h6|tr|section|article|ul|ol|table)>|<br\s*/?>")

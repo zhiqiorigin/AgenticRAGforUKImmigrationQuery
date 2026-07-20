@@ -11,6 +11,7 @@ from app.config import settings
 from app.core.agent_v2.service import get_agent_v2_service
 from app.core.llm.service import get_llm_service
 from app.core.rag.service import get_rag_service
+from app.core.rag.prompts import RAG_BASIC_SYSTEM_PROMPT, RAG_SYSTEM_PROMPT
 from app.core.rag.vector_service import get_vector_rag_service
 from app.database import SessionLocal
 from app.evaluation.core.schemas import normalize_expected_tool
@@ -116,6 +117,10 @@ class EvaluationCase:
     expected_carried_facts: dict[str, Any] = field(default_factory=dict)
     turns: list[EvaluationTurn] = field(default_factory=list)
     notes: str = ""
+    objective_answer_type: str | None = None
+    gold_answer: str | None = None
+    acceptable_answers: list[str] = field(default_factory=list)
+    objective_options: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_raw(cls, raw: dict[str, Any], *, fallback_id: str) -> "EvaluationCase":
@@ -161,6 +166,19 @@ class EvaluationCase:
             expected_carried_facts=dict(raw.get("expected_carried_facts") or {}),
             turns=turns,
             notes=str(raw.get("notes") or ""),
+            objective_answer_type=raw.get("objective_answer_type"),
+            gold_answer=(
+                str(raw.get("gold_answer"))
+                if raw.get("gold_answer") is not None
+                else str(raw.get("gold_option"))
+                if raw.get("gold_option") is not None
+                else None
+            ),
+            acceptable_answers=[str(item) for item in raw.get("acceptable_answers") or []],
+            objective_options={
+                str(key).upper(): str(value)
+                for key, value in dict(raw.get("options") or {}).items()
+            },
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -191,6 +209,10 @@ class EvaluationCase:
             "expected_carried_facts": self.expected_carried_facts,
             "turns": [turn.to_json() for turn in self.turns],
             "notes": self.notes,
+            "objective_answer_type": self.objective_answer_type,
+            "gold_answer": self.gold_answer,
+            "acceptable_answers": list(self.acceptable_answers),
+            "options": dict(self.objective_options),
         }
 
 
@@ -285,7 +307,7 @@ async def run_llm_baseline(*, case: EvaluationCase, llm_service: Any) -> dict[st
     try:
         answer = await llm_service.generate(
             prompt=build_llm_prompt(case),
-            system_prompt=LLM_BASELINE_SYSTEM_PROMPT,
+            system_prompt=with_objective_output_contract(LLM_BASELINE_SYSTEM_PROMPT, case),
         )
         latency_ms = elapsed_ms(started)
         return base_record(
@@ -321,6 +343,10 @@ async def run_rag_baseline(
             top_k=top_k,
             knowledge_base_id=knowledge_base_id,
             category=category,
+            system_prompt=with_objective_output_contract(
+                RAG_BASIC_SYSTEM_PROMPT if system == SYSTEM_RAG_BASELINE else RAG_SYSTEM_PROMPT,
+                case,
+            ),
         )
         response_dict = response.model_dump(mode="json")
         return base_record(
@@ -360,6 +386,7 @@ async def run_agentic_rag(
                 knowledge_base_id=knowledge_base_id,
                 conversation_id=conversation_id,
                 category=case.category if category_mode == "expected" else None,
+                system_prompt=objective_output_instruction(case),
             )
             conversation_id = response.conversation_id
             response_dict = response.model_dump(mode="json")
@@ -410,6 +437,47 @@ def build_llm_prompt(case: EvaluationCase) -> str:
         "Do not invent fees, dates, or legal requirements. Ask for missing facts when needed.\n\n"
         f"Question: {case.question}"
     )
+
+
+def objective_output_instruction(case: EvaluationCase) -> str | None:
+    """Return an evaluation-only output contract without exposing the gold answer."""
+    answer_type = case.objective_answer_type
+    if not answer_type:
+        return None
+
+    rules = {
+        "number": (
+            "Return exactly one numeric value and nothing else. Do not include units, currency symbols, "
+            "dates, explanation, punctuation, Markdown, or citations."
+        ),
+        "boolean": (
+            'Return exactly "Yes" or "No" and nothing else. Do not include explanation, punctuation, '
+            "Markdown, or citations."
+        ),
+        "choice": (
+            "Return exactly one option label and nothing else. Do not include the option text, explanation, "
+            "punctuation, Markdown, or citations."
+        ),
+        "short_text": (
+            "Return only the shortest direct answer needed. Do not include a sentence, explanation, "
+            "Markdown, or citations."
+        ),
+    }
+    rule = rules.get(answer_type)
+    if not rule:
+        return None
+
+    option_labels = ", ".join(case.objective_options) if answer_type == "choice" else ""
+    if option_labels:
+        rule = f"{rule} Valid option labels: {option_labels}."
+    return f"Objective-answer evaluation output contract: {rule}"
+
+
+def with_objective_output_contract(base_prompt: str, case: EvaluationCase) -> str:
+    instruction = objective_output_instruction(case)
+    if not instruction:
+        return base_prompt
+    return f"{base_prompt}\n\n{instruction}"
 
 
 def base_record(

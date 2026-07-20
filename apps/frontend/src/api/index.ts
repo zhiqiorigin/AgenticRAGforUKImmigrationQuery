@@ -1,5 +1,6 @@
 export * from './axiosClient'
 export * from './endpoints/chat.api'
+export * from './endpoints/cases.api'
 export * from './endpoints/conversations.api'
 export * from './endpoints/health.api'
 export * from './endpoints/metrics.api'

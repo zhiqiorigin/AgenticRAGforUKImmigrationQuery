@@ -11,10 +11,14 @@ from typing import Any
 
 from app.config import settings
 from app.core.llm.service import LLMService
-from app.evaluation.core.aggregation import build_chapter5_summary, summarize_fee_accuracy
+from app.evaluation.core.aggregation import (
+    build_chapter5_summary,
+    summarize_objective_accuracy,
+    summarize_objective_accuracy_by_category,
+)
 from app.evaluation.core.datasets import (
     DATASET_E1,
-    DATASET_FEE,
+    DATASET_OBJECTIVE,
     validate_dataset,
     write_validation_outputs,
 )
@@ -54,10 +58,8 @@ CHAPTER5_ROOT = EVALUATION_DIR / "results" / "chapter5"
 # 60-case file remains useful for quick smoke tests only and must be selected
 # explicitly with --e1-cases/--cases.
 DEFAULT_E1_CASES = EVALUATION_DIR / "cases" / "govukEvidenceTestSet250_v3.jsonl"
-DEFAULT_FEE_CASES = EVALUATION_DIR / "cases" / "govukFeeAccuracyTestSet_v3.jsonl"
+DEFAULT_OBJECTIVE_CASES = EVALUATION_DIR / "cases" / "govukObjectiveAnswerAccuracySet_v2.jsonl"
 DEFAULT_E2_CASES = EVALUATION_DIR / "cases" / "govukScenarioControlSet.jsonl"
-DEFAULT_ROBUSTNESS_SOURCE = EVALUATION_DIR / "cases" / "govukEvidenceRobustnessTestSet.jsonl"
-DEFAULT_ROBUSTNESS_PARAPHRASE = EVALUATION_DIR / "cases" / "govukEvidenceRobustnessParaphraseSet_v3.jsonl"
 
 
 def validate_judge_repeats(*, judge_repeats: int, skip_judge: bool) -> None:
@@ -70,7 +72,7 @@ def validate_judge_repeats(*, judge_repeats: int, skip_judge: bool) -> None:
 def validate_datasets_main() -> None:
     parser = argparse.ArgumentParser(description="Validate Chapter 5 evaluation datasets.")
     parser.add_argument("--cases", type=Path, default=DEFAULT_E1_CASES)
-    parser.add_argument("--dataset-role", choices=["e1", "fee", "e2", "e3"], default=DATASET_E1)
+    parser.add_argument("--dataset-role", choices=["e1", "objective", "e2"], default=DATASET_E1)
     parser.add_argument("--base-cases", type=Path, default=None)
     parser.add_argument("--run-id", default="dataset_audit")
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
@@ -91,19 +93,6 @@ def validate_datasets_main() -> None:
         raise SystemExit(1)
 
 
-def build_robustness_cases_main() -> None:
-    parser = argparse.ArgumentParser(description="Build the Chapter 5 paraphrase-only robustness set.")
-    parser.add_argument("--source", type=Path, default=DEFAULT_ROBUSTNESS_SOURCE)
-    parser.add_argument("--output", type=Path, default=DEFAULT_ROBUSTNESS_PARAPHRASE)
-    args = parser.parse_args()
-    rows = build_paraphrase_rows(args.source)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("w", encoding="utf-8") as file:
-        for row in rows:
-            file.write(json.dumps(row, ensure_ascii=False) + "\n")
-    print(f"Wrote {len(rows)} paraphrase robustness cases: {args.output}")
-
-
 def run_systems_main() -> None:
     output_dir = asyncio.run(run_chapter5_systems(parse_run_systems_args()))
     print(f"Chapter 5 frozen outputs: {output_dir}")
@@ -112,7 +101,7 @@ def run_systems_main() -> None:
 def score_outputs_main() -> None:
     parser = argparse.ArgumentParser(description="Score Chapter 5 frozen system outputs.")
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--dataset-role", choices=["e1", "fee", "e2", "e3"], default="e1")
+    parser.add_argument("--dataset-role", choices=["e1", "objective", "e2"], default="e1")
     parser.add_argument("--system-outputs", type=Path, default=None)
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
     args = parser.parse_args()
@@ -132,8 +121,8 @@ def score_outputs_main() -> None:
         cases=cases,
         scored=scored,
     )
-    if args.dataset_role == DATASET_FEE:
-        write_fee_accuracy_summary(output_dir=output_dir, scored=scored)
+    if args.dataset_role == DATASET_OBJECTIVE:
+        write_objective_accuracy_summary(output_dir=output_dir, scored=scored)
     print(f"Chapter 5 scored outputs: {output_dir}")
 
 
@@ -226,26 +215,10 @@ def validation_console_summary(result: dict[str, Any], *, output_dir: Path) -> d
     }
 
 
-def build_paraphrase_rows(source: Path) -> list[dict[str, Any]]:
-    rows = []
-    with source.open("r", encoding="utf-8-sig") as file:
-        for line in file:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            row = json.loads(stripped)
-            if row.get("perturbation_type") not in {"paraphrase", "formal_paraphrase"}:
-                continue
-            row["perturbation_type"] = "paraphrase"
-            row["tags"] = sorted({"paraphrase" if tag == "formal_paraphrase" else tag for tag in row.get("tags") or []})
-            rows.append(row)
-    return rows
-
-
 def parse_run_systems_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run four Chapter 5 systems and freeze normalized outputs.")
     parser.add_argument("--cases", type=Path, default=DEFAULT_E1_CASES)
-    parser.add_argument("--dataset-role", choices=["e1", "fee", "e2", "e3"], default="e1")
+    parser.add_argument("--dataset-role", choices=["e1", "objective", "e2"], default="e1")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
     parser.add_argument("--systems", default=",".join(SYSTEMS))
@@ -321,9 +294,10 @@ def write_scored_outputs(
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def write_fee_accuracy_summary(*, output_dir: Path, scored: list[dict[str, Any]]) -> None:
-    summary = summarize_fee_accuracy(scored)
-    (output_dir / "fee_accuracy_summary.json").write_text(
+def write_objective_accuracy_summary(*, output_dir: Path, scored: list[dict[str, Any]]) -> None:
+    summary = summarize_objective_accuracy(scored)
+    category_rows = summarize_objective_accuracy_by_category(scored)
+    (output_dir / "objective_accuracy_summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
@@ -331,57 +305,75 @@ def write_fee_accuracy_summary(*, output_dir: Path, scored: list[dict[str, Any]]
         {
             "system": system,
             "case_count": values.get("case_count"),
-            "fee_exact_match_rate": values.get("fee_exact_match_rate"),
-            "fee_fact_recall": values.get("fee_fact_recall"),
-            "unsupported_answer_rate": values.get("unsupported_answer_rate"),
+            "objective_accuracy": values.get("objective_accuracy"),
+            "valid_response_rate": values.get("valid_response_rate"),
         }
         for system, values in summary.items()
     ]
-    with (output_dir / "fee_accuracy_summary.csv").open("w", encoding="utf-8", newline="") as file:
+    with (output_dir / "objective_accuracy_summary.csv").open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(
             file,
             fieldnames=[
                 "system",
                 "case_count",
-                "fee_exact_match_rate",
-                "fee_fact_recall",
-                "unsupported_answer_rate",
+                "objective_accuracy",
+                "valid_response_rate",
             ],
         )
         writer.writeheader()
         writer.writerows(rows)
-    detail_rows = fee_accuracy_detail_rows(scored)
-    with (output_dir / "fee_accuracy_details.csv").open("w", encoding="utf-8-sig", newline="") as file:
+    (output_dir / "objective_accuracy_by_topic.json").write_text(
+        json.dumps(category_rows, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    with (output_dir / "objective_accuracy_by_topic.csv").open("w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(category_rows[0]) if category_rows else [])
+        if category_rows:
+            writer.writeheader()
+            writer.writerows(category_rows)
+    detail_rows = objective_accuracy_detail_rows(scored)
+    (output_dir / "objective_accuracy_report.html").write_text(
+        render_html_report(
+            {
+                "Table 5.3a Objective factual accuracy": rows,
+                "Objective factual accuracy by GOV.UK topic": category_rows,
+                "Per-case objective accuracy details": detail_rows,
+            }
+        ),
+        encoding="utf-8",
+    )
+    with (output_dir / "objective_accuracy_details.csv").open("w", encoding="utf-8-sig", newline="") as file:
         writer = csv.DictWriter(
             file,
             fieldnames=[
                 "system",
                 "case_id",
-                "fee_exact_match",
-                "fee_fact_recall",
+                "category",
+                "objective_answer_correct",
+                "objective_response_valid",
                 "question",
+                "objective_answer_type",
                 "gold_answer",
                 "generated_answer",
                 "answer_type",
                 "selected_tool",
-                "matched_rule_id",
             ],
         )
         writer.writeheader()
         writer.writerows(detail_rows)
-    with (output_dir / "fee_accuracy_details.jsonl").open("w", encoding="utf-8") as file:
+    with (output_dir / "objective_accuracy_details.jsonl").open("w", encoding="utf-8") as file:
         for row in detail_rows:
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
-    print("Fee accuracy summary:")
+    print("Objective accuracy summary:")
     for row in rows:
         print(
-            f"- {row['system']}: exact_match={row['fee_exact_match_rate']}, "
-            f"fact_recall={row['fee_fact_recall']}, cases={row['case_count']}"
+            f"- {row['system']}: accuracy={row['objective_accuracy']}, "
+            f"valid={row['valid_response_rate']}, cases={row['case_count']}"
         )
-    print(f"Fee accuracy details: {output_dir / 'fee_accuracy_details.csv'}")
+    print(f"Objective accuracy details: {output_dir / 'objective_accuracy_details.csv'}")
 
 
-def fee_accuracy_detail_rows(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def objective_accuracy_detail_rows(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = []
     for record in scored:
         metrics = dict(record.get("automatic_metrics") or {})
@@ -390,14 +382,15 @@ def fee_accuracy_detail_rows(scored: list[dict[str, Any]]) -> list[dict[str, Any
             {
                 "system": record.get("system"),
                 "case_id": record.get("case_id"),
-                "fee_exact_match": metrics.get("fee_exact_match"),
-                "fee_fact_recall": metrics.get("fee_fact_recall"),
+                "category": record.get("category") or record.get("topic_slug"),
+                "objective_answer_correct": metrics.get("objective_answer_correct"),
+                "objective_response_valid": metrics.get("objective_response_valid"),
                 "question": record.get("question"),
-                "gold_answer": " | ".join(str(item) for item in record.get("gold_answer_points") or []),
+                "objective_answer_type": record.get("objective_answer_type"),
+                "gold_answer": record.get("gold_answer"),
                 "generated_answer": record.get("answer"),
                 "answer_type": record.get("answer_type"),
                 "selected_tool": state.get("selected_tool"),
-                "matched_rule_id": state.get("matched_rule_id"),
             }
         )
     return sorted(rows, key=lambda row: (str(row["system"]), str(row["case_id"])))
@@ -451,9 +444,8 @@ def parse_full_chapter5_args(
     parser.add_argument("--run-id", default=default_run_id)
     parser.add_argument("--output-root", type=Path, default=CHAPTER5_ROOT)
     parser.add_argument("--e1-cases", type=Path, default=DEFAULT_E1_CASES)
-    parser.add_argument("--fee-cases", type=Path, default=DEFAULT_FEE_CASES)
+    parser.add_argument("--objective-cases", type=Path, default=DEFAULT_OBJECTIVE_CASES)
     parser.add_argument("--e2-cases", type=Path, default=DEFAULT_E2_CASES)
-    parser.add_argument("--e3-cases", type=Path, default=DEFAULT_ROBUSTNESS_PARAPHRASE)
     parser.add_argument("--top-k", type=int, default=settings.default_top_k)
     parser.add_argument("--knowledge-base-id", default=None)
     parser.add_argument("--limit", type=int, default=None)
@@ -463,13 +455,15 @@ def parse_full_chapter5_args(
     parser.add_argument("--evaluator-provider", default=None)
     parser.add_argument("--evaluator-model", default=None)
     parser.add_argument("--judge-repeats", type=int, default=3)
-    parser.add_argument("--skip-e2", action="store_true")
-    # Robustness is an optional diagnostic, not part of the Chapter 5 primary
-    # evaluation.  Opt in explicitly so a normal full run remains comparable.
-    parser.add_argument("--include-e3", dest="skip_e3", action="store_false")
-    parser.add_argument("--skip-e3", dest="skip_e3", action="store_true", help=argparse.SUPPRESS)
-    parser.set_defaults(skip_e3=True)
-    parser.add_argument("--skip-fee", action="store_true")
+    parser.add_argument(
+        "--include-e2",
+        dest="skip_e2",
+        action="store_false",
+        help="Run the legacy E2 scenario-control diagnostic (not a formal 5.4 table).",
+    )
+    parser.add_argument("--skip-e2", dest="skip_e2", action="store_true", help=argparse.SUPPRESS)
+    parser.set_defaults(skip_e2=True)
+    parser.add_argument("--skip-objective", action="store_true")
     parser.add_argument("--skip-ragas", action="store_true")
     parser.add_argument("--skip-judges", action="store_true")
     parser.add_argument("--dry-run-judges", action="store_true")
@@ -481,12 +475,10 @@ async def run_full_chapter5(args: argparse.Namespace) -> Path:
     dataset_specs = [
         ("e1", args.e1_cases, None),
     ]
-    if not args.skip_fee:
-        dataset_specs.append((DATASET_FEE, args.fee_cases, None))
+    if not args.skip_objective:
+        dataset_specs.append((DATASET_OBJECTIVE, args.objective_cases, None))
     if not args.skip_e2:
         dataset_specs.append(("e2", args.e2_cases, None))
-    if not args.skip_e3:
-        dataset_specs.append(("e3", args.e3_cases, args.e1_cases))
 
     for dataset_role, cases_path, base_cases_path in dataset_specs:
         print(f"[1/6] Validate {dataset_role}: {cases_path}")
@@ -655,18 +647,19 @@ def build_chapter5_report(
     report_dir = run_root / "report"
     prepare_run_directory(report_dir)
     e1_records = read_scored(run_root / "scored_outputs" / "e1")
-    fee_records = read_scored(run_root / "scored_outputs" / DATASET_FEE, required=False)
+    objective_records = read_scored(
+        run_root / "scored_outputs" / DATASET_OBJECTIVE,
+        required=False,
+    )
     e2_records = read_scored(run_root / "scored_outputs" / "e2", required=False)
-    e3_records = read_scored(run_root / "scored_outputs" / "e3", required=False)
     judge_paths = judge_dirs or auto_judge_dirs(run_root)
     judge_scores = read_judge_scores(judge_paths)
     apply_judge_scores(e1_records, judge_scores)
     apply_judge_scores(e2_records, judge_scores)
     summary = build_chapter5_summary(
         e1_records=e1_records,
-        fee_records=fee_records,
+        objective_records=objective_records,
         e2_records=e2_records,
-        e3_records=e3_records,
         ragas_scores=read_ragas_scores(resolve_ragas_scores_path(run_root, ragas_scores_path)),
         retrieval_scores=read_retrieval_scores(run_root),
     )

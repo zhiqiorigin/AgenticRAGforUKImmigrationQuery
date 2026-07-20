@@ -70,6 +70,9 @@ class RetrievalProfile:
     vector_candidate_limit: int
     bm25_candidate_limit: int
     rerank_limit: int
+    # Normalized reciprocal-rank-fusion contribution. Kept separate from the
+    # content weights so rank agreement cannot dominate semantic relevance.
+    rrf_weight: float = 0.08
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,7 @@
   }
 
   .assistant-view {
-    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-columns: minmax(0, 1fr) 260px;
     gap: 18px;
     padding: 22px;
     overflow: hidden;
@@ -46,7 +46,7 @@
 
 @media (max-height: 760px) and (min-width: 821px) {
   .assistant-view {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 300px);
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 270px);
     gap: 14px;
     padding-top: 16px;
     padding-bottom: 12px;
@@ -73,7 +73,7 @@
 
 @media (max-height: 640px) and (min-width: 821px) {
   .assistant-view {
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 280px);
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 260px);
     gap: 12px;
   }
 
@@ -81,9 +81,6 @@
     align-items: start;
   }
 
-  .recent-list button {
-    min-height: 32px;
-  }
 }
 
 @media (max-width: 820px) {
@@ -254,7 +251,7 @@
     inset: 0 0 0 auto;
     z-index: 45;
     display: grid;
-    width: min(88vw, 340px);
+    width: min(84vw, 300px);
     height: 100dvh;
     grid-template-columns: 1fr !important;
     grid-template-rows: auto minmax(0, 1fr) !important;

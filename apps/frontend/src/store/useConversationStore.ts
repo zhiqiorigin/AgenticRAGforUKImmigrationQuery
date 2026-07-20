@@ -4,6 +4,7 @@ import type { ChatMode, ConversationContext, ConversationMessage, ConversationSu
 
 export type Conversation = {
   id: string
+  caseId?: string | null
   title: string
   mode: ChatMode
   messages: Message[]
@@ -16,7 +17,7 @@ type ConversationState = {
   conversations: Conversation[]
   currentConversationId?: string
   setCurrentConversationId: (id?: string) => void
-  createConversation: (input?: { title?: string; mode?: ChatMode }) => Conversation
+  createConversation: (input?: { title?: string; mode?: ChatMode; caseId?: string }) => Conversation
   appendMessage: (conversationId: string, message: Message) => void
   updateMessage: (conversationId: string, messageId: string, patch: Partial<Message>) => void
   updateContext: (conversationId: string, context: ConversationContext) => void
@@ -61,6 +62,7 @@ export const useConversationStore = create<ConversationState>()(
         const id = crypto.randomUUID()
         const conversation: Conversation = {
           id,
+          caseId: input?.caseId ?? null,
           title: input?.title ?? 'New visa conversation',
           mode: input?.mode ?? 'agentic',
           messages: [],
@@ -114,6 +116,7 @@ export const useConversationStore = create<ConversationState>()(
         set((state) => {
           const hydrated: Conversation = {
             id: serverConversation.id,
+            caseId: serverConversation.caseId,
             title: serverConversation.title,
             mode: serverConversation.mode,
             messages: serverMessages.map(toUiMessage).filter((message): message is Message => Boolean(message)),
@@ -145,6 +148,7 @@ export const useConversationStore = create<ConversationState>()(
             const existing = existingById.get(serverConversation.id)
             return {
               id: serverConversation.id,
+              caseId: serverConversation.caseId,
               title: serverConversation.title,
               mode: serverConversation.mode,
               messages: existing?.messages ?? [],
@@ -153,11 +157,11 @@ export const useConversationStore = create<ConversationState>()(
               updatedAt: serverConversation.updatedAt,
             }
           })
-          const hydratedIds = new Set(hydrated.map((conversation) => conversation.id))
-          const localOnly = state.conversations.filter((conversation) => !hydratedIds.has(conversation.id))
-
           return {
-            conversations: [...hydrated, ...localOnly].slice(0, 30),
+            conversations: hydrated.slice(0, 30),
+            currentConversationId: hydrated.some((conversation) => conversation.id === state.currentConversationId)
+              ? state.currentConversationId
+              : hydrated[0]?.id,
           }
         }),
       resetConversation: (conversationId) =>

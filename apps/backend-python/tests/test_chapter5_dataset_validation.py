@@ -6,14 +6,19 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from app.evaluation.core.datasets import DATASET_E1, DATASET_E2, DATASET_E3, validate_dataset
+from app.evaluation.core.datasets import (
+    DATASET_E1,
+    DATASET_E2,
+    DATASET_OBJECTIVE,
+    validate_dataset,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE_250_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukEvidenceTestSet250.jsonl"
 EVIDENCE_250_V2_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukEvidenceTestSet250_v2.jsonl"
 EVIDENCE_250_V3_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl"
-FEE_ACCURACY_V3_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukFeeAccuracyTestSet_v3.jsonl"
+OBJECTIVE_ACCURACY_V2_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukObjectiveAnswerAccuracySet_v2.jsonl"
 EVIDENCE_250_V3_AGENTIC_NO_RETRIEVAL_PATH = (
     REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukEvidenceTestSet250_v3_agentic_no_retrieval.jsonl"
 )
@@ -116,25 +121,20 @@ def test_e2_validation_rejects_unknown_reflection_contract_label(tmp_path):
     assert result["issues"][0]["field"] == "expected_reflection_verdict"
 
 
-def test_e3_validation_requires_base_case_match(tmp_path):
-    base_path = tmp_path / "base.jsonl"
-    robust_path = tmp_path / "robust.jsonl"
-    write_jsonl(base_path, [base_case("base_1")])
-    robust = {
-        **base_case("robust_1"),
-        "base_case_id": "missing_base",
-        "perturbation_type": "formal_paraphrase",
+def test_objective_validation_requires_typed_gold_answer(tmp_path):
+    path = tmp_path / "objective.jsonl"
+    row = base_case("objective_1") | {
+        "objective_answer_type": "number",
+        "gold_answer": "6",
     }
-    write_jsonl(robust_path, [robust])
+    write_jsonl(path, [row])
 
     result = validate_dataset(
-        cases_path=robust_path,
-        dataset_role=DATASET_E3,
-        base_cases_path=base_path,
+        cases_path=path,
+        dataset_role=DATASET_OBJECTIVE,
     )
 
-    assert result["error_count"] == 1
-    assert result["issues"][0]["field"] == "base_case_id"
+    assert result["error_count"] == 0
 
 
 def test_govuk_evidence_250_questions_are_unique_and_late_gold_snippets_are_from_corpus():
@@ -185,18 +185,18 @@ def test_govuk_evidence_250_v3_has_diverse_multi_evidence_slice():
     ) >= 65
 
 
-def test_govuk_evidence_250_v3_and_fee_accuracy_sets_are_separated():
+def test_objective_accuracy_set_has_machine_scorable_gold_answers():
     main_rows = _load_jsonl(EVIDENCE_250_V3_PATH)
-    fee_rows = _load_jsonl(FEE_ACCURACY_V3_PATH)
+    objective_rows = _load_jsonl(OBJECTIVE_ACCURACY_V2_PATH)
 
-    assert len(fee_rows) > 0
+    assert len(objective_rows) == 72
+    assert set(Counter(row["category"] for row in objective_rows).values()) == {6}
     assert not any(_is_fee_like_case(row) for row in main_rows)
-    assert all(_is_fee_like_case(row) for row in fee_rows)
-    assert all(len(row["gold_sources"]) == 1 for row in fee_rows)
-    assert all("fee-accuracy" in (row.get("tags") or []) for row in fee_rows)
-    assert not ({row["id"] for row in main_rows} & {row["id"] for row in fee_rows})
-    assert len({_normalize_text(row["question"]) for row in fee_rows}) == len(fee_rows)
-    _assert_gold_snippets_are_from_corpus(fee_rows, require_all_urls=True)
+    assert all(row.get("objective_answer_type") in {"number", "boolean", "choice", "short_text"} for row in objective_rows)
+    assert all(str(row.get("gold_answer") or "").strip() for row in objective_rows)
+    assert all(row.get("gold_sources") for row in objective_rows)
+    assert not ({row["id"] for row in main_rows} & {row["id"] for row in objective_rows})
+    assert len({_normalize_text(row["question"]) for row in objective_rows}) == len(objective_rows)
 
 
 def test_govuk_evidence_250_v3_agentic_no_retrieval_slice_is_valid():

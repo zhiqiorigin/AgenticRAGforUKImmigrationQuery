@@ -4,7 +4,16 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.core.agent_v2.runtime.tracing import final_content_message
 
-from app.core.agent_v2.contracts import AgentIORecord, AnswerContract, DraftAnswer, EvidencePack, RetrievalBundle
+from app.core.agent_v2.contracts import (
+    AgentIORecord,
+    AnswerContract,
+    DraftAnswer,
+    EvidencePack,
+    RetrievalBundle,
+    ValidatedRevisionFeedback,
+    accepted_evidence_payload,
+    citation_reference_payload,
+)
 from app.core.agent_v2.context import EvidenceAnswerContextBuilder
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.evidence_policy import EvidencePolicy
@@ -37,52 +46,77 @@ class EvidenceAnswerNode:
 
     @trace_node("evidence_answer")
     async def __call__(self, state: AgentV2GraphState) -> dict:
+        decision = state.get("decision")
+        revision_instruction = None
+        if state.get("answer_revision_count", 0) > 0 and decision is not None:
+            revision_instruction = self.format_revision_instruction(
+                decision.revision_instruction,
+                decision.validated_revision,
+            )
         evidence_pack, draft, model_message = await self._run_with_model_message(
             question=state["question"],
             bundle=state["bundle"],
             evidence_pack=state.get("evidence_pack"),
             system_prompt=state.get("system_prompt"),
-            revision_instruction=(
-                state["decision"].revision_instruction
-                if state.get("answer_revision_count", 0) > 0 and state.get("decision")
-                else None
-            ),
+            revision_instruction=revision_instruction,
             previous_draft=state.get("previous_draft"),
         )
         return {
             "evidence_pack": evidence_pack,
             "draft": draft,
             "messages": [
-                final_content_message(model_message, name="policy_evidence_agent")
+                final_content_message(model_message, name="evidence_answer_agent")
                 if model_message is not None
-                else AIMessage(content=draft.answer, name="policy_evidence_agent")
+                else AIMessage(content=draft.answer, name="evidence_answer_agent")
             ],
             "agent_io": [
                 AgentIORecord(
-                    agent="policy_evidence_agent",
+                    agent="evidence_answer_agent",
                     input={
                         "phase": "draft_answer_generation",
-                        "question": state["question"],
-                        "intent": state["bundle"].query_plan.intent,
-                        "intent_summary": state["bundle"].query_plan.intent_summary,
-                        "accepted_evidence_count": len(evidence_pack.accepted_citations),
-                        "evidence_sufficiency": evidence_pack.evidence_sufficiency,
-                        "uncovered_answer_points": evidence_pack.uncovered_answer_points,
-                        "revision_instruction": (
-                            state["decision"].revision_instruction
-                            if state.get("answer_revision_count", 0) > 0 and state.get("decision")
+                        "original_query": state["question"],
+                        "rewritten_query": (
+                            state["bundle"].retrieval_plan.semantic_queries[0]
+                            if state["bundle"].retrieval_plan.semantic_queries
+                            else state["question"]
+                        ),
+                        "route": state["bundle"].query_plan.category or "what-you-need-to-do",
+                        "revision_count": state.get("answer_revision_count", 0),
+                        "previous_draft": (
+                            state["previous_draft"].answer
+                            if state.get("previous_draft") is not None
                             else None
                         ),
+                        "revision_instruction": revision_instruction,
                     },
                     output={
-                        "answer_type": draft.answer_type,
-                        "claim_to_citation_ids": draft.claim_to_citation_ids,
-                        "warnings": draft.warnings,
+                        "draft_answer": draft.answer,
+                        "accepted_evidence": accepted_evidence_payload(evidence_pack.accepted_citations),
+                        "citations": citation_reference_payload(draft.claim_to_citation_ids),
                     },
                     tool_requests=[],
                 )
             ],
         }
+
+    @staticmethod
+    def format_revision_instruction(
+        instruction: str | None,
+        validated: ValidatedRevisionFeedback | None,
+    ) -> str | None:
+        if validated is None:
+            return instruction
+        evidence_ids = ", ".join(validated.evidence_ids)
+        return (
+            "Validated revision target:\n"
+            f"- issue_type: {validated.issue_type}\n"
+            f"- exact_failed_claim: {validated.failed_claim}\n"
+            f"- accepted_evidence_ids: {evidence_ids}\n"
+            f"- evidence_relation: {validated.evidence_relation}\n"
+            f"- instruction: {validated.instruction or instruction or ''}\n"
+            "Modify only the failed claim or its directly dependent sentence. "
+            "Preserve every other supported statement and citation."
+        )
 
     async def run(
         self,

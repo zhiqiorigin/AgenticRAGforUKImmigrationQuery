@@ -24,6 +24,7 @@ export function ChatWindow({
   emptyContent?: ReactNode
 }) {
   const { t } = useTranslation()
+  const errorIsShownInMessage = Boolean(error && messages.some((message) => message.error === error))
 
   return (
     <section className="chat-window">
@@ -45,12 +46,12 @@ export function ChatWindow({
       ) : (
         <div className="message-list">
           {messages.map((message) => (
-            <ChatMessage message={message} key={message.id} />
+            <ChatMessage message={message} onSuggestedReply={onInputChange} key={message.id} />
           ))}
         </div>
       )}
 
-      {error ? <div className="error-banner">{error}</div> : null}
+      {error && !errorIsShownInMessage ? <div className="error-banner">{error}</div> : null}
       <ChatComposer
         value={input}
         isLoading={isStreaming}

@@ -4,24 +4,24 @@
 
 ## 阶段目标
 
-把 React 前端、NestJS BFF 和 Python Agentic RAG 服务连成一条完整的产品对话链路。
+完成普通签证申请人的前端产品闭环：建立申请事项、持续提问、查看带 GOV.UK 来源的回答，让 AI 生成申请流程变更建议，由用户比较和确认后更新正式流程，并在同一流程中管理申请信息、步骤、材料、版本和导出。
 
-Python 服务只提供面向对话系统的政策问答 Agentic RAG 能力。前端 API 契约、用户/会话归属、流量监控、错误率与延迟可视化、对话持久化契约，以及后续账号/工作区能力，应由 NestJS BFF 和前端负责。
+Stage 03 当前以前端用户流程和界面数据为核心。BFF 与 Python 继续作为能力和数据来源，但暂不主导页面结构与交互设计。
 
 ## 阶段状态
 
-状态：kickoff planned。
+状态：active，四入口前端产品骨架和核心申请闭环已实现，正在进行剩余交互、浏览器 QA 与持久化接入准备。
 
-目标分支：`stage-03-ai-chat-integration`。
+目标分支：`stage/03-ai-chat-integration`。
 
-当前仓库仍在 `stage-02-backend-rebuild`，并且有较多未提交的 Python 后端改动。因此本次 kickoff 没有切换分支，避免影响 Stage 02 现有工作。
+当前工作区已重命名为 `stage/03-ai-chat-integration`。该分支与旧 `stage-03-ai-chat-integration` 指向同一提交，不存在待合并 commit；后续统一以 `stage/03-ai-chat-integration` 为标准工作分支。原本混合在 Stage 08 命名下的前端、BFF、固定开发用户和 AI 集成工作继续按 Stage 03 管理；已有 Stage 08 evaluation 文件保持原目录，不在本次重命名中移动或删除。
 
 ## 范围
 
-- 前端：完善 assistant 对话工作流，包括流式或 fallback 行为、引用展示、可靠性状态、对话上下文、错误恢复，以及面向任务的 UI 打磨。
+- 前端：完成 Overview、Assistant、我的申请（Application Workflow）和 Policy Navigator 四入口闭环，包括引用、澄清、AI proposal、差异确认、用户编辑、版本、导出、错误恢复、响应式和可访问性。
 - NestJS BFF：提供稳定的产品级 chat API，归一化 Python Agentic RAG 响应，保留关键诊断信息，负责流量指标和后续用户/工作区边界。
 - Python 后端：保留 `POST /api/chat/agentic` 作为 Agentic RAG 执行入口，避免把产品层职责放进 Python。
-- 文档：记录 API 契约、架构边界、验证门槛和延期的产品职责。
+- 文档：以 `prd.md` 作为 Stage 03 产品单一事实源，其他文档记录技术背景、实施和验证。
 
 ## 不包含
 
@@ -29,26 +29,38 @@ Python 服务只提供面向对话系统的政策问答 Agentic RAG 能力。前
 - 把 retrieval、prompt、policy rules、citation generation 或 evidence review 移到 NestJS。
 - 完整生产级认证、计费或商业化权限系统。
 - 大规模 GOV.UK ingestion 或 evaluation 重构，除非只是为了验证集成链路的 smoke check。
+- 向普通用户展示 Operations、BFF/Python health、Policy Graph、Agent diagnostics、token usage 或 retrieval details。
+- 真实文件解析、自动填写 GOV.UK 申请、生产认证、支付和多租户。
 
 ## 成功标准
 
-- 前端真实 assistant 问题通过 BFF 发送，而不是直接访问 Python。
-- BFF 提供稳定的 `/api/chat/agentic` 产品 UI 契约。
-- Python 响应中支撑 citations、clarification、reliability、conversation context 和 diagnostics 的字段被保留或被明确映射。
-- 流量指标能看到 chat 请求量、延迟和错误情况。
-- UI 能处理 loading、取消、失败、澄清问题、引用和最终响应状态，并且不丢失对话上下文。
-- 前端 build、BFF build/tests，以及聚焦的 Python Agentic RAG smoke 或 blocker 记录通过。
+- 用户可以完成“建立申请 -> 提问 -> 查看回答/来源 -> 生成建议 -> 比较差异 -> 用户确认 -> 更新流程版本 -> 准备材料/导出”的流程。
+- 普通用户导航只保留 Overview、Assistant、我的申请（Application Workflow）和 Policy Navigator。
+- UI 能处理 empty、loading、取消、超时、失败、retry 和历史恢复。
+- 普通组件只依赖用户级 view model，不依赖 Python/BFF 内部 diagnostics。
+- 桌面、移动和 keyboard-only 核心流程通过浏览器 QA。
 
 ## 当前评估
 
-前端已经有 chat store、Zustand 对话持久化、Markdown 渲染、带 citation 的响应类型、streaming-first client 和 fallback query 行为。但还需要补齐产品级 assistant 体验，并且当前前端响应类型落后于 Python 扩展后的 `AgentState`。
+前端现已收敛为 Overview、Assistant、我的申请和 Policy Navigator 四个入口。已建立单一当前申请状态、签证路线模板、五个申请页签、材料管理、JSON 导出、AI proposal 逐项审核和正式版本合并；Overview、Assistant 与政策导航均使用或引用同一申请上下文。原独立 Materials、Reliability Review、Operations 和旧 Visa Assistant 页面已移除或兼容跳转。
 
-BFF 已经有 chat controller、Python backend client、DTO 校验、timeout 和内存流量指标。当前 chat controller 仍是薄代理，还没有定义稳定的产品契约，也没有提供前端当前期待的 stream endpoint。
+当前剩余重点是补齐 proposal 的 add/remove/reorder 类型、版本快照比较/恢复、搜索与移动端细节、完整浏览器/键盘验收，以及后续用 BFF 持久化替换前端本地持久化适配器。PDF/Word 导出、文件上传/OCR 和 GOV.UK 自动提交仍明确隐藏或不在本阶段范围内。
 
-Python 后端已经暴露 `/api/chat/agentic`，返回包含 `citations`、`agent_state` 和可选 `conversation_id` 的 `RAGQueryResponse`。Stage 03 应消费这个契约，而不是扩大 Python 的产品层职责。
+## 当前集成优先级（2026-07-19）
+
+固定开发用户模式已经建立，BFF 会统一注入 `DEFAULT_USER_ID` 并将 `user_id` 传入 Python 请求上下文。当前最大的断点不是基础聊天 API，而是前端正式申请仍由本地 `useApplicationStore` 独立维护，尚未与 BFF `/cases` 建立创建、恢复和更新链路；前端聊天 payload 也尚未携带 BFF `caseId`。
+
+下一项实现应先连接当前申请与 BFF Case，并用一个真实问题验证 BFF 能合并已确认申请事实、Python 能回答、BFF 能同步提取事实、前端只把变化作为待确认 proposal。随后再实现 Python 原生 streaming relay，并把 BFF 内存 Case/Conversation 存储替换为数据库持久化。
+
+首个实现切片命名为 **Case Context Integration**：新增前端 Cases API adapter，创建或恢复固定开发用户的 BFF Case，以服务端 `caseId` 连接当前申请、conversation 和 chat。前端完整 workflow 暂时继续本地保存，BFF Case 只承载已确认的紧凑 AI 上下文，避免在尚未定义持久化领域模型前混合两种职责。
+
+该切片已完成代码实现：当前申请会创建/校验/恢复 BFF Case，确认字段会串行同步；conversation 创建和两种 chat transport 均携带 `caseId`；BFF 会验证 Case 所有权与 conversation-case 一致性。前端 build/lint、BFF build 和 37 个 Jest tests 已通过。真实浏览器与 Python 回答 smoke 尚未完成，因此“提问 -> 提取事实 -> proposal”端到端验收仍保持未完成。
 
 ## 文档
 
+- `prd.md`：Stage 03 前端产品单一事实源，定义用户旅程、页面、交互、数据和验收。
+- `frontend-ui-design.md`：核心前端界面、信息架构、差异审核、流程管理、政策导航和响应式设计。
+- `core-interface-spec.md`：四个核心入口的精确布局、元素、输入操作、状态和跨页面流程。
 - `requirements.md`：产品和技术需求。
 - `analysis.md`：当前仓库发现和风险。
 - `plan.md`：实施方案和边界。

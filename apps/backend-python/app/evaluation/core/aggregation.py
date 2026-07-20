@@ -4,36 +4,30 @@ import statistics
 from collections import defaultdict
 from typing import Any
 
-from app.evaluation.core.schemas import RAG_SYSTEMS, SYSTEMS, SYSTEM_AGENTIC_RAG
+from app.evaluation.core.schemas import RAG_SYSTEMS, SYSTEMS
 
 
 def build_chapter5_summary(
     *,
     e1_records: list[dict[str, Any]],
-    fee_records: list[dict[str, Any]] | None = None,
+    objective_records: list[dict[str, Any]] | None = None,
     e2_records: list[dict[str, Any]] | None = None,
-    e3_records: list[dict[str, Any]] | None = None,
     ragas_scores: list[dict[str, Any]] | None = None,
     retrieval_scores: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     e2_records = e2_records or []
-    e3_records = e3_records or []
-    fee_records = fee_records or []
+    objective_records = objective_records or []
     retrieval_scores = retrieval_scores or []
     return {
         "dataset_summary": {
             "e1_record_count": len(e1_records),
-            "fee_record_count": len(fee_records),
+            "objective_record_count": len(objective_records),
             "e2_record_count": len(e2_records),
-            "e3_record_count": len(e3_records),
         },
         "retrieval_only": summarize_retrieval_only(retrieval_scores),
-        "fee_accuracy": summarize_fee_accuracy(fee_records),
+        "objective_accuracy": summarize_objective_accuracy(objective_records),
         "ragas_grounding": summarize_ragas(ragas_scores or []),
-        "response_control": summarize_response_control(e2_records or e1_records),
-        "agentic_workflow": summarize_workflow(e2_records or e1_records),
-        "robustness": summarize_robustness(e1_records=e1_records, e3_records=e3_records),
-        "efficiency": summarize_efficiency([*e1_records, *e2_records]),
+        "efficiency": summarize_efficiency(e1_records),
     }
 
 
@@ -109,16 +103,47 @@ def summarize_direct_answer(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def summarize_fee_accuracy(records: list[dict[str, Any]]) -> dict[str, Any]:
+def summarize_objective_accuracy(records: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         system: {
             "case_count": len(rows),
-            "fee_exact_match_rate": rate_metric(rows, "fee_exact_match"),
-            "fee_fact_recall": mean_metric(rows, "fee_fact_recall"),
-            "unsupported_answer_rate": rate_metric(rows, "unsupported_answer"),
+            "objective_accuracy": rate_metric(rows, "objective_answer_correct"),
+            "valid_response_rate": rate_metric(rows, "objective_response_valid"),
         }
         for system, rows in grouped_by_system(records).items()
     }
+
+
+def summarize_objective_accuracy_by_category(
+    records: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return deterministic O1 metrics for each system/topic pair."""
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for record in records:
+        system = str(record.get("system") or "")
+        category = str(record.get("category") or record.get("topic_slug") or "unlabelled")
+        if system in SYSTEMS:
+            grouped[(system, category)].append(record)
+
+    rows = []
+    for system in SYSTEMS:
+        categories = sorted(category for candidate, category in grouped if candidate == system)
+        for category in categories:
+            category_records = grouped[(system, category)]
+            correct = sum(bool_metric(record, "objective_answer_correct") is True for record in category_records)
+            valid = sum(bool_metric(record, "objective_response_valid") is True for record in category_records)
+            rows.append(
+                {
+                    "system": system,
+                    "category": category,
+                    "case_count": len(category_records),
+                    "correct_count": correct,
+                    "objective_accuracy": rate_metric(category_records, "objective_answer_correct"),
+                    "valid_count": valid,
+                    "valid_response_rate": rate_metric(category_records, "objective_response_valid"),
+                }
+            )
+    return rows
 
 
 def summarize_ragas(scores: list[dict[str, Any]]) -> dict[str, Any]:
@@ -135,80 +160,6 @@ def summarize_ragas(scores: list[dict[str, Any]]) -> dict[str, Any]:
         }
         for system, rows in grouped.items()
         if system in RAG_SYSTEMS
-    }
-
-
-def summarize_response_control(records: list[dict[str, Any]]) -> dict[str, Any]:
-    return {
-        system: {
-            "case_count": len(rows),
-            "response_control_accuracy": rate_metric(rows, "response_control_accuracy"),
-            "unsupported_answer_rate": rate_metric(rows, "unsupported_answer"),
-            "false_refusal_rate": rate_metric(rows, "false_refusal"),
-        }
-        for system, rows in grouped_by_system(records).items()
-    }
-
-
-def summarize_workflow(records: list[dict[str, Any]]) -> dict[str, Any]:
-    rows = [row for row in records if row.get("system") == SYSTEM_AGENTIC_RAG]
-    return {
-        SYSTEM_AGENTIC_RAG: {
-            "case_count": len(rows),
-            "workflow_decision_accuracy": rate_metric(rows, "workflow_decision_correct"),
-            "tool_selection_accuracy": rate_metric(rows, "tool_selection_correct"),
-            "reflection_decision_accuracy": rate_metric(rows, "reflection_decision_correct"),
-            "next_action_accuracy": rate_metric(rows, "next_action_correct"),
-            "evidence_status_accuracy": rate_metric(rows, "evidence_status_correct"),
-            "false_approve_rate": rate_metric(rows, "false_approve"),
-            "retry_rate": rate_metric(rows, "retrieval_retry_used"),
-            "revision_rate": rate_metric(rows, "revision_used"),
-            "mean_step_count": mean_metric(rows, "agent_step_count"),
-        }
-    }
-
-
-def summarize_robustness(*, e1_records: list[dict[str, Any]], e3_records: list[dict[str, Any]]) -> dict[str, Any]:
-    if not e1_records or not e3_records:
-        return {}
-    originals = {
-        (str(row.get("case_id")), str(row.get("system"))): row
-        for row in e1_records
-    }
-    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for robust in e3_records:
-        if str(robust.get("perturbation_type") or "") not in {"paraphrase", "formal_paraphrase"}:
-            continue
-        original = originals.get((str(robust.get("base_case_id")), str(robust.get("system"))))
-        if not original:
-            continue
-        original_recall = metric(original, "answer_unit_recall")
-        robust_recall = metric(robust, "answer_unit_recall")
-        retention = None
-        if original_recall is not None and original_recall > 0 and robust_recall is not None:
-            retention = min(1.0, robust_recall / original_recall)
-        robust_risk = bool_metric(robust, "unsupported_answer")
-        original_risk = bool_metric(original, "unsupported_answer")
-        failure = (
-            (retention is not None and retention < 0.8)
-            or (robust_risk is True and original_risk is not True)
-            or bool_metric(robust, "response_control_accuracy") is False
-        )
-        grouped[str(robust.get("system"))].append(
-            {
-                "answer_retention": retention,
-                "robust_failure": failure,
-                "risk_delta": numeric_bool(robust_risk) - numeric_bool(original_risk),
-            }
-        )
-    return {
-        system: {
-            "pair_count": len(rows),
-            "answer_retention": mean_value(row.get("answer_retention") for row in rows),
-            "robust_failure_rate": mean_value(numeric_bool(row.get("robust_failure")) for row in rows),
-            "risk_delta": mean_value(row.get("risk_delta") for row in rows),
-        }
-        for system, rows in grouped.items()
     }
 
 

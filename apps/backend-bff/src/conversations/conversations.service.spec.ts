@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConversationsService } from './conversations.service';
 
 describe('ConversationsService', () => {
@@ -67,5 +67,34 @@ describe('ConversationsService', () => {
 
   it('throws for missing conversations', () => {
     expect(() => service.get('missing')).toThrow(NotFoundException);
+  });
+
+  it('does not expose a conversation to a different user', () => {
+    const conversation = service.create({}, 'user-1');
+
+    expect(() => service.get(conversation.id, 'user-2')).toThrow(
+      NotFoundException,
+    );
+    expect(() => service.getMessages(conversation.id, 'user-2')).toThrow(
+      NotFoundException,
+    );
+    expect(() =>
+      service.update(conversation.id, { title: 'Changed' }, 'user-2'),
+    ).toThrow(NotFoundException);
+    expect(
+      service.resolvePythonConversationId(conversation.id, 'user-2'),
+    ).toBeUndefined();
+  });
+
+  it('rejects using a conversation with a different case context', () => {
+    const conversation = service.create({ caseId: 'case-1' }, 'user-1');
+
+    expect(() => service.assertCaseBinding(conversation.id, 'case-1', 'user-1')).not.toThrow();
+    expect(() => service.assertCaseBinding(conversation.id, 'case-2', 'user-1')).toThrow(
+      BadRequestException,
+    );
+    expect(() => service.assertCaseBinding(conversation.id, undefined, 'user-1')).toThrow(
+      BadRequestException,
+    );
   });
 });

@@ -62,6 +62,17 @@ DEFAULT_ROUTE_DEFINITIONS = (
         required_marker_groups=(("skilled worker",), ("ilr", "indefinite leave", "settlement")),
     ),
     CanonicalRouteDefinition(
+        route_id="immigration-advice-authority-registration",
+        category="immigration-appeals",
+        aliases=(
+            "immigration advice authority",
+            "register with the iaa",
+            "provide immigration advice",
+            "provide immigration services",
+        ),
+        title_markers=("Immigration advice authority",),
+    ),
+    CanonicalRouteDefinition(
         route_id="immigration-asylum-tribunal",
         category="immigration-appeals",
         aliases=("appeal against a visa", "immigration decision appeal", "decision letter appeal"),
@@ -82,7 +93,7 @@ DEFAULT_ROUTE_DEFINITIONS = (
     ),
     CanonicalRouteDefinition(
         route_id="graduate-visa",
-        category="student-visas",
+        category="work-visas",
         aliases=(
             "graduate visa",
             "graduate route",
@@ -149,6 +160,16 @@ DEFAULT_ROUTE_DEFINITIONS = (
         ),
     ),
     CanonicalRouteDefinition(
+        route_id="indefinite-leave-to-remain-uk-ancestry",
+        category="settle-in-the-uk",
+        aliases=("uk ancestry indefinite leave to remain", "uk ancestry settlement"),
+        title_markers=("Indefinite leave to remain if you have a UK Ancestry visa",),
+        required_marker_groups=(
+            ("uk ancestry",),
+            ("ilr", "indefinite leave", "settlement"),
+        ),
+    ),
+    CanonicalRouteDefinition(
         route_id="ancestry-visa",
         category="commonwealth-british-nationals-overseas",
         aliases=("uk ancestry", "ancestry visa", "grandparent was born in the uk"),
@@ -170,7 +191,7 @@ DEFAULT_ROUTE_DEFINITIONS = (
     ),
     CanonicalRouteDefinition(
         route_id="eta",
-        category="arriving-in-the-uk",
+        category="what-you-need-to-do",
         aliases=("electronic travel authorisation", "eta"),
         title_markers=("Electronic travel authorisation",),
     ),
@@ -231,13 +252,27 @@ DEFAULT_ROUTE_DEFINITIONS = (
     CanonicalRouteDefinition(
         route_id="uk-family-visa",
         category="family-visas",
-        aliases=("family visa", "spouse visa", "fiance visa", "fiancee visa"),
+        aliases=(
+            "family visa",
+            "spouse visa",
+            "fiance visa",
+            "fiancee visa",
+            "partner is british",
+            "british partner",
+            "live together permanently",
+        ),
         title_markers=("Family visas",),
     ),
     CanonicalRouteDefinition(
         route_id="indefinite-leave-to-remain-family",
         category="settle-in-the-uk",
-        aliases=("family-based indefinite leave to remain", "indefinite leave to remain family", "family ilr"),
+        aliases=(
+            "family-based indefinite leave to remain",
+            "indefinite leave to remain family",
+            "indefinite leave to remain through family",
+            "applying for indefinite leave to remain through family",
+            "family ilr",
+        ),
         title_markers=("Indefinite leave to remain if you have family in the UK",),
     ),
     CanonicalRouteDefinition(
@@ -266,7 +301,7 @@ DEFAULT_ROUTE_DEFINITIONS = (
     ),
     CanonicalRouteDefinition(
         route_id="transit-visa",
-        category="arriving-in-the-uk",
+        category="tourist-short-stay-visas",
         aliases=(
             "change flights",
             "changing flights",

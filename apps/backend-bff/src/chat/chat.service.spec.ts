@@ -142,6 +142,7 @@ describe('ChatService', () => {
 
     expect(pythonAgentClient.agentic).toHaveBeenCalledWith(
       expect.objectContaining({
+        user_id: user.id,
         known_facts: expect.objectContaining({
           route: 'Student',
           nationality: 'India',
@@ -158,5 +159,36 @@ describe('ChatService', () => {
         expect.objectContaining({ action: 'chat.agentic.completed' }),
       ]),
     );
+  });
+
+  it('rejects a chat request when the conversation belongs to another case', async () => {
+    const conversations = new ConversationsService();
+    const monitoring = new TrafficMonitoringService();
+    const cases = new CasesService();
+    const auditLog = new AuditLogService();
+    const user = { id: 'user-1', roles: ['user' as const] };
+    const firstCase = cases.create(user.id, { route: 'Student' });
+    const secondCase = cases.create(user.id, { route: 'Family' });
+    const conversation = conversations.create({ caseId: firstCase.id }, user.id);
+    const pythonAgentClient = {
+      agentic: jest.fn(),
+    } as unknown as PythonAgentClient;
+    const service = new ChatService(
+      pythonAgentClient,
+      new ChatResponseMapper(),
+      conversations,
+      monitoring,
+      cases,
+      auditLog,
+    );
+
+    await expect(service.agentic({
+      question: 'Use the other case',
+      conversationId: conversation.id,
+      caseId: secondCase.id,
+    }, { user })).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'conversation_case_mismatch' }),
+    });
+    expect(pythonAgentClient.agentic).not.toHaveBeenCalled();
   });
 });

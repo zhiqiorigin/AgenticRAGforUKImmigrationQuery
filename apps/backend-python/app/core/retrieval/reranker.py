@@ -35,7 +35,7 @@ class RetrievalReranker:
         )
         vector_score = 1 - float(distance) if distance is not None else 0.0
         lexical_score = min(bm25_score / 10, 1.0)
-        fused_rank_score = self._rrf_score(vector_rank) + self._rrf_score(bm25_rank)
+        fused_rank_score = self._normalized_rrf_score(vector_rank, bm25_rank)
         metadata_score = (
             self._title_boost(query, metadata_text)
             + self._intent_section_boost(query=query, metadata_text=metadata_text)
@@ -47,7 +47,7 @@ class RetrievalReranker:
         return round(
             (self._profile_weight(retrieval_profile, "vector_weight", 0.7) * vector_score)
             + (self._profile_weight(retrieval_profile, "bm25_weight", 0.2) * lexical_score)
-            + (10 * fused_rank_score)
+            + (self._profile_weight(retrieval_profile, "rrf_weight", 0.08) * fused_rank_score)
             + (self._profile_weight(retrieval_profile, "metadata_weight", 1.0) * metadata_score)
             + (self._profile_weight(retrieval_profile, "passage_weight", 1.0) * passage_score),
             4,
@@ -89,6 +89,12 @@ class RetrievalReranker:
         if rank is None:
             return 0.0
         return 1 / (self.rrf_k + rank)
+
+    def _normalized_rrf_score(self, vector_rank: int | None, bm25_rank: int | None) -> float:
+        """Normalize two-channel RRF to [0, 1], including missing channels as zero."""
+        raw_score = self._rrf_score(vector_rank) + self._rrf_score(bm25_rank)
+        maximum_score = 2 * self._rrf_score(1)
+        return raw_score / maximum_score if maximum_score else 0.0
 
     def _profile_weight(self, retrieval_profile: object | None, name: str, fallback: float) -> float:
         value = getattr(retrieval_profile, name, fallback)

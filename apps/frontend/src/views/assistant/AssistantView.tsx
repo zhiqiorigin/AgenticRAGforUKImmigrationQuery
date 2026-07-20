@@ -1,24 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { createConversation as createBffConversation, getConversation, getConversationMessages, listConversations } from '../../api'
+import { createConversation as createBffConversation, getConversation, getConversationMessages, listConversations, type ApiError } from '../../api'
 import { useChatStore } from '../../store/useChatStore'
 import { selectCurrentConversation, useConversationStore } from '../../store/useConversationStore'
 import { AssistantChatPane } from './components/AssistantChatPane'
 import { RecentConversationsCard } from './components/RecentConversationsCard'
+import { useApplicationStore } from '../../store/useApplicationStore'
 
 export function AssistantView() {
   const [isSummaryOpen, setIsSummaryOpen] = useState(false)
   const [isRecentPanelCollapsed, setIsRecentPanelCollapsed] = useState(false)
+  const [isCreatingConversation, setIsCreatingConversation] = useState(false)
+  const [loadedConversationCaseKey, setLoadedConversationCaseKey] = useState<string | null>(null)
+  const [conversationListAttempt, setConversationListAttempt] = useState(0)
+  const [conversationError, setConversationError] = useState<string | null>(null)
+  const creationInFlightRef = useRef(false)
   const loadedConversationId = useRef<string | null>(null)
   const { conversationId } = useParams()
   const navigate = useNavigate()
   const conversation = useConversationStore(selectCurrentConversation)
   const currentConversationId = useConversationStore((state) => state.currentConversationId)
   const setCurrentConversationId = useConversationStore((state) => state.setCurrentConversationId)
-  const createConversation = useConversationStore((state) => state.createConversation)
   const hydrateConversation = useConversationStore((state) => state.hydrateConversation)
   const hydrateConversationSummaries = useConversationStore((state) => state.hydrateConversationSummaries)
   const conversations = useConversationStore((state) => state.conversations)
+  const application = useApplicationStore((state) => state.application)
+  const applicationSyncStatus = useApplicationStore((state) => state.syncStatus)
   const input = useChatStore((state) => state.input)
   const mode = useChatStore((state) => state.mode)
   const setInput = useChatStore((state) => state.setInput)
@@ -26,49 +33,81 @@ export function AssistantView() {
   const error = useChatStore((state) => state.error)
   const submitQuestion = useChatStore((state) => state.submitQuestion)
   const stopStreaming = useChatStore((state) => state.stopStreaming)
+  const isCaseContextReady = applicationSyncStatus === 'synced'
+  const conversationCaseKey = application?.id ?? 'unbound'
+  const hasLoadedConversationList = loadedConversationCaseKey === conversationCaseKey
+  const isNewConversationDisabled = !isCaseContextReady || !hasLoadedConversationList || isCreatingConversation || Boolean(conversation && conversation.messages.length === 0)
 
   const handleCreateConversation = () => {
     setIsSummaryOpen(false)
-    void createBffConversation({ title: 'New visa conversation', mode })
+
+    if (creationInFlightRef.current || !isCaseContextReady || !hasLoadedConversationList) return
+
+    if (conversation?.messages.length === 0) {
+      void navigate(`/workspace/assistant/${conversation.id}`)
+      return
+    }
+
+    creationInFlightRef.current = true
+    setIsCreatingConversation(true)
+    setConversationError(null)
+    void createBffConversation({ title: 'New visa conversation', mode, caseId: application?.id })
       .then((serverConversation) => {
         hydrateConversation(serverConversation)
         void navigate(`/workspace/assistant/${serverConversation.id}`)
       })
-      .catch(() => {
-        const next = createConversation({ title: 'New visa conversation', mode })
-        void navigate(`/workspace/assistant/${next.id}`)
+      .catch((cause) => setConversationError((cause as { message?: string })?.message ?? 'The conversation could not be created.'))
+      .finally(() => {
+        creationInFlightRef.current = false
+        setIsCreatingConversation(false)
       })
   }
 
   useEffect(() => {
     const controller = new AbortController()
 
+    if (!isCaseContextReady) return () => controller.abort()
+
     void listConversations({ status: 'active', limit: 20, offset: 0, signal: controller.signal })
-      .then((response) => hydrateConversationSummaries(response.items))
-      .catch(() => undefined)
+      .then((response) => {
+        hydrateConversationSummaries(response.items.filter((item) => (item.caseId ?? undefined) === application?.id))
+        setLoadedConversationCaseKey(conversationCaseKey)
+        setConversationError(null)
+      })
+      .catch((cause) => {
+        if ((cause as ApiError)?.code === 'ERR_CANCELED') return
+        setConversationError((cause as ApiError)?.message ?? 'Conversation history could not be loaded.')
+      })
 
     return () => controller.abort()
-  }, [hydrateConversationSummaries])
+  }, [application?.id, conversationCaseKey, conversationListAttempt, hydrateConversationSummaries, isCaseContextReady])
 
   useEffect(() => {
     const controller = new AbortController()
 
+    if (!isCaseContextReady || !hasLoadedConversationList) return () => controller.abort()
+
     if (conversationId) {
-      const exists = conversations.some((item) => item.id === conversationId)
+      const exists = conversations.some((item) => item.id === conversationId && (item.caseId ?? undefined) === application?.id)
       if (exists && currentConversationId !== conversationId) {
         setCurrentConversationId(conversationId)
       }
 
-      if (loadedConversationId.current === conversationId) {
+      const loadKey = `${application?.id ?? 'unbound'}:${conversationId}`
+      if (loadedConversationId.current === loadKey) {
         return () => controller.abort()
       }
-      loadedConversationId.current = conversationId
+      loadedConversationId.current = loadKey
 
       void Promise.all([
         getConversation(conversationId, controller.signal),
         getConversationMessages(conversationId, controller.signal),
       ])
         .then(([serverConversation, messages]) => {
+          if ((serverConversation.caseId ?? undefined) !== application?.id) {
+            void navigate('/workspace/assistant', { replace: true })
+            return
+          }
           hydrateConversation(serverConversation, messages)
         })
         .catch(() => {
@@ -80,15 +119,22 @@ export function AssistantView() {
       return () => controller.abort()
     }
 
-    if (!currentConversationId) {
-      void createBffConversation()
+    if (!currentConversationId && !creationInFlightRef.current) {
+      creationInFlightRef.current = true
+      void Promise.resolve()
+        .then(() => {
+          setIsCreatingConversation(true)
+          setConversationError(null)
+          return createBffConversation({ caseId: application?.id })
+        })
         .then((serverConversation) => {
           hydrateConversation(serverConversation)
           void navigate(`/workspace/assistant/${serverConversation.id}`, { replace: true })
         })
-        .catch(() => {
-          const next = createConversation()
-          void navigate(`/workspace/assistant/${next.id}`, { replace: true })
+        .catch((cause) => setConversationError((cause as { message?: string })?.message ?? 'The conversation could not be created.'))
+        .finally(() => {
+          creationInFlightRef.current = false
+          setIsCreatingConversation(false)
         })
     }
 
@@ -96,9 +142,11 @@ export function AssistantView() {
   }, [
     conversationId,
     conversations,
-    createConversation,
     currentConversationId,
     hydrateConversation,
+    application?.id,
+    hasLoadedConversationList,
+    isCaseContextReady,
     navigate,
     setCurrentConversationId,
   ])
@@ -109,6 +157,21 @@ export function AssistantView() {
         isRecentPanelCollapsed ? ' recent-collapsed' : ''
       }`}
     >
+      <header className="workspace-page-header assistant-workspace-header">
+        <div><h1>Ask with evidence</h1>{conversationError ? <p className="assistant-header-error" role="alert"><span>{conversationError}</span>{!hasLoadedConversationList ? <button type="button" onClick={() => setConversationListAttempt((value) => value + 1)}>Retry</button> : null}</p> : null}</div>
+        <div className="page-header-actions">
+          {application ? <button type="button" className="secondary-action" onClick={() => void navigate('/workspace/application')}>View my application</button> : null}
+          <button
+            type="button"
+            className="primary-action"
+            disabled={isNewConversationDisabled}
+            title={conversation?.messages.length === 0 ? 'This conversation is already empty' : undefined}
+            onClick={handleCreateConversation}
+          >
+            {isCreatingConversation ? 'Creating...' : 'New conversation'}
+          </button>
+        </div>
+      </header>
       <button
         className="assistant-summary-toggle"
         type="button"
@@ -137,6 +200,7 @@ export function AssistantView() {
         onSubmit={(activeConversation) => {
           void submitQuestion({
             conversationId: activeConversation.id,
+            caseId: application?.id,
             question: input,
             context: activeConversation.context,
           })
@@ -150,6 +214,8 @@ export function AssistantView() {
         <RecentConversationsCard
           conversations={conversations}
           activeConversationId={conversation?.id}
+          isCreatingConversation={isCreatingConversation}
+          isNewConversationDisabled={isNewConversationDisabled}
           onCreateConversation={handleCreateConversation}
           onOpenConversation={(id) => {
             setCurrentConversationId(id)

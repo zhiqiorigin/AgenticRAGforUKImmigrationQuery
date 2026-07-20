@@ -124,6 +124,7 @@ def test_agentic_endpoint_passes_explicit_multi_turn_context(client):
             "category": "family-visas",
             "prior_intent": "fees",
             "known_facts": {"relationship": "spouse"},
+            "user_id": "00000000-0000-4000-8000-000000000001",
         },
     )
 
@@ -133,6 +134,7 @@ def test_agentic_endpoint_passes_explicit_multi_turn_context(client):
     assert call["category"] == "family-visas"
     assert call["prior_intent"] == "fees"
     assert call["known_facts"] == {"relationship": "spouse"}
+    assert call["user_id"] == "00000000-0000-4000-8000-000000000001"
 
 
 def test_agentic_endpoint_returns_400_for_invalid_conversation_id(client, monkeypatch):

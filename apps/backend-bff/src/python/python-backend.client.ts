@@ -27,7 +27,7 @@ export class PythonBackendClient {
         'http://localhost:8000',
     );
     this.defaultTimeoutMs = Number(
-      this.configService.get<string>('PYTHON_BACKEND_TIMEOUT_MS') ?? 30000,
+      this.configService.get<string>('PYTHON_BACKEND_TIMEOUT_MS') ?? 120000,
     );
   }
 

@@ -115,6 +115,15 @@ def test_scope_policy_keeps_lost_passport_before_uk_travel_in_scope():
     assert decision.next_action == "continue"
 
 
+def test_scope_policy_keeps_customs_and_transfer_of_residence_in_scope():
+    decision = ScopeDecisionPolicy().decide(
+        question="Can transfer of residence relief reduce customs duty when I move belongings to the UK?"
+    )
+
+    assert decision.scope == "in_scope"
+    assert decision.next_action == "continue"
+
+
 class RoutePlanningLLM:
     def __init__(self):
         self.prompt = ""
@@ -166,7 +175,8 @@ def test_query_plan_keeps_canonical_route_separate_from_physical_namespace():
     assert retrieval_plan.route_id == "global-talent"
     assert retrieval_plan.primary_namespace == "work-visas"
     assert queue[0]["args"]["route_id"] == "global-talent"
-    assert queue[0]["args"]["query"] == "Global Talent visa no job offer no employer sponsor eligibility"
+    assert queue[0]["args"]["query"] == "Do I need an employer sponsor for a Global Talent visa?"
+    assert queue[1]["args"]["query"] == "Global Talent visa no job offer no employer sponsor eligibility"
 
 
 def test_retrieval_planning_uses_broad_exact_profile_for_specific_policy_question():
@@ -209,13 +219,18 @@ def test_query_plan_treats_change_flights_as_transit_intent_not_standard_visitor
         category="tourist-short-stay-visas",
     )
 
-    assert query_plan.category == "arriving-in-the-uk"
+    assert query_plan.category == "tourist-short-stay-visas"
     assert query_plan.route_id == "transit-visa"
     assert query_plan.decision_source == "intent_frame"
-    assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
-    assert queue[0]["args"]["namespace"] == "arriving-in-the-uk"
+    assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
+    assert queue[0]["args"]["namespace"] == "tourist-short-stay-visas"
     assert queue[0]["args"]["route_id"] == "transit-visa"
-    assert queue[0]["args"]["query"] == "Visa to pass through the UK in transit changing flights Standard Visitor visa"
+    assert queue[0]["args"]["query"] == (
+        "I only need to change flights in London. Do I need a Standard Visitor visa?"
+    )
+    assert queue[1]["args"]["query"] == (
+        "Visa to pass through the UK in transit changing flights Standard Visitor visa"
+    )
     assert retrieval_plan.lexical_queries == ["I only need to change flights in London. Do I need a Standard Visitor visa?"]
     assert any("transit" in item["args"]["query"].lower() for item in queue)
 
@@ -245,6 +260,9 @@ def test_query_plan_uses_business_meeting_retrieval_target():
     assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
     assert queue[0]["args"]["route_id"] == "standard-visitor"
     assert queue[0]["args"]["query"] == (
+        "Can I visit the UK for a 5 day business meeting as a Standard Visitor?"
+    )
+    assert queue[1]["args"]["query"] == (
         "Standard Visitor visa visit on business attend interviews meetings conferences seminars contract negotiations permitted business activities"
     )
     assert any("visit on business" in item["args"]["query"].lower() for item in queue)
@@ -260,7 +278,10 @@ def test_query_plan_uses_holiday_friends_retrieval_target():
     assert query_plan.route_id == "standard-visitor"
     assert retrieval_plan.primary_namespace == "tourist-short-stay-visas"
     assert queue[0]["args"]["route_id"] == "standard-visitor"
-    query = queue[0]["args"]["query"].lower()
+    assert queue[0]["args"]["query"] == (
+        "I want to visit the UK for a holiday and maybe see friends. Is Standard Visitor right?"
+    )
+    query = queue[1]["args"]["query"].lower()
     assert "holiday" in query
     assert "friends" in query
     assert "paid engagement" not in query
@@ -1124,12 +1145,12 @@ def test_eta_question_overrides_incorrect_family_category_hint():
         category="family-visas",
     )
 
-    assert query_plan.category == "arriving-in-the-uk"
+    assert query_plan.category == "what-you-need-to-do"
     assert query_plan.route_id == "eta"
-    assert retrieval_plan.primary_namespace == "arriving-in-the-uk"
+    assert retrieval_plan.primary_namespace == "what-you-need-to-do"
     assert retrieval_plan.targets[0].route_id == "eta"
     assert "children babies need their own ETA" in retrieval_plan.targets[0].query
-    assert tool_queue[0]["args"]["namespace"] == "arriving-in-the-uk"
+    assert tool_queue[0]["args"]["namespace"] == "what-you-need-to-do"
 
 
 def test_family_income_question_plans_specific_income_target():
@@ -1783,8 +1804,13 @@ async def test_reflection_runs_semantic_review_for_sufficient_direct_answer(anyi
     update = await CriticNode(llm_service=UnsupportedClaimLLM())(state)
 
     assert update["decision"].verdict == "revise"
-    assert update["decision"].failed_checks == ["semantic_support"]
-    assert update["decision"].unsupported_claims == ["You can always appeal."]
-    assert update["agent_io"][0].input["semantic_reflection_run"] is True
-    assert update["agent_io"][0].input["semantic_review_focus"]["high_risk_answer"] is True
-
+    assert update["decision"].failed_checks == ["semantic_safety_reflection"]
+    assert set(update["agent_io"][0].input) == {
+        "phase",
+        "question",
+        "draft_answer",
+        "accepted_evidence",
+        "citations",
+    }
+    assert update["agent_io"][0].output["verdict"] == "revise"
+    assert "not supported" in update["agent_io"][0].output["feedback"]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,10 @@ def score_outputs(*, cases: list[EvaluationCase], records: list[dict[str, Any]])
                 "gold_answer_points": list(case.gold_answer_points),
                 "gold_sources": [source.to_json() for source in case.gold_sources],
                 "required_facts": list(case.required_facts),
+                "objective_answer_type": case.objective_answer_type,
+                "gold_answer": case.gold_answer,
+                "acceptable_answers": list(case.acceptable_answers),
+                "options": dict(case.objective_options),
                 "automatic_metrics": score_record(case=case, record=record),
             }
         )
@@ -75,7 +80,7 @@ def score_record(*, case: EvaluationCase, record: dict[str, Any]) -> dict[str, A
     )
     metrics["source_hit_rate_at_k"] = source_hit_rate(record)
     metrics["gold_source_coverage"] = gold_source_coverage(record)
-    metrics.update(score_fee_accuracy(case=case, answer=answer, answer_type=answer_type))
+    metrics.update(score_objective_accuracy(case=case, answer=answer))
     return metrics
 
 
@@ -246,81 +251,109 @@ def gold_source_coverage(record: dict[str, Any]) -> float | None:
     return round(hits / len(rows), 4)
 
 
-def score_fee_accuracy(*, case: EvaluationCase, answer: str, answer_type: str) -> dict[str, Any]:
-    if not is_fee_case(case):
-        return {"fee_fact_recall": None, "fee_exact_match": None}
-    if answer_type in {"clarification", REFUSAL}:
-        return {"fee_fact_recall": 0.0, "fee_exact_match": False}
-
-    expected_facts = extract_fee_facts(
-        " ".join(
-            [
-                *case.gold_answer_points,
-                *[
-                    " ".join(part for part in [source.title or "", source.supporting_snippet or ""] if part)
-                    for source in case.gold_sources
-                ],
-            ]
-        )
+def score_objective_accuracy(*, case: EvaluationCase, answer: str) -> dict[str, Any]:
+    if not case.objective_answer_type or not case.gold_answer:
+        return {
+            "objective_answer_correct": None,
+            "objective_response_valid": None,
+        }
+    predicted = extract_objective_answer(
+        answer=answer,
+        answer_type=case.objective_answer_type,
+        options=case.objective_options,
     )
-    if not expected_facts:
-        recall = score_answer_unit_recall(case=case, answer=answer, answer_type=answer_type)
-        return {"fee_fact_recall": recall, "fee_exact_match": recall == 1.0 if recall is not None else None}
-
-    answer_facts = extract_fee_facts(answer)
-    answer_text = normalize_fee_text(answer)
-    hits = sum(1 for fact in expected_facts if fee_fact_matches_answer(fact=fact, answer_text=answer_text, answer_facts=answer_facts))
-    recall = round(hits / len(expected_facts), 4)
-    return {"fee_fact_recall": recall, "fee_exact_match": hits == len(expected_facts)}
-
-
-def is_fee_case(case: EvaluationCase) -> bool:
-    text = " ".join([case.question, *case.gold_answer_points, *case.tags]).lower()
-    return case.intent == "fees" or any(term in text for term in ["fee", "fees", "cost", "costs", "how much"])
-
-
-def extract_fee_facts(text: str) -> set[str]:
-    normalized = normalize_fee_text(text)
-    pound = chr(163)
-    facts: set[str] = set()
-    amount_pattern = re.compile(r"(?:" + re.escape(pound) + r"|gbp)\s*([0-9][0-9,]*)")
-    for amount in amount_pattern.findall(normalized):
-        facts.add(f"money:{amount.replace(',', '')}")
-    for amount in re.findall(r"\b([0-9][0-9,]*)\s*(?:pounds|gbp)\b", normalized):
-        facts.add(f"money:{amount.replace(',', '')}")
-    if re.search(r"\b(?:free to apply|free application|no fee|there is no fee|without paying a fee)\b", normalized):
-        facts.add("fee:free")
-    return facts
-
-
-def fee_fact_matches_answer(*, fact: str, answer_text: str, answer_facts: set[str]) -> bool:
-    if fact in answer_facts:
-        return True
-    if fact.startswith("money:"):
-        amount = fact.split(":", 1)[1]
-        return amount in normalized_number_tokens(answer_text)
-    return False
-
-
-def normalized_number_tokens(text: str) -> set[str]:
+    accepted = [case.gold_answer, *case.acceptable_answers]
+    correct = predicted is not None and any(
+        objective_answers_equal(
+            predicted,
+            expected,
+            answer_type=case.objective_answer_type,
+        )
+        for expected in accepted
+    )
     return {
-        token.replace(",", "")
-        for token in re.findall(r"\b[0-9][0-9,]*\b", text)
+        "objective_answer_correct": correct,
+        "objective_response_valid": predicted is not None,
     }
 
 
-def normalize_fee_text(text: str) -> str:
-    pound = chr(163)
-    return (
-        str(text)
-        .lower()
-        .replace(chr(0x62E2), pound)
-        .replace("gbp", pound)
-        .replace("\u9394?", pound)
-        .replace("\u95b3\u30e6\u7368", "'s")
-        .replace("\u95b3\u30e6\u735fl", "will")
-        .replace("\u95b3\u30e6\u7367e", "are")
+def extract_objective_answer(
+    *,
+    answer: str,
+    answer_type: str,
+    options: dict[str, str],
+) -> str | None:
+    if answer_type == "choice":
+        return extract_objective_option(answer=answer, options=options)
+    if answer_type == "number":
+        # Numeric citation markers are presentation metadata, not factual candidates.
+        # Other numbers remain visible so competing values still make the response invalid.
+        answer_without_citation_markers = re.sub(r"\[\s*\d+\s*\]", "", str(answer))
+        numbers = {
+            normalize_objective_number(item)
+            for item in re.findall(
+                r"(?<![A-Za-z])[-+]?\d[\d,]*(?:\.\d+)?",
+                answer_without_citation_markers,
+            )
+        }
+        numbers.discard(None)
+        return str(next(iter(numbers))) if len(numbers) == 1 else None
+    if answer_type == "boolean":
+        tokens = set(re.findall(r"\b(?:yes|no|true|false)\b", str(answer).lower()))
+        normalized = {"yes" if token in {"yes", "true"} else "no" for token in tokens}
+        return next(iter(normalized)) if len(normalized) == 1 else None
+    if answer_type == "short_text":
+        normalized = normalize_objective_text(answer)
+        return normalized or None
+    return None
+
+
+def objective_answers_equal(predicted: str, expected: str, *, answer_type: str) -> bool:
+    if answer_type == "number":
+        return normalize_objective_number(predicted) == normalize_objective_number(expected)
+    if answer_type == "boolean":
+        aliases = {"true": "yes", "false": "no"}
+        return aliases.get(predicted.lower(), predicted.lower()) == aliases.get(
+            expected.lower(), expected.lower()
+        )
+    return normalize_objective_text(predicted) == normalize_objective_text(expected)
+
+
+def normalize_objective_number(value: str) -> Decimal | None:
+    try:
+        return Decimal(str(value).replace(",", "").strip())
+    except InvalidOperation:
+        return None
+
+
+def extract_objective_option(*, answer: str, options: dict[str, str]) -> str | None:
+    """Extract one unambiguous A-D selection without an LLM judge."""
+
+    text = str(answer).strip()
+    matches: set[str] = set()
+    patterns = (
+        r"^\s*\(?([A-D])\)?(?:\s*[.):-]|\s*$)",
+        r"\b(?:answer|option|choice)\s*(?:is|:)?\s*\(?([A-D])\)?\b",
+        r"\bfinal\s+answer\s*(?:is|:)?\s*\(?([A-D])\)?\b",
     )
+    for pattern in patterns:
+        matches.update(re.findall(pattern, text, flags=re.IGNORECASE))
+    if len(matches) == 1:
+        return next(iter(matches)).upper()
+    if matches:
+        return None
+
+    normalized_answer = normalize_objective_text(text)
+    text_matches = [
+        label
+        for label, option_text in options.items()
+        if normalized_answer == normalize_objective_text(option_text)
+    ]
+    return text_matches[0] if len(text_matches) == 1 else None
+
+
+def normalize_objective_text(value: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9£]+", " ", str(value).lower()).split())
 
 def build_ragas_dataset_rows(*, cases: list[EvaluationCase], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     cases_by_id = {case.id: case for case in cases}

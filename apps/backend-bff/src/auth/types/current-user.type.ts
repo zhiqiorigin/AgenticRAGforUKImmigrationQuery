@@ -9,11 +9,22 @@ export interface CurrentUser {
   anonymous?: boolean;
 }
 
-export function createDevelopmentUser(): CurrentUser {
+export const DEFAULT_DEVELOPMENT_USER_ID =
+  '00000000-0000-4000-8000-000000000001';
+
+export function createDevelopmentUser(input: {
+  id?: string;
+  email?: string;
+  displayName?: string;
+} = {}): CurrentUser {
   return {
-    id: process.env.BFF_DEV_USER_ID || 'dev-user-1',
-    email: process.env.BFF_DEV_USER_EMAIL,
-    displayName: process.env.BFF_DEV_USER_NAME || 'Developer',
+    id:
+      input.id ||
+      process.env.DEFAULT_USER_ID ||
+      DEFAULT_DEVELOPMENT_USER_ID,
+    email: input.email ?? process.env.DEFAULT_USER_EMAIL,
+    displayName:
+      input.displayName ?? process.env.DEFAULT_USER_NAME ?? 'Workspace user',
     roles: ['admin'],
     plan: 'internal',
     anonymous: true,

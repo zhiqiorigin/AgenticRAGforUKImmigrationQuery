@@ -56,4 +56,20 @@ describe('CasesService', () => {
     );
     expect(updated.missingFacts).toEqual(['expiry date']);
   });
+
+  it('replaces submitted application facts while retaining canonical case fields', () => {
+    const visaCase = service.create('user-1', {
+      route: 'Student',
+      knownFacts: { sponsor: 'Old sponsor', nationality: 'India' },
+    });
+
+    const updated = service.update('user-1', visaCase.id, {
+      knownFacts: { nationality: 'Canada' },
+    });
+
+    expect(updated.knownFacts).toEqual({
+      nationality: 'Canada',
+      route: 'Student',
+    });
+  });
 });

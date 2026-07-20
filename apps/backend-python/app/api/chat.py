@@ -57,6 +57,7 @@ async def agentic_query(request: RAGQueryRequest, db: Session = Depends(get_db))
             top_k=request.top_k,
             knowledge_base_id=request.knowledge_base_id,
             conversation_id=request.conversation_id,
+            user_id=request.user_id,
             category=request.category,
             known_facts=request.known_facts,
             prior_intent=request.prior_intent,

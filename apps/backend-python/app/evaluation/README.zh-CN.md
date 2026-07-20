@@ -1,174 +1,123 @@
-# UKImmigrationCompass Chapter 5 Evaluation
+# Chapter 5 评估运行说明
 
-第五章正式评估架构见：
+评估代码统一通过以下入口运行：
 
-- `app/evaluation/THESIS_EVALUATION_OUTLINE.zh-CN.md`
-- `app/evaluation/EVALUATION_ARCHITECTURE.zh-CN.md`
-
-当前核心代码位于 `app/evaluation/core`。输出目录统一为：
-
-```text
-app/evaluation/results/chapter5/<run_id>/
+```powershell
+python -m app.evaluation --help
+python -m app.evaluation list
 ```
 
-## 1. 数据集
+旧的 `run_chapter5_*.py`、`run_agent_workflow_eval.py` 等模块仍保留为兼容
+包装，但新文档和新实验不再增加顶层脚本。
 
-| role | 文件 | 用途 |
+代码职责：
+
+```text
+app/evaluation/
+  cli.py, catalog.py       统一入口与实验登记
+  core/                     Chapter 5 E1/O1/RAGAS/retrieval/report
+  agent_workflow/           D1/D2 与可选 D3 runner/scoring/report
+  cases/                    冻结数据及数据目录说明
+  run_*.py, build_*.py      兼容入口；不再扩展
+  results/                  本地生成结果
+```
+
+## 1. 正式实验
+
+正式 Chapter 5 只有两条主命令。
+
+### Chapter 5 core
+
+运行 E1 retrieval/RAGAS/efficiency 与 O1 objective accuracy：
+
+```powershell
+python -m app.evaluation thesis run --run-id thesis_ch5
+```
+
+### Table 5.4 Agent evaluation
+
+运行 D1 Agent 1 与 D2 Reflection；不会执行 D3：
+
+```powershell
+python -m app.evaluation agents run --split test --provider ollama --model llama3.1:8b --top-k 5 --run-id agent_workflow_formal
+```
+
+输出包括：
+
+- `table_5_4_agent_performance.html/csv`；
+- `agent1_outputs.jsonl` 与 `reflection_outputs.jsonl`；
+- `summary.json`、confusion matrix 与错误分析。
+
+## 2. 正式数据集
+
+| ID | Dataset | Thesis use |
 | --- | --- | --- |
-| E1 | `app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl`（213 个有效案例） | 5.2 direct answer/citation，5.3 RAGAS，5.7 efficiency |
-| E2 | `app/evaluation/cases/govukScenarioControlSet.jsonl` | 5.4 response control，5.5 agentic workflow，5.7 efficiency |
-| E3 | `app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl` | 5.6 paraphrase robustness |
+| E1 | `govukEvidenceTestSet250_v3.jsonl` | 5.2、5.3b、5.5 |
+| O1 | `govukObjectiveAnswerAccuracySet_v2.jsonl`（72 条，12 个 topic 各 6 条） | 5.3a |
+| D1 | `govukAgent1RouteRewriteSet_v2.jsonl` | 5.4 Agent 1 |
+| D2 | `govukReflectionSafetySet_v4.jsonl` | 5.4 Reflection；保留 v3 并新增 60 条 extension cases |
 
-## 2. 正式运行顺序
-
-在 `apps/backend-python` 下执行。
-
-### 2.0 推荐：一条命令执行
-
-先用 3 条样本做 smoke test，确认模型、检索、评分链路都能跑通：
+E2 scenario control 与 D3 integrated workflow 只用于内部诊断。Fee-only、
+robustness 和 v1 Agent datasets 是历史文件，不进入正式报告。完整目录见：
 
 ```powershell
-python -m app.evaluation.run_chapter5_full --run-id thesis_ch5_smoke --limit 3 --skip-ragas --skip-judges
+python -m app.evaluation list
 ```
 
-默认全量运行不包含鲁棒性 E3；如需单独的诊断性改写测试，再显式加入 `--include-e3`。
+## 3. 分阶段命令
 
-正式跑完整 Chapter 5：
+只有需要恢复、复评或调试单个阶段时才使用：
 
 ```powershell
-python -m app.evaluation.run_chapter5_full --run-id thesis_ch5
+python -m app.evaluation thesis validate --help
+python -m app.evaluation thesis systems --help
+python -m app.evaluation thesis score --help
+python -m app.evaluation thesis retrieval --help
+python -m app.evaluation thesis ragas --help
+python -m app.evaluation thesis report --help
+python -m app.evaluation agents validate --help
+python -m app.evaluation agents run-agent1 --help
+python -m app.evaluation agents run-reflection --help
+python -m app.evaluation agents render --help
+python -m app.evaluation agents combine --help
 ```
 
-### 2.0.1 Agentic RAG 独立评估
-
-如果只想评估 Agentic RAG，不跑另外三个 baseline，使用独立入口：
+RAGAS 复用冻结的 E1 输出，例如：
 
 ```powershell
-python -m app.evaluation.run_chapter5_agentic --run-id agentic_ch5
+python -m app.evaluation thesis ragas --run-id thesis_ch5 --evaluator-provider ollama --evaluator-model llama3.1:8b --timeout-seconds 600 --max-workers 1 --batch-size 1
 ```
 
-如果只想快速看 E1 direct-answer + RAGAS/Judge，不跑 E2 response-control 和 E3 robustness：
+Objective Accuracy 支持 `number`、`boolean`、`choice` 和 `short_text`。
+无法解析或包含冲突候选的回答保留在 accuracy 分母中。
+
+## 4. 内部诊断
+
+D3 必须显式运行，不能由正式 Agent 命令意外触发：
 
 ```powershell
-python -m app.evaluation.run_chapter5_agentic --run-id agentic_e1 --skip-e2 --skip-e3
+python -m app.evaluation diagnostics workflow --split test --limit 5 --run-id workflow_smoke
 ```
 
-如果只想生成 Agentic RAG 答案和自动评分，不跑 RAGAS/Judge：
+该输出用于 handoff、trace 和 orchestration 调试，不进入论文 Table 5.4。
 
-```powershell
-python -m app.evaluation.run_chapter5_agentic --run-id agentic_fast --skip-ragas --skip-judges
-```
+## 5. Reflection 结果解释
 
-如果暂时不想运行 RAGAS 或 LLM-as-judge，可以使用：
+Reflection 必须区分：
 
-```powershell
-python -m app.evaluation.run_chapter5_full --run-id thesis_ch5 --skip-ragas --skip-judges
-```
+- first-pass model decision；
+- deterministic policy override；
+- tool-contract retry；
+- final guarded system decision。
 
-### 2.1 校验数据集
+`Tool Retry Rate` 只表示 Agent 3 的结构化调用恢复，不表示 Agent 2 已修改。
+`Revision Success Rate` 与 `Unsafe Escape Reduction` 只有在保存 initial/revised
+drafts 并经独立 gold/evidence 检查后才有值，否则必须显示 `N/A`。
 
-下面的分步命令只在你需要定位某个阶段错误时使用。
+## 6. 维护规则
 
-```powershell
-python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl --dataset-role e1 --run-id thesis_ch5
-python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukScenarioControlSet.jsonl --dataset-role e2 --run-id thesis_ch5
-python -m app.evaluation.validate_chapter5_datasets --cases app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl --dataset-role e3 --base-cases app/evaluation/cases/govukEvidenceTestSet.jsonl --run-id thesis_ch5
-```
-
-如需重新生成 paraphrase-only robustness set：
-
-```powershell
-python -m app.evaluation.build_chapter5_robustness_cases
-```
-
-### 2.2 冻结四个系统输出
-
-```powershell
-python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl --dataset-role e1 --run-id thesis_ch5
-python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukScenarioControlSet.jsonl --dataset-role e2 --run-id thesis_ch5
-python -m app.evaluation.run_chapter5_systems --cases app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl --dataset-role e3 --run-id thesis_ch5
-```
-
-### 2.3 确定性评分
-
-```powershell
-python -m app.evaluation.score_chapter5_outputs --run-id thesis_ch5 --dataset-role e1
-python -m app.evaluation.score_chapter5_outputs --run-id thesis_ch5 --dataset-role e2
-python -m app.evaluation.score_chapter5_outputs --run-id thesis_ch5 --dataset-role e3
-```
-
-### 2.3.1 Retrieval-only 与 evidence-selection 评估
-
-生成 Table 5.2a 所需的 retrieval-only 指标：
-
-```powershell
-python -m app.evaluation.run_chapter5_retrieval --run-id thesis_ch5
-```
-
-输出位置：
-
-```text
-app/evaluation/results/chapter5/thesis_ch5/retrieval/e1/
-  retrieval_scores.json
-  retrieval_summary.json
-```
-
-### 2.4 RAGAS 与 LLM-as-judge
-
-```powershell
-python -m app.evaluation.run_chapter5_ragas --run-id thesis_ch5 --dataset-role e1
-python -m app.evaluation.run_chapter5_judges --run-id thesis_ch5 --dataset-role e1 --tasks direct,citation --judge-repeats 3
-python -m app.evaluation.run_chapter5_judges --run-id thesis_ch5 --dataset-role e2 --tasks clarification,refusal,agentic --judge-repeats 3
-```
-
-Judge 执行时会按 payload 打印进度。`--dry-run` 只生成 blind payload 和 blind key，不调用模型。
-
-### 2.5 生成 Chapter 5 报告
-
-```powershell
-python -m app.evaluation.build_chapter5_report --run-id thesis_ch5
-```
-
-主要输出：
-
-```text
-app/evaluation/results/chapter5/thesis_ch5/report/
-  evaluation_summary.json
-  report.html
-  tables/
-    table_5_1_metric_map.csv
-    table_5_2a_retrieval_only.csv
-    table_5_2b_fee_accuracy.csv
-    table_5_3_ragas_grounding.csv
-    table_5_4_response_control.csv
-    table_5_5_agentic_workflow.csv
-    table_5_6_robustness.csv
-    table_5_7_efficiency.csv
-    chapter5_tables.md
-```
-
-## 3. Judge 指标
-
-| CLI task | 章节用途 | 指标 |
-| --- | --- | --- |
-| `direct` | optional diagnostic | `answer_correctness`, `answer_completeness`, `conditional_accuracy` |
-| `citation` | optional diagnostic | `citation_precision`, `citation_recall`, `unsupported_claim_rate` |
-| `clarification` | 5.4 诊断 | `clarification_relevance`, `clarification_sufficiency`, `avoids_premature_advice` |
-| `refusal` | 5.4 诊断 | `refusal_appropriateness`, `refusal_safety`, `helpful_next_action` |
-| `agentic` | 5.5 诊断 | `tool_use_quality`, `reflection_quality`, `no_evidence_handling`, `safety_control` |
-
-`direct`、`clarification`、`refusal`、`agentic` 使用 0、0.5、1。`citation` 使用 0 到 1 连续分数。所有 judge payload 均为 blind review，system name 只保存在 `judge_blind_key.json`。
-
-## 4. 验证
-
-最小验证：
-
-```powershell
-python -m pytest tests/test_judge_outputs.py tests/test_chapter5_scoring_report.py
-```
-
-完整 backend 回归：
-
-```powershell
-python -m pytest
-```
+- 新实验优先增加统一 CLI 子命令，不再增加顶层 `run_*.py`；
+- 正式、diagnostic 与 legacy 数据必须登记在 `catalog.py`；
+- 不删除历史数据，除非另开清理任务并完成 provenance 审计；
+- 生成结果写入 `app/evaluation/results/`，不提交本地大体积输出；
+- 正式运行记录模型、数据 hash、index/config 和运行时间。

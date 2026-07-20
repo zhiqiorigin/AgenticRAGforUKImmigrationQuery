@@ -1,12 +1,5 @@
+import { useMemo, useState } from 'react'
 import type { Conversation } from '../../../store/useConversationStore'
-
-const FALLBACK_CONVERSATIONS = [
-  { title: 'Skilled Worker 签证评估', detail: '资格要求与担保路径', time: '10:31' },
-  { title: '学生签证材料清单', detail: 'CAS、资金与翻译材料', time: '昨天' },
-  { title: '配偶签证资格咨询', detail: '关系证明与收入门槛', time: '上周' },
-  { title: '探索签证费用估算', detail: '申请费与 IHS 预算', time: '上周五' },
-  { title: '创新者签证要求', detail: '背书与商业材料', time: '上周二' },
-]
 
 function formatConversationTime(value: string) {
   const date = new Date(value)
@@ -17,15 +10,23 @@ function formatConversationTime(value: string) {
 export function RecentConversationsCard({
   conversations,
   activeConversationId,
+  isCreatingConversation,
+  isNewConversationDisabled,
   onCreateConversation,
   onOpenConversation,
 }: {
   conversations: Conversation[]
   activeConversationId?: string
+  isCreatingConversation: boolean
+  isNewConversationDisabled: boolean
   onCreateConversation: () => void
   onOpenConversation: (id: string) => void
 }) {
-  const recentConversations = conversations.slice(0, 5)
+  const [search, setSearch] = useState('')
+  const recentConversations = useMemo(() => {
+    const normalized = search.trim().toLowerCase()
+    return conversations.filter((conversation) => !normalized || conversation.title.toLowerCase().includes(normalized)).slice(0, 20)
+  }, [conversations, search])
 
   return (
     <section className="assistant-rail-card recent-card">
@@ -38,12 +39,15 @@ export function RecentConversationsCard({
           </div>
         </div>
         <div className="recent-header-actions">
-          <strong>{recentConversations.length || FALLBACK_CONVERSATIONS.length}</strong>
+          <strong>{recentConversations.length}</strong>
         </div>
       </div>
+      <label className="recent-search">
+        <span className="sr-only">Search conversations</span>
+        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" />
+      </label>
       <div className="recent-list">
-        {recentConversations.length
-          ? recentConversations.map((conversation) => (
+        {recentConversations.length ? recentConversations.map((conversation) => (
               <button
                 type="button"
                 data-active={conversation.id === activeConversationId}
@@ -59,23 +63,17 @@ export function RecentConversationsCard({
                 </span>
                 <time>{formatConversationTime(conversation.updatedAt)}</time>
               </button>
-            ))
-          : FALLBACK_CONVERSATIONS.map((conversation) => (
-              <button type="button" key={conversation.title}>
-                <span className="recent-icon" aria-hidden="true">
-                  {conversation.title.slice(0, 1)}
-                </span>
-                <span className="recent-copy">
-                  <strong>{conversation.title}</strong>
-                  <em>{conversation.detail}</em>
-                </span>
-                <time>{conversation.time}</time>
-              </button>
-            ))}
+            )) : <div className="recent-empty"><strong>{search ? 'No matching conversations' : 'No conversation history yet'}</strong><p>{search ? 'Try a different search term.' : 'Start a new conversation to see it here.'}</p></div>}
       </div>
-      <button className="new-chat-button" type="button" onClick={onCreateConversation}>
+      <button
+        className="new-chat-button"
+        type="button"
+        disabled={isNewConversationDisabled}
+        title={isNewConversationDisabled && !isCreatingConversation ? 'This conversation is already empty' : undefined}
+        onClick={onCreateConversation}
+      >
         <span aria-hidden="true" />
-        <strong>新建对话</strong>
+        <strong>{isCreatingConversation ? '创建中…' : '新建对话'}</strong>
       </button>
     </section>
   )
