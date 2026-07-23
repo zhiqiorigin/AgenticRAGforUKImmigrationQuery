@@ -1,6 +1,16 @@
 # Stage 04 BFF 生产化能力建设
 
-日期：2026-07-09
+日期：2026-07-23
+
+## 阶段状态
+
+状态：active。
+
+分支：`stage/04-bff-production-readiness`。
+
+Stage 04 从 Stage 03 检查点 `3afe7c3` 创建。启动基线已通过 BFF build
+以及 14 个 Jest suites、37 项 tests；下一步是确认认证 provider 和
+ORM/数据库方案。
 
 ## 阶段目标
 

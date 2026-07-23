@@ -9,7 +9,7 @@
 | 01 | `stage-01-frontend-foundation` | Completed baseline | 前端 public/workspace shell 与 assistant 基础体验 |
 | 02 | `stage-02-backend-rebuild` | Active backend quality work | Agentic RAG、检索、证据控制、评估与回答质量优化 |
 | 03 | `stage-03-ai-chat-integration` | Active frontend product definition | 概览、AI 助手、我的申请、政策导航四入口及申请流程闭环 |
-| 04 | `stage-04-bff-production-readiness` | Requirements drafted | BFF 真实认证、数据库持久化、持久审计和生产监控 |
+| 04 | `stage-04-bff-production-readiness` | Active | BFF 真实认证、数据库持久化、持久审计和生产监控 |
 | 05 | `stage-05-product-operations` | Draft direction | 产品运维 dashboard、管理工作流和商业化运营能力 |
 | 06 | `stage-06-commercial-agentic-product-evolution` | Reserved future | 商业化 agentic 产品演进，例如 readiness、evidence hub、human review、orchestration |
 | 07 | `stage-07-production-hardening` | Draft direction | Accessibility、browser QA、evals、docs 和部署准备 |
@@ -20,7 +20,7 @@ Stage 03 已经完成 BFF 模块化和部分前端接入基础；当前以 `stag
 
 2026-07-19 的下一项产品集成优先级是打通“前端当前申请 -> BFF Case -> AI 对话上下文”：先让固定开发用户的当前申请在 BFF 创建、恢复和更新，再由 conversation/chat 请求携带可信 `caseId`。完成真实端到端 smoke 后，再处理真实 streaming relay 和数据库持久化。
 
-Stage 04 已开始需求文档编写，用于规划 Stage 03 之后的 BFF 生产化能力：
+Stage 04 已从 Stage 03 检查点启动，用于实施 BFF 生产化能力：
 
 - 真实认证与授权
 - 数据库持久化
@@ -30,13 +30,13 @@ Stage 04 已开始需求文档编写，用于规划 Stage 03 之后的 BFF 生�
 ## 分支建议
 
 - Stage 03：`stage/03-ai-chat-integration`
-- Stage 04：`stage-04-bff-production-readiness`
+- Stage 04：`stage/04-bff-production-readiness`
 
 ## Next Active Stage
 
-- Directory: `stage-03-ai-chat-integration`
-- Branch: `stage/03-ai-chat-integration`
-- Commit message suggestion: `feat(chat): connect application context to AI`
+- Directory: `stage-04-bff-production-readiness`
+- Branch: `stage/04-bff-production-readiness`
+- Commit message suggestion: `feat(bff): establish production persistence foundation`
 
 ## Stage 03 Objective Accuracy Extension
 

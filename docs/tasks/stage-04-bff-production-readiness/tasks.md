@@ -9,7 +9,7 @@
 - [x] 核对 Stage 03 已完成模块。
 - [x] 明确真实认证、数据库持久化、持久审计、生产监控属于 BFF 产品层。
 - [x] 创建 Stage 04 需求、分析、计划和任务文档。
-- [ ] 确认 Stage 04 分支策略。
+- [x] 确认 Stage 04 分支策略：`stage/04-bff-production-readiness`。
 - [ ] 确认认证 provider。
 - [ ] 确认 ORM/数据库方案。
 
