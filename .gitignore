@@ -101,3 +101,8 @@ apps/frontend/.cache/
 
 
 docs/research
+
+# Local evaluation exports and scratch files
+outputs/
+/test.js
+/tmp_llm_survey_extract.txt
