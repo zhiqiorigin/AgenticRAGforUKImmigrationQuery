@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Conversation } from '../../../store/useConversationStore'
+import { useTranslation } from '../../../i18n/useTranslation'
 
 function formatConversationTime(value: string) {
   const date = new Date(value)
@@ -14,6 +15,7 @@ export function RecentConversationsCard({
   isNewConversationDisabled,
   onCreateConversation,
   onOpenConversation,
+  onCloseMobile,
 }: {
   conversations: Conversation[]
   activeConversationId?: string
@@ -21,7 +23,10 @@ export function RecentConversationsCard({
   isNewConversationDisabled: boolean
   onCreateConversation: () => void
   onOpenConversation: (id: string) => void
+  onCloseMobile: () => void
 }) {
+  const { locale } = useTranslation()
+  const isChinese = locale === 'zh-CN'
   const [search, setSearch] = useState('')
   const recentConversations = useMemo(() => {
     const normalized = search.trim().toLowerCase()
@@ -40,6 +45,14 @@ export function RecentConversationsCard({
         </div>
         <div className="recent-header-actions">
           <strong>{recentConversations.length}</strong>
+          <button
+            className="recent-panel-mobile-close"
+            type="button"
+            aria-label={isChinese ? '关闭最近对话' : 'Close recent conversations'}
+            onClick={onCloseMobile}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
         </div>
       </div>
       <label className="recent-search">

@@ -20,6 +20,7 @@ from app.core.agent_v2.policies.evidence_policy import EvidencePolicy
 from app.core.agent_v2.policies.evidence_review import EvidenceReviewPolicy
 from app.core.agent_v2.policies.answer_contract import build_answer_contract
 from app.core.agent_v2.policies.evidence_support import AnswerEvidenceSupport
+from app.core.agent_v2.policies.constrained_fact import ConstrainedFactPolicy
 from app.core.agent_v2.prompts import (
     EVIDENCE_ANSWER_SYSTEM_PROMPT,
     NO_EVIDENCE_ANSWER,
@@ -38,11 +39,13 @@ class EvidenceAnswerNode:
         evidence_guard: RAGEvidenceGuard | None = None,
         answer_support: AnswerEvidenceSupport | None = None,
         context_builder: EvidenceAnswerContextBuilder | None = None,
+        constrained_fact_policy: ConstrainedFactPolicy | None = None,
     ):
         self.llm_service = llm_service or get_llm_service()
         self.policy = EvidencePolicy(evidence_guard=evidence_guard, answer_support=answer_support)
         self.review_policy = EvidenceReviewPolicy(evidence_policy=self.policy)
         self.context_builder = context_builder or EvidenceAnswerContextBuilder()
+        self.constrained_fact_policy = constrained_fact_policy or ConstrainedFactPolicy()
 
     @trace_node("evidence_answer")
     async def __call__(self, state: AgentV2GraphState) -> dict:
@@ -91,6 +94,7 @@ class EvidenceAnswerNode:
                     },
                     output={
                         "draft_answer": draft.answer,
+                        "llm_call_count": 1 if model_message is not None else 0,
                         "accepted_evidence": accepted_evidence_payload(evidence_pack.accepted_citations),
                         "citations": citation_reference_payload(draft.claim_to_citation_ids),
                     },
@@ -165,6 +169,14 @@ class EvidenceAnswerNode:
 
         if not evidence_pack.accepted_citations or not evidence_pack.topic_match:
             return evidence_pack, DraftAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_ANSWER), None
+
+        constrained_fact = self.constrained_fact_policy.extract(
+            question=question,
+            system_prompt=system_prompt,
+            citations=evidence_pack.accepted_citations,
+        )
+        if constrained_fact is not None:
+            return evidence_pack, constrained_fact.draft, None
 
         fee_answer = self._extractive_fee_answer(
             question=question,
@@ -279,6 +291,9 @@ class EvidenceAnswerNode:
             snippet = self._clean_fee_snippet(str(getattr(citation, "snippet", "") or ""))
             if not snippet:
                 continue
+            table_row = self._fee_table_row(question=question, snippet=snippet)
+            if table_row is not None:
+                return table_row
             sentence = self._fee_fact_sentence(snippet)
             if sentence is None:
                 continue
@@ -288,6 +303,52 @@ class EvidenceAnswerNode:
                 if any(term in question_text for term in ["how much", "fee", "cost", "money", "budget"]):
                     return sentence
         return None
+
+    def _fee_table_row(self, *, question: str, snippet: str) -> str | None:
+        """Select one question-matching fee row instead of returning a whole table."""
+
+        pound = chr(163)
+        rows: list[tuple[int, int, list[str]]] = []
+        question_terms = self._fee_match_terms(question)
+        for index, line in enumerate(snippet.splitlines()):
+            if "|" not in line or not self._has_money_amount(line):
+                continue
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|") if cell.strip()]
+            if len(cells) < 2:
+                continue
+            row_terms = self._fee_match_terms(" ".join(cells))
+            overlap = len(question_terms & row_terms)
+            extra_terms = len(row_terms - question_terms)
+            rows.append((overlap * 100 - extra_terms, -index, cells))
+        if not rows:
+            return None
+        _, _, cells = max(rows, key=lambda item: (item[0], item[1]))
+        amount = next(
+            (
+                match.group(0)
+                for cell in cells
+                if (match := re.search(rf"(?:{re.escape(pound)}|GBP)\s*[0-9][0-9,]*", cell, flags=re.IGNORECASE))
+            ),
+            None,
+        )
+        if amount is None:
+            return None
+        label = cells[0]
+        detail = next((cell for cell in cells[1:] if cell != amount and amount not in cell), None)
+        return f"{label}: {amount}{f' ({detail})' if detail else ''}."
+
+    @staticmethod
+    def _fee_match_terms(value: str) -> set[str]:
+        stopwords = {
+            "according", "cited", "cost", "fee", "fees", "for", "gov", "how",
+            "in", "is", "much", "of", "pounds", "snapshot", "the", "to", "up",
+            "what", "year", "years",
+        }
+        return {
+            token
+            for token in re.findall(r"[a-z0-9]+", value.lower())
+            if len(token) > 1 and token not in stopwords
+        }
 
     def _fee_fact_sentence(self, snippet: str) -> str | None:
         for sentence in re.split(r"(?<=[.!?])\s+", snippet):

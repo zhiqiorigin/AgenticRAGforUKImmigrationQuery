@@ -2,10 +2,10 @@
 
 :root {
   font-family:
-    Aptos, "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    Aptos, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     sans-serif;
-  color: #102033;
-  background: #eef5fb;
+  color: #172033;
+  background: #f5f7fa;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -37,9 +37,11 @@ textarea {
 }
 
 button:focus-visible,
+input:focus-visible,
+select:focus-visible,
 textarea:focus-visible,
 a:focus-visible {
-  outline: 3px solid rgba(15, 98, 254, 0.28);
+  outline: 3px solid #ffdd00;
   outline-offset: 2px;
 }
 

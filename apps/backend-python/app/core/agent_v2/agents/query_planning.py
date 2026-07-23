@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -116,6 +116,10 @@ class QueryPlanningInvocation:
     validation_error: str | None = None
     rewrite_mode: str = "expand"
     rewrite_reason: str = "legacy invocation"
+    route_source: str = "model"
+    rewrite_source: str = "model"
+    llm_call_count: int = 0
+    model_messages: tuple[AIMessage, ...] = ()
 
 
 class QueryPlanningAgent:
@@ -143,22 +147,39 @@ class QueryPlanningAgent:
         rewrite_schema_valid = True
         route_source = "model"
         rewrite_source = "model"
+        llm_call_count = 0
+        model_messages: list[AIMessage] = []
 
-        try:
-            proposed_route = await self._select_route(
-                question=question,
-                previous_route=previous_route,
-                reflection_feedback=reflection_feedback,
-                validated_suggested_route=validated_suggested_route,
-                diagnostic_evidence=diagnostic_evidence or [],
-            )
-        except Exception as exc:
-            if not allow_fallback:
-                raise
-            route_schema_valid = False
-            route_source = "fallback"
-            errors.append(f"route: {exc}")
-            proposed_route = validated_suggested_route or self.fallback_route(question=question)
+        canonical_route = self.policy.route_registry.resolve(question)
+        if validated_suggested_route is not None:
+            # Retrieval reflection has already validated this bounded reroute.
+            # Asking the model to select a route and then overriding it wastes a
+            # full catalogue prompt without changing the authoritative result.
+            proposed_route = validated_suggested_route
+            route_source = "validated_reflection"
+        elif canonical_route is not None:
+            # Exact data-owned route aliases are higher confidence than a model
+            # reading the complete directory catalogue for every request.
+            proposed_route = canonical_route.topic_slug
+            route_source = "taxonomy"
+        else:
+            try:
+                proposed_route, route_message = await self._select_route(
+                    question=question,
+                    previous_route=previous_route,
+                    reflection_feedback=reflection_feedback,
+                    validated_suggested_route=validated_suggested_route,
+                    diagnostic_evidence=diagnostic_evidence or [],
+                )
+                model_messages.append(route_message)
+                llm_call_count += 1
+            except Exception as exc:
+                if not allow_fallback:
+                    raise
+                route_schema_valid = False
+                route_source = "fallback"
+                errors.append(f"route: {exc}")
+                proposed_route = self.fallback_route(question=question)
 
         route, route_overridden = self.policy.resolve_route(
             question=question,
@@ -174,7 +195,12 @@ class QueryPlanningAgent:
             rewrite_source = "policy"
         else:
             try:
-                proposed_rewrite = await self._rewrite(question=question, route=route)
+                proposed_rewrite, rewrite_message = await self._rewrite(
+                    question=question,
+                    route=route,
+                )
+                model_messages.append(rewrite_message)
+                llm_call_count += 1
             except Exception as exc:
                 if not allow_fallback:
                     raise
@@ -192,11 +218,14 @@ class QueryPlanningAgent:
             rewrite_source = f"{rewrite_source}+policy"
 
         if route_schema_valid and rewrite_schema_valid:
-            source = (
-                "model+policy"
-                if route_overridden or rewrite_rejected or not applicability.requires_model
-                else "model"
-            )
+            if route_source == "model" and rewrite_source == "model" and not (
+                route_overridden or rewrite_rejected
+            ):
+                source = "model"
+            elif llm_call_count > 0:
+                source = "model+policy"
+            else:
+                source = "policy"
         else:
             source = f"route:{route_source};rewrite:{rewrite_source}"
         return QueryPlanningInvocation(
@@ -206,6 +235,10 @@ class QueryPlanningAgent:
             validation_error="; ".join(errors) or None,
             rewrite_mode=applicability.mode,
             rewrite_reason=applicability.reason,
+            route_source=route_source,
+            rewrite_source=rewrite_source,
+            llm_call_count=llm_call_count,
+            model_messages=tuple(model_messages),
         )
 
     async def _select_route(
@@ -216,7 +249,7 @@ class QueryPlanningAgent:
         reflection_feedback: str | None = None,
         validated_suggested_route: str | None = None,
         diagnostic_evidence: list[dict] | None = None,
-    ) -> str:
+    ) -> tuple[str, AIMessage]:
         retry_context = ""
         if validated_suggested_route is not None:
             retry_context = (
@@ -253,9 +286,9 @@ class QueryPlanningAgent:
         if call is None:
             raise ValueError("model did not call select_govuk_directory")
         selection = RouteSelectionToolInput.model_validate(dict(call.get("args") or {}))
-        return str(selection.route.value)
+        return str(selection.route.value), response
 
-    async def _rewrite(self, *, question: str, route: str) -> str:
+    async def _rewrite(self, *, question: str, route: str) -> tuple[str, AIMessage]:
         response = await self.llm_service.ainvoke(
             [
                 SystemMessage(content=RETRIEVAL_REWRITE_SYSTEM_PROMPT),
@@ -283,7 +316,7 @@ class QueryPlanningAgent:
         if call is None:
             raise ValueError("model did not call submit_retrieval_rewrite")
         rewrite = RetrievalRewriteToolInput.model_validate(dict(call.get("args") or {}))
-        return rewrite.rewritten_query.strip()
+        return rewrite.rewritten_query.strip(), response
 
     def fallback_route(self, *, question: str) -> str:
         route_definition = DEFAULT_ROUTE_REGISTRY.resolve(question)

@@ -126,6 +126,30 @@ async def test_rag_service_applies_final_evidence_budget_for_prompt(anyio_backen
 
 
 @pytest.mark.anyio
+async def test_rag_service_appends_mandatory_output_instruction_last(anyio_backend):
+    assert anyio_backend == "asyncio"
+    llm_service = CapturingLLMService()
+    service = RAGService.__new__(RAGService)
+    service.retrieval_service = ManyResultRetrievalService()
+    service.llm_service = llm_service
+    service.citation_builder = CitationBuilder()
+    service.grounding_advisor = RetrievalGroundingAdvisor()
+    service.evidence_guard = RAGEvidenceGuard()
+
+    instruction = "Return exactly one option label: A, B, C, or D."
+    await service.query(
+        db=None,
+        question="What does the evidence say?",
+        top_k=10,
+        output_instruction=instruction,
+    )
+
+    assert llm_service.prompt.endswith(instruction)
+    assert "Final response format (mandatory):" in llm_service.prompt
+    assert "Follow this process before writing the final answer" not in llm_service.prompt
+
+
+@pytest.mark.anyio
 async def test_rag_service_generates_grounded_no_evidence_answer_when_guard_filters_all_results(anyio_backend):
     assert anyio_backend == "asyncio"
     llm_service = CapturingLLMService()

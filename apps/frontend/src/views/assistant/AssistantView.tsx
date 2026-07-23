@@ -6,8 +6,10 @@ import { selectCurrentConversation, useConversationStore } from '../../store/use
 import { AssistantChatPane } from './components/AssistantChatPane'
 import { RecentConversationsCard } from './components/RecentConversationsCard'
 import { useApplicationStore } from '../../store/useApplicationStore'
+import { useTranslation } from '../../i18n/useTranslation'
 
 export function AssistantView() {
+  const { locale } = useTranslation()
   const [isSummaryOpen, setIsSummaryOpen] = useState(false)
   const [isRecentPanelCollapsed, setIsRecentPanelCollapsed] = useState(false)
   const [isCreatingConversation, setIsCreatingConversation] = useState(false)
@@ -37,6 +39,7 @@ export function AssistantView() {
   const conversationCaseKey = application?.id ?? 'unbound'
   const hasLoadedConversationList = loadedConversationCaseKey === conversationCaseKey
   const isNewConversationDisabled = !isCaseContextReady || !hasLoadedConversationList || isCreatingConversation || Boolean(conversation && conversation.messages.length === 0)
+  const isChinese = locale === 'zh-CN'
 
   const handleCreateConversation = () => {
     setIsSummaryOpen(false)
@@ -158,34 +161,40 @@ export function AssistantView() {
       }`}
     >
       <header className="workspace-page-header assistant-workspace-header">
-        <div><h1>Ask with evidence</h1>{conversationError ? <p className="assistant-header-error" role="alert"><span>{conversationError}</span>{!hasLoadedConversationList ? <button type="button" onClick={() => setConversationListAttempt((value) => value + 1)}>Retry</button> : null}</p> : null}</div>
+        <div>
+          <h1>{isChinese ? '政策助手' : 'Policy assistant'}</h1>
+          <p className="assistant-header-copy">{isChinese ? '回答会尽量引用 GOV.UK；信息不足时会先向你提问。' : 'Answers cite GOV.UK where possible and ask for missing facts before you act.'}</p>
+          {conversationError ? <p className="assistant-header-error" role="alert"><span>{conversationError}</span>{!hasLoadedConversationList ? <button type="button" onClick={() => setConversationListAttempt((value) => value + 1)}>Retry</button> : null}</p> : null}
+        </div>
         <div className="page-header-actions">
-          {application ? <button type="button" className="secondary-action" onClick={() => void navigate('/workspace/application')}>View my application</button> : null}
           <button
             type="button"
-            className="primary-action"
-            disabled={isNewConversationDisabled}
-            title={conversation?.messages.length === 0 ? 'This conversation is already empty' : undefined}
-            onClick={handleCreateConversation}
+            className="secondary-action recent-panel-toggle-button"
+            aria-expanded={!isRecentPanelCollapsed}
+            onClick={() => setIsRecentPanelCollapsed((value) => !value)}
           >
-            {isCreatingConversation ? 'Creating...' : 'New conversation'}
+            <span className="recent-panel-toggle-icon" aria-hidden="true" />
+            {isRecentPanelCollapsed
+              ? (isChinese ? '显示对话' : 'Show conversations')
+              : (isChinese ? '收起对话' : 'Hide conversations')}
           </button>
+          {application ? <button type="button" className="secondary-action" onClick={() => void navigate('/workspace/application')}>{isChinese ? '查看我的申请' : 'View my application'}</button> : null}
         </div>
       </header>
       <button
         className="assistant-summary-toggle"
         type="button"
-        aria-label="Open visa workspace summary"
+        aria-label={isChinese ? '打开最近对话' : 'Open recent conversations'}
         aria-expanded={isSummaryOpen}
         onClick={() => setIsSummaryOpen(true)}
       >
         <span aria-hidden="true">☰</span>
-        状态
+        {isChinese ? '对话' : 'Conversations'}
       </button>
       <button
         className="assistant-summary-overlay"
         type="button"
-        aria-label="Close visa workspace summary"
+        aria-label={isChinese ? '关闭最近对话' : 'Close recent conversations'}
         onClick={() => setIsSummaryOpen(false)}
       />
       <AssistantChatPane
@@ -195,8 +204,6 @@ export function AssistantView() {
         error={error}
         onInputChange={setInput}
         onStop={stopStreaming}
-        isRecentPanelCollapsed={isRecentPanelCollapsed}
-        onToggleRecentPanel={() => setIsRecentPanelCollapsed((value) => !value)}
         onSubmit={(activeConversation) => {
           void submitQuestion({
             conversationId: activeConversation.id,
@@ -208,8 +215,7 @@ export function AssistantView() {
       />
       <aside
         className="assistant-summary-rail grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] gap-[18px] overflow-hidden max-[980px]:grid-cols-1 max-[980px]:grid-rows-none max-[980px]:overflow-visible"
-        aria-label="Visa workspace summary"
-        aria-hidden={isRecentPanelCollapsed}
+        aria-label={isChinese ? '最近对话' : 'Recent conversations'}
       >
         <RecentConversationsCard
           conversations={conversations}
@@ -217,6 +223,7 @@ export function AssistantView() {
           isCreatingConversation={isCreatingConversation}
           isNewConversationDisabled={isNewConversationDisabled}
           onCreateConversation={handleCreateConversation}
+          onCloseMobile={() => setIsSummaryOpen(false)}
           onOpenConversation={(id) => {
             setCurrentConversationId(id)
             setIsSummaryOpen(false)

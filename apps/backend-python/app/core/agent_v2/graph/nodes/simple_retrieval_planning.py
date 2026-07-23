@@ -11,9 +11,11 @@ from app.core.agent_v2.agents import QueryPlanningAgent
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.answer_points import build_answer_points
 from app.core.agent_v2.policies.retrieval_profile import RetrievalProfilePolicy
+from app.core.agent_v2.policies.retrieval_query import retrieval_question_text
 from app.core.agent_v2.prompts.query_rewrite import QUERY_REWRITE_SYSTEM_PROMPT, build_query_rewrite_prompt
 from app.core.agent_v2.policies.tool_policy import build_tool_queue
 from app.core.agent_v2.runtime.tracing import trace_node
+from app.core.agent_v2.runtime.tracing import final_content_message
 from app.core.agent_v2.tools.rule_tools import AgentV2RuleTools
 from app.core.agent_v2.tools.search_tools import AgentV2SearchTools
 from app.core.llm.service import LLMService, get_llm_service
@@ -48,33 +50,60 @@ class SimpleRetrievalPlanningNode:
 
     @trace_node("query_understanding")
     async def __call__(self, state: AgentV2GraphState) -> dict:
-        query_plan = self._build_query_plan(state["question"])
+        original_question = state["question"]
+        retrieval_question = retrieval_question_text(original_question)
+        query_plan = self._build_query_plan(retrieval_question)
         reflection = state.get("retrieval_reflection_decision")
         is_route_retry = state.get("route_retry_count", 0) > 0 and reflection is not None
         diagnostic_evidence = self._diagnostic_evidence(state) if is_route_retry else []
         planning = await self.query_planning_agent.plan(
-            question=state["question"],
+            question=retrieval_question,
             previous_route=state.get("previous_route") if is_route_retry else None,
             reflection_feedback=state.get("retrieval_reflection_feedback") if is_route_retry else None,
             validated_suggested_route=(reflection.suggested_route if is_route_retry else None),
             diagnostic_evidence=diagnostic_evidence,
         )
+        retrieval_override = self._policy_retrieval_override(retrieval_question)
         rewrite = {
-            "rewritten_queries": [planning.decision.rewritten_query],
+            "rewritten_queries": [
+                retrieval_override["query"]
+                if retrieval_override is not None
+                else planning.decision.rewritten_query
+            ],
             "must_keep_terms": [],
             "avoid_terms": [],
             "source": planning.source,
         }
         query_plan = replace(
             query_plan,
-            category=planning.decision.route,
-            route_namespace=planning.decision.route,
+            category=(
+                retrieval_override["namespace"]
+                if retrieval_override is not None
+                else planning.decision.route
+            ),
+            route_namespace=(
+                retrieval_override["namespace"]
+                if retrieval_override is not None
+                else planning.decision.route
+            ),
+            route_id=(
+                retrieval_override["route_id"]
+                if retrieval_override is not None
+                else query_plan.route_id
+            ),
             facts={
                 **query_plan.facts,
                 "rewrite_mode": planning.rewrite_mode,
                 "rewrite_reason": planning.rewrite_reason,
+                "policy_retrieval_override": retrieval_override is not None,
             },
-            decision_source="model" if planning.source == "model" else "taxonomy",
+            decision_source=(
+                "policy"
+                if retrieval_override is not None
+                else "model"
+                if planning.source == "model"
+                else "taxonomy"
+            ),
         )
         query_plan = self._with_rewrite_plan(
             query_plan=query_plan,
@@ -84,7 +113,7 @@ class SimpleRetrievalPlanningNode:
             rewrite_source=rewrite["source"],
         )
         retrieval_plan = self._build_retrieval_plan(
-            question=state["question"],
+            question=retrieval_question,
             query_plan=query_plan,
             retry=False,
         )
@@ -98,13 +127,20 @@ class SimpleRetrievalPlanningNode:
             "retrieval_plan": retrieval_plan,
             "tool_queue": tool_queue,
             "retrieval_phase": "route_retry_scoped" if is_route_retry else "primary",
-            "messages": [HumanMessage(content=state["question"], id="current-user-question")],
+            "messages": [
+                HumanMessage(content=state["question"], id="current-user-question"),
+                *[
+                    final_content_message(message, name="query_planning_agent")
+                    for message in planning.model_messages
+                ],
+            ],
             "agent_io": [
                 AgentIORecord(
                     agent="query_planning_agent",
                     input={
                         "phase": "simple_retrieval_planning",
-                        "original_query": state["question"],
+                        "original_query": original_question,
+                        "retrieval_query": retrieval_question,
                         "allowed_routes": sorted(GOVUK_TOPICS),
                         "rewrite_mode": planning.rewrite_mode,
                         "rewrite_reason": planning.rewrite_reason,
@@ -124,6 +160,10 @@ class SimpleRetrievalPlanningNode:
                             if retrieval_plan.semantic_queries
                             else state["question"]
                         ),
+                        "decision_source": planning.source,
+                        "route_source": planning.route_source,
+                        "rewrite_source": planning.rewrite_source,
+                        "llm_call_count": planning.llm_call_count,
                     },
                     tool_requests=tool_queue,
                 )
@@ -172,17 +212,20 @@ class SimpleRetrievalPlanningNode:
 
     def _build_retrieval_plan(self, *, question: str, query_plan: QueryPlan, retry: bool) -> RetrievalPlan:
         rewritten_queries = [target.query for target in query_plan.retrieval_targets]
-        semantic_queries = self._dedupe_queries([*rewritten_queries, question])
+        policy_override = bool(query_plan.facts.get("policy_retrieval_override"))
+        semantic_queries = self._dedupe_queries(
+            rewritten_queries if policy_override else [*rewritten_queries, question]
+        )
         return RetrievalPlan(
             primary_namespace=query_plan.category,
             route_id=query_plan.route_id,
             semantic_queries=semantic_queries,
-            lexical_queries=[question],
+            lexical_queries=(semantic_queries if policy_override else [question]),
             targets=[],
             section_targets=[],
             retrieval_profile=self.retrieval_profile_policy.select(query_plan=query_plan, retry=retry),
             fallback_used=False,
-            allow_global_fallback=False,
+            allow_global_fallback=query_plan.category is not None and not retry,
             fallback_reason=None,
         )
 
@@ -300,6 +343,40 @@ class SimpleRetrievalPlanningNode:
             suffix = "GOV.UK visa immigration guidance"
         base = f"{route_title_hint} {cleaned}" if route_title_hint else cleaned
         return [self._clean_query(f"{base} {suffix}")]
+
+    def _policy_retrieval_override(self, question: str) -> dict[str, str | None] | None:
+        normalized = question.lower()
+        if ("child student" in normalized or "child study visa" in normalized) and any(
+            term in normalized for term in ("age", "youngest", "oldest")
+        ):
+            return {
+                "query": "Child Student visa Overview apply between years old independent school eligibility",
+                "namespace": "student-visas",
+                "route_id": "child-study-visa",
+            }
+        if "asylum" in normalized and any(
+            term in normalized for term in ("further submission", "further-submission", "new evidence")
+        ):
+            return {
+                "query": "Submit new evidence to support refused asylum claim further submission outside the UK",
+                "namespace": "asylum",
+                "route_id": None,
+            }
+        if "family permit" in normalized and any(term in normalized for term in ("work", "study")):
+            return {
+                "query": "EU Settlement Scheme family permit after you get permit work or study in the UK",
+                "namespace": "eu-eea-swiss",
+                "route_id": "family-permit",
+            }
+        if any(term in normalized for term in ("fiancé", "fiance", "fiancée", "fiancee")) and any(
+            term in normalized for term in ("marry", "marriage", "civil partnership")
+        ):
+            return {
+                "query": "UK family visa apply as a fiancé fiancée proposed civil partner requirements marry after arrival",
+                "namespace": "family-visas",
+                "route_id": "uk-family-visa",
+            }
+        return None
 
     def _clean_query(self, value: str) -> str:
         cleaned = re.sub(r"\b(?:please|can you|could you|i am|i'm|i want to|i need to|for uk immigration purposes)\b", " ", value, flags=re.IGNORECASE)

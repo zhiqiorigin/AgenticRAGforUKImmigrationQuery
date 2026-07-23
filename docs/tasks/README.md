@@ -69,3 +69,19 @@ draft. See `stage-03-ai-chat-integration/agent-workflow-evaluation/reflection-an
 - Current branch reused: `stage/03-ai-chat-integration`
 - Objective: conditional query rewriting, original + rewrite rank fusion,
   bounded PRF, and Recall@5/Hit@5/no-harm evaluation.
+
+## Stage 03 Objective Factual Accuracy Improvement
+
+- Directory: `stage-03-ai-chat-integration/agent-workflow-evaluation/objective-accuracy-improvement`
+- Status: Active implementation
+- Current branch reused: `stage/03-ai-chat-integration`
+- Objective: make Agentic RAG at least match Standard RAG on frozen objective
+  factual accuracy without test-answer leakage or weaker evidence grounding.
+
+## Stage 03 Application Guided Workflow
+
+- Directory: `stage-03-ai-chat-integration/application-guided-workflow`
+- Status: Active implementation
+- Current branch reused: `stage/03-ai-chat-integration`
+- Objective: render the Student visa application as an ordered JSON-driven
+  process with fields and materials embedded in each stage.

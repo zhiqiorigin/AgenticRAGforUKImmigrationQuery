@@ -243,10 +243,12 @@
   overflow: hidden;
 }
 
-.assistant-view.recent-collapsed .assistant-summary-rail {
-  display: none !important;
-  visibility: hidden;
-  pointer-events: none;
+@media (min-width: 981px) {
+  .assistant-view.recent-collapsed .assistant-summary-rail {
+    display: none !important;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }
 
 .rail-card-header {

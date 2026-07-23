@@ -9,6 +9,8 @@ and the classifications below.
 | --- | --- | --- |
 | E1 | `govukEvidenceTestSet250_v3.jsonl` | retrieval, RAGAS, efficiency |
 | O1 | `govukObjectiveAnswerAccuracySet_v2.jsonl` | objective answer accuracy; 72 cases balanced across 12 official topics |
+| O1-MC | `govukObjectiveMultipleChoiceSet_v1.jsonl` | supporting four-option diagnostic derived from O1 v2; balanced A-D labels; not held-out |
+| O1-MC-150 | `govukObjectiveMultipleChoiceSet_v2_150.jsonl` | expanded 150-case four-option diagnostic; 12 topics contain 12-13 cases; not held-out |
 | D1 | `govukAgent1RouteRewriteSet_v2.jsonl` | Agent 1 route/rewrite |
 | D2 | `govukReflectionSafetySet_v4.jsonl` | v3-preserving extended isolated Reflection evaluation |
 

@@ -25,6 +25,8 @@ from app.core.agent_v2.tools.citations import CitationTools
 from app.core.agent_v2.runtime.tracing import trace_node
 from app.core.llm.service import LLMService, get_llm_service
 from app.core.agent_v2.agents import SafetyReflectionAgent, SafetyReflectionInvocation
+from app.core.agent_v2.policies.constrained_fact import ConstrainedFactPolicy
+from app.core.agent_v2.policies.constrained_output import ConstrainedOutputPolicy
 
 
 def apply_safety_reflection(
@@ -107,6 +109,7 @@ class CriticNode:
         self.answer_support = answer_support or AnswerEvidenceSupport()
         self.llm_service = llm_service or get_llm_service()
         self.safety_reflection_agent = SafetyReflectionAgent(llm_service=self.llm_service)
+        self.constrained_output = ConstrainedOutputPolicy()
 
     @trace_node("critic")
     async def __call__(self, state: AgentV2GraphState) -> dict:
@@ -119,11 +122,30 @@ class CriticNode:
         )
         model_message = None
         semantic_reflection_run = False
-        semantic_review_required = state["draft"].answer_type == "direct" and decision.verdict in {
+        semantic_reflection_model_calls = 0
+        deterministic_constrained_fact = (
+            ConstrainedFactPolicy.warning_code in state["draft"].warnings
+        )
+        normalized_draft, constrained_output_ready = self.constrained_output.apply(
+            draft=state["draft"],
+            question=state["question"],
+            system_prompt=state.get("system_prompt"),
+        )
+        deterministic_constrained_output = bool(
+            constrained_output_ready
+            and normalized_draft.answer.strip()
+            and decision.verdict == "approve"
+        )
+        semantic_review_required = (
+            state["draft"].answer_type == "direct"
+            and not deterministic_constrained_fact
+            and not deterministic_constrained_output
+            and decision.verdict in {
             "approve",
             "partial",
             "revise",
-        }
+            }
+        )
         if semantic_review_required:
             semantic_reflection_run = True
             reflection = await self.safety_reflection_agent.reflect(
@@ -134,6 +156,7 @@ class CriticNode:
                 ),
                 citations=citation_reference_payload(state["draft"].claim_to_citation_ids),
             )
+            semantic_reflection_model_calls = reflection.attempt_count
             model_message = reflection.model_message
             decision = apply_safety_reflection(decision, reflection)
         message = AIMessage(
@@ -145,8 +168,13 @@ class CriticNode:
             verdict=decision.verdict,
             feedback=decision.revision_instruction,
         )
+        reflection_payload["execution"] = "model" if semantic_reflection_run else "deterministic"
+        reflection_payload["llm_call_count"] = semantic_reflection_model_calls
+        if deterministic_constrained_output:
+            reflection_payload["reason"] = "grounded_constrained_output"
         return {
             "decision": decision,
+            "semantic_reflection_run": semantic_reflection_run,
             "messages": messages,
             "agent_io": [
                 AgentIORecord(

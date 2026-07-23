@@ -54,7 +54,7 @@ export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
   }
 
   return (
-    <details className="chat-evidence" data-level={reliability.level}>
+    <details className="chat-evidence" data-level={reliability.level} open>
       <summary>
         <span className="evidence-status-icon" aria-hidden="true">✓</span>
         <span className="evidence-summary-copy">

@@ -110,6 +110,7 @@ AUTOMATIC_METRIC_FIELDS = [
     "revision_used",
     "objective_answer_correct",
     "objective_response_valid",
+    "objective_response_format_valid",
     "latency_ms",
     "input_tokens",
     "output_tokens",

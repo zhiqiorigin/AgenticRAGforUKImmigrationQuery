@@ -251,6 +251,17 @@
 - [ ] Assistant conversations smoke：右侧列表、新建、打开历史消息。
 - [ ] Policy smoke：列表、详情、relations、source status、citation 跳转。
 
+## O1 Objective Factual Accuracy Improvement
+
+- [x] 固定 35/72 Agentic baseline，并按 output validity、source coverage 和
+  false refusal 完成失败分类。
+- [x] 创建 `agent-workflow-evaluation/objective-accuracy-improvement/` 阶段文档。
+- [ ] 实现 evidence-bounded typed final output contract。
+- [ ] 修复 gold source 已召回但 answer selection 失败的通用路径。
+- [ ] 通过正常 GOV.UK ingestion 补齐缺失 source pages。
+- [ ] O1 v2 达到至少 54/72 accuracy、61/72 valid output。
+- [ ] 使用未参与调试的新 held-out objective set 完成最终论文复评。
+
 ## Project Identity Rename
 
 - [x] Audit legacy `Memora` / `UKVisaCompass` identifiers across product code, configuration, packages, documentation, and local paths.
@@ -258,3 +269,12 @@
 - [x] Rename product asset and documentation filenames, then verify frontend, BFF, and Python configuration.
 - [x] Retain `UKVisaCompass` / `ukvisacompass` for user-facing frontend branding, visual asset names, and browser-local UI state keys.
 - [ ] Rename the local repository directory and update the local Git remote after the GitHub repository has been renamed.
+
+## Application Guided Workflow
+
+- [x] 分析现有字段、步骤、材料模型以及相互关联能力。
+- [x] 建立 `application-guided-workflow/` 需求、分析、计划和任务记录。
+- [x] 新增版本化 JSON 流程协议和学生签证试点模板。
+- [x] 将主申请页改为按步骤填写信息并准备材料的顺序式界面。
+- [x] 提供明确标注为本地试点的材料文件选择入口。
+- [x] 通过 frontend lint、build 和 patch format 检查。

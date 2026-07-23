@@ -1,23 +1,23 @@
+import { useTranslation } from '../../../i18n/useTranslation'
+
 const SUGGESTIONS = [
   {
     icon: 'family',
-    title: '我还不确定适合哪种签证',
+    titleEn: 'Find the right visa route',
+    titleZh: '我还不确定适合哪种签证',
     prompt: 'I am not sure which UK visa route fits my situation. What information do you need from me?',
   },
   {
     icon: 'briefcase',
-    title: '我在英国境外，想加入我的配偶',
+    titleEn: 'Join my spouse in the UK',
+    titleZh: '我想从境外加入我的配偶',
     prompt: 'I want to join my spouse from outside the UK. How much does a family visa cost?',
   },
   {
     icon: 'study',
-    title: '我需要学生签证',
+    titleEn: 'Prepare for a Student visa',
+    titleZh: '准备学生签证材料',
     prompt: 'What documents do I need for a Student visa if I already have a CAS?',
-  },
-  {
-    icon: 'worker',
-    title: '我想申请 Skilled Worker 签证',
-    prompt: 'Am I eligible for a Skilled Worker visa?',
   },
 ]
 
@@ -73,13 +73,14 @@ function SuggestionIcon({ type }: { type: string }) {
 }
 
 export function QuestionSuggestions({ onPick }: { onPick: (question: string) => void }) {
+  const { locale } = useTranslation()
+
   return (
     <div className="question-rail">
       {SUGGESTIONS.map((question) => (
         <button type="button" key={question.prompt} onClick={() => onPick(question.prompt)}>
           <SuggestionIcon type={question.icon} />
-          <strong>{question.title}</strong>
-          <span>{question.prompt}</span>
+          <strong>{locale === 'zh-CN' ? question.titleZh : question.titleEn}</strong>
           <em aria-hidden="true">→</em>
         </button>
       ))}

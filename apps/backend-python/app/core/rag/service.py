@@ -5,7 +5,7 @@ from app.config import settings
 from app.core.rag.evidence_guard import RAGEvidenceGuard
 from app.core.llm.service import get_llm_service
 from app.core.rag.citation_builder import CitationBuilder
-from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_rag_prompt
+from app.core.rag.prompts import RAG_SYSTEM_PROMPT, build_basic_rag_prompt, build_rag_prompt
 from app.core.rag.route_hints import RAGRouteHintResolver
 from app.core.retrieval.grounding import RetrievalGroundingAdvisor
 from app.core.retrieval.service import RetrievalService
@@ -38,6 +38,7 @@ class RAGService:
         known_facts: dict | None = None,
         prior_intent: str | None = None,
         system_prompt: str | None = None,
+        output_instruction: str | None = None,
     ) -> RAGQueryResponse:
         route_hint_resolver = getattr(self, "route_hint_resolver", RAGRouteHintResolver())
         route_hint = route_hint_resolver.resolve(question)
@@ -84,7 +85,10 @@ class RAGService:
         if grounding_hints:
             grounding_hint_text = "\n".join(grounding_hints)
             context = f"{grounding_hint_text}\n\n{context}"
-        prompt = build_rag_prompt(question=question, context=context)
+        prompt_builder = build_basic_rag_prompt if output_instruction else build_rag_prompt
+        prompt = prompt_builder(question=question, context=context)
+        if output_instruction:
+            prompt = f"{prompt}\n\nFinal response format (mandatory):\n{output_instruction}"
         answer = await self.llm_service.generate(
             prompt=prompt,
             system_prompt=system_prompt or RAG_SYSTEM_PROMPT,

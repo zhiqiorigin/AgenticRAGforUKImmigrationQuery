@@ -450,12 +450,15 @@ async def test_agent_v2_retries_retrieval_once_when_initial_evidence_missing(any
     assert set(response.agent_state.agent_io_trace[0]["output"]) == {"route", "rewritten_query"}
     assert set(response.agent_state.agent_io_trace[2]["output"]) == {
         "draft_answer",
+        "llm_call_count",
         "accepted_evidence",
         "citations",
     }
     assert response.agent_state.agent_io_trace[3]["output"] == {
         "verdict": "approve",
         "feedback": None,
+        "execution": "model",
+        "llm_call_count": 1,
     }
 
 

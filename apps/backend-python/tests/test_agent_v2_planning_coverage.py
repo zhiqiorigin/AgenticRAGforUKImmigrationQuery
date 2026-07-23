@@ -15,8 +15,10 @@ from app.core.agent_v2.contracts import (
     RuleEvidence,
 )
 from app.core.agent_v2.graph.nodes.critic import CriticNode
+from app.core.agent_v2.graph.nodes.evidence_answer import EvidenceAnswerNode
 from app.core.agent_v2.graph.nodes.evidence_review import EvidenceReviewNode
 from app.core.agent_v2.graph.nodes.query_understanding import QueryUnderstandingNode
+from app.core.agent_v2.graph.nodes.simple_retrieval_planning import SimpleRetrievalPlanningNode
 from app.core.agent_v2.policies.answer_points import build_answer_points
 from app.core.agent_v2.policies.dynamic_route_planning import DynamicRoutePlanner
 from app.core.agent_v2.policies.evidence_adequacy import EvidenceAdequacyEvaluator
@@ -24,6 +26,7 @@ from app.core.agent_v2.policies.evidence_policy import EvidencePolicy
 from app.core.agent_v2.policies.evidence_review import EvidenceReviewPolicy
 from app.core.agent_v2.policies.final_answer_self_check import FinalAnswerSelfCheckPolicy
 from app.core.agent_v2.policies.retrieval_profile import RetrievalProfilePolicy
+from app.core.agent_v2.policies.retrieval_query import retrieval_question_text
 from app.core.agent_v2.policies.tool_policy import build_tool_queue
 from app.core.agent_v2.policies.scope_decision import ScopeDecisionPolicy
 from app.core.retrieval.namespaces import RetrievalNamespaceRegistry
@@ -119,6 +122,39 @@ def test_scope_policy_keeps_customs_and_transfer_of_residence_in_scope():
     decision = ScopeDecisionPolicy().decide(
         question="Can transfer of residence relief reduce customs duty when I move belongings to the UK?"
     )
+
+    assert decision.scope == "in_scope"
+    assert decision.next_action == "continue"
+
+
+def test_retrieval_question_excludes_multiple_choice_distractors():
+    question = (
+        "How many months can a Standard Visitor usually stay?\n\n"
+        "Choose one option.\nA. 3\nB. 12\nC. 18\nD. 6"
+    )
+
+    assert retrieval_question_text(question) == "How many months can a Standard Visitor usually stay?"
+
+
+def test_retrieval_question_preserves_normal_user_question():
+    question = "Which Student visa documents do I need?"
+
+    assert retrieval_question_text(question) == question
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Can a person add or change a nationality in their UKVI account?",
+        "Does current permission continue under section 3C while an application is pending?",
+        "May a UPE applicant reuse previously submitted biometrics?",
+        "Within how many years must an HPI qualification have been awarded?",
+        "How many months does a Turkish Worker extension decision usually take?",
+        "Can a non-British or non-Irish citizen use eligible documents to prove right to work?",
+    ],
+)
+def test_scope_policy_keeps_uk_service_and_legacy_routes_in_scope(question: str):
+    decision = ScopeDecisionPolicy().decide(question=question)
 
     assert decision.scope == "in_scope"
     assert decision.next_action == "continue"
@@ -303,6 +339,65 @@ def test_query_plan_uses_student_work_retrieval_target():
         and "what you can and cannot do" in item["args"]["query"].lower()
         for item in queue
     )
+
+
+def test_child_student_age_question_targets_eligibility_age_range():
+    planner = QueryUnderstandingNode(llm_service=RoutePlanningLLM())
+
+    query_plan, retrieval_plan, queue = planner.plan(
+        question="What is the minimum age for the Child Student route?",
+    )
+
+    assert query_plan.route_id == "child-study-visa"
+    assert retrieval_plan.primary_namespace == "student-visas"
+    assert any(
+        item["args"].get("route_id") == "child-study-visa"
+        and "between years old" in item["args"]["query"].lower()
+        for item in queue
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "namespace", "route_id", "query_marker"),
+    [
+        (
+            "What is the minimum age for the Child Student route?",
+            "student-visas",
+            "child-study-visa",
+            "between years old",
+        ),
+        (
+            "Can refused-asylum further-submission evidence be submitted from outside the UK?",
+            "asylum",
+            None,
+            "submit new evidence",
+        ),
+        (
+            "Can an EU Settlement Scheme family permit holder work before expiry?",
+            "eu-eea-swiss",
+            "family-permit",
+            "work or study",
+        ),
+        (
+            "Within how many months must a fiancé plan to marry after arrival?",
+            "family-visas",
+            "uk-family-visa",
+            "proposed civil partner",
+        ),
+    ],
+)
+def test_simple_planner_uses_policy_retrieval_override(
+    question: str,
+    namespace: str,
+    route_id: str | None,
+    query_marker: str,
+):
+    override = SimpleRetrievalPlanningNode()._policy_retrieval_override(question)
+
+    assert override is not None
+    assert override["namespace"] == namespace
+    assert override["route_id"] == route_id
+    assert query_marker in str(override["query"]).lower()
 
 
 @pytest.mark.parametrize(
@@ -1814,3 +1909,77 @@ async def test_reflection_runs_semantic_review_for_sufficient_direct_answer(anyi
     }
     assert update["agent_io"][0].output["verdict"] == "revise"
     assert "not supported" in update["agent_io"][0].output["feedback"]
+
+
+class UnexpectedReflectionLLM:
+    async def ainvoke(self, messages, *, tools=None, tool_choice=None):
+        raise AssertionError("semantic reflection should not run for a grounded constrained output")
+
+
+def test_extractive_fee_answer_selects_one_matching_markdown_row():
+    from types import SimpleNamespace
+
+    answer = EvidenceAnswerNode()._extractive_fee_answer(
+        question="What is the Standard Visitor visa fee for up to 6 months?",
+        intent="fees",
+        citations=[
+            SimpleNamespace(
+                snippet=(
+                    "| Fee | Maximum length of stay |\n"
+                    "| Standard Visitor visa | £135 | 6 months |\n"
+                    "| Standard Visitor visa for medical reasons | £234 | 11 months |\n"
+                    "| 2 year long-term Standard Visitor visa | £506 | 6 months per visit |"
+                )
+            )
+        ],
+    )
+
+    assert answer == "Standard Visitor visa: £135 (6 months)."
+
+
+async def test_grounded_choice_contract_skips_redundant_model_reflection(anyio_backend):
+    accepted = citation(
+        "processing",
+        "Visa decision waiting times",
+        "You will usually get a decision within 8 weeks when you apply from inside the UK.",
+    )
+    accepted.category = "what-you-need-to-do"
+    question = (
+        "How long does the decision usually take when applying from inside the UK?\n"
+        "Choose one option.\nA. 3 weeks\nB. 8 weeks\nC. 6 months\nD. Not stated\n"
+        "Return exactly one option label: A, B, C, or D."
+    )
+    query_plan = QueryPlan(
+        category="what-you-need-to-do",
+        intent="general",
+        answer_points=[AnswerPoint(id="general_1", kind="general", text="Decision time")],
+    )
+    bundle = RetrievalBundle(
+        query_plan=query_plan,
+        retrieval_plan=RetrievalPlan(
+            primary_namespace="what-you-need-to-do",
+            semantic_queries=["inside UK visa decision time"],
+        ),
+    )
+    evidence_pack = EvidencePack(
+        accepted_citations=[accepted],
+        coverage_by_answer_point={"general_1": ["processing"]},
+        evidence_sufficiency="sufficient",
+    )
+    state = {
+        "question": question,
+        "bundle": bundle,
+        "evidence_pack": evidence_pack,
+        "draft": DraftAnswer(
+            answer_type="direct",
+            answer="The decision usually takes 8 weeks [1].",
+            claim_to_citation_ids={"general_1": ["processing"]},
+        ),
+    }
+
+    update = await CriticNode(llm_service=UnexpectedReflectionLLM())(state)
+
+    assert update["decision"].verdict == "approve"
+    assert update["semantic_reflection_run"] is False
+    assert update["agent_io"][0].output["execution"] == "deterministic"
+    assert update["agent_io"][0].output["reason"] == "grounded_constrained_output"

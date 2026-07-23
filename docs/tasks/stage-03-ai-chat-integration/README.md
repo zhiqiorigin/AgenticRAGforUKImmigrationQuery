@@ -21,6 +21,8 @@ Stage 03 专题记录：
 - `agent-workflow-evaluation/`：Agent 1、Reflection Agent、客观事实准确率及论文 Table 5.4 评估。
 - `corrective-agent-routing/`：route 错误诊断、反馈归因与受限重试流程。
 - `conditional-rewrite-retrieval/`：条件式 query rewrite、检索融合与 no-harm 评估。
+- `agent-workflow-evaluation/objective-accuracy-improvement/`：O1 客观事实准确率、
+  constrained output、证据选择与正式 held-out 复评。
 
 ## 范围
 
@@ -71,3 +73,10 @@ Stage 03 专题记录：
 - `analysis.md`：当前仓库发现和风险。
 - `plan.md`：实施方案和边界。
 - `tasks.md`：活跃任务清单和验证门槛。
+
+## Application Guided Workflow（2026-07-21）
+
+Stage 03 新增 `application-guided-workflow/` 实现切片。该切片把分散的申请信息、
+步骤和材料页签整合为一条顺序式办理流程，并以学生签证 JSON 模板作为首个试点。
+模板负责定义每一步的字段、材料与完成规则；页面仅负责通用渲染。真实文件上传、
+OCR 与持久化仍等待后续 BFF 上传接口。

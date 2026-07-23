@@ -80,7 +80,15 @@ def score_record(*, case: EvaluationCase, record: dict[str, Any]) -> dict[str, A
     )
     metrics["source_hit_rate_at_k"] = source_hit_rate(record)
     metrics["gold_source_coverage"] = gold_source_coverage(record)
-    metrics.update(score_objective_accuracy(case=case, answer=answer))
+    metrics["gold_source_accepted_hit_rate"] = gold_source_accepted_hit_rate(record)
+    metrics.update(
+        score_objective_accuracy(
+            case=case,
+            answer=answer,
+            predicted_answer=record.get("objective_predicted_answer"),
+            response_format_valid=record.get("objective_response_format_valid"),
+        )
+    )
     return metrics
 
 
@@ -251,13 +259,29 @@ def gold_source_coverage(record: dict[str, Any]) -> float | None:
     return round(hits / len(rows), 4)
 
 
-def score_objective_accuracy(*, case: EvaluationCase, answer: str) -> dict[str, Any]:
+def gold_source_accepted_hit_rate(record: dict[str, Any]) -> float | None:
+    """Return whether generation accepted at least one gold-source candidate."""
+    rows = list((dict(record.get("retrieval_diagnostics") or {}).get("gold_sources") or []))
+    if not rows:
+        return None
+    return 1.0 if any(row.get("accepted") for row in rows) else 0.0
+
+
+def score_objective_accuracy(
+    *,
+    case: EvaluationCase,
+    answer: str,
+    predicted_answer: str | None = None,
+    response_format_valid: bool | None = None,
+) -> dict[str, Any]:
     if not case.objective_answer_type or not case.gold_answer:
         return {
+            "objective_predicted_answer": None,
             "objective_answer_correct": None,
             "objective_response_valid": None,
+            "objective_response_format_valid": None,
         }
-    predicted = extract_objective_answer(
+    predicted = predicted_answer or extract_objective_answer(
         answer=answer,
         answer_type=case.objective_answer_type,
         options=case.objective_options,
@@ -272,9 +296,38 @@ def score_objective_accuracy(*, case: EvaluationCase, answer: str) -> dict[str, 
         for expected in accepted
     )
     return {
+        "objective_predicted_answer": predicted,
         "objective_answer_correct": correct,
         "objective_response_valid": predicted is not None,
+        "objective_response_format_valid": (
+            response_format_valid
+            if response_format_valid is not None
+            else objective_response_format_valid(
+                answer=answer,
+                answer_type=case.objective_answer_type,
+                options=case.objective_options,
+            )
+        ),
     }
+
+
+def objective_response_format_valid(
+    *,
+    answer: str,
+    answer_type: str,
+    options: dict[str, str],
+) -> bool:
+    """Return whether the raw model output obeys the strict evaluation contract."""
+    text = str(answer).strip()
+    if answer_type == "choice":
+        return text in options
+    if answer_type == "number":
+        return re.fullmatch(r"[-+]?\d[\d,]*(?:\.\d+)?", text) is not None
+    if answer_type == "boolean":
+        return text in {"Yes", "No"}
+    if answer_type == "short_text":
+        return bool(text) and "\n" not in text
+    return False
 
 
 def extract_objective_answer(
@@ -332,9 +385,9 @@ def extract_objective_option(*, answer: str, options: dict[str, str]) -> str | N
     text = str(answer).strip()
     matches: set[str] = set()
     patterns = (
-        r"^\s*\(?([A-D])\)?(?:\s*[.):-]|\s*$)",
-        r"\b(?:answer|option|choice)\s*(?:is|:)?\s*\(?([A-D])\)?\b",
-        r"\bfinal\s+answer\s*(?:is|:)?\s*\(?([A-D])\)?\b",
+        r"^\s*\(?([A-D])\)?(?:\s*[.):-]|\s*$|\s*\r?\n)",
+        r"\b(?:answer|option|choice)\s*(?:(?:is\s*:?)|:)\s*\(?([A-D])\)?\b",
+        r"\bfinal\s+answer\s*(?:(?:is\s*:?)|:)\s*\(?([A-D])\)?\b",
     )
     for pattern in patterns:
         matches.update(re.findall(pattern, text, flags=re.IGNORECASE))
@@ -349,7 +402,63 @@ def extract_objective_option(*, answer: str, options: dict[str, str]) -> str | N
         for label, option_text in options.items()
         if normalized_answer == normalize_objective_text(option_text)
     ]
-    return text_matches[0] if len(text_matches) == 1 else None
+    if len(text_matches) == 1:
+        return text_matches[0]
+
+    # Some systems ignore the single-label instruction but lead with the selected
+    # option value. Map only the first logical answer segment so later citations,
+    # dates, or caveats cannot accidentally match a distractor.
+    first_segment = re.split(r"\r?\n|(?<=[.!?])\s+", text, maxsplit=1)[0]
+    first_without_citations = re.sub(r"\[\s*\d+\s*\]", "", first_segment)
+    numeric_candidates: set[str] = set()
+    first_numbers = {
+        normalize_objective_number(item)
+        for item in re.findall(
+            r"(?<![A-Za-z])[-+]?\d[\d,]*(?:\.\d+)?",
+            first_without_citations,
+        )
+    }
+    first_numbers.discard(None)
+    for label, option_text in options.items():
+        option_number = normalize_objective_number(option_text)
+        if option_number is not None and option_number in first_numbers:
+            numeric_candidates.add(label)
+    if len(numeric_candidates) == 1:
+        return next(iter(numeric_candidates))
+    if numeric_candidates:
+        return None
+
+    # A verbose model may quote evidence before or after its answer. If the
+    # entire response contains exactly one of the numeric option values, that
+    # mapping is still deterministic. Multiple matching values remain invalid.
+    without_citations = re.sub(r"\[\s*\d+\s*\]", "", text)
+    all_numbers = {
+        normalize_objective_number(item)
+        for item in re.findall(
+            r"(?<![A-Za-z])[-+]?\d[\d,]*(?:\.\d+)?",
+            without_citations,
+        )
+    }
+    all_numbers.discard(None)
+    all_numeric_candidates = {
+        label
+        for label, option_text in options.items()
+        if (option_number := normalize_objective_number(option_text)) is not None
+        and option_number in all_numbers
+    }
+    if len(all_numeric_candidates) == 1:
+        return next(iter(all_numeric_candidates))
+    if all_numeric_candidates:
+        return None
+
+    normalized_first = normalize_objective_text(first_without_citations)
+    leading_text_candidates = {
+        label
+        for label, option_text in options.items()
+        if normalized_first == normalize_objective_text(option_text)
+        or normalized_first.startswith(f"{normalize_objective_text(option_text)} ")
+    }
+    return next(iter(leading_text_candidates)) if len(leading_text_candidates) == 1 else None
 
 
 def normalize_objective_text(value: str) -> str:

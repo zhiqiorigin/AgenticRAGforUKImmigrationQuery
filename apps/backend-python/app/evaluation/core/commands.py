@@ -245,21 +245,24 @@ async def run_chapter5_systems(args: argparse.Namespace) -> Path:
             rag_category_mode=args.rag_category_mode,
             agent_category_mode=args.agent_category_mode,
         )
-    output_dir = args.output_root / run_id / "system_outputs" / args.dataset_role
-    write_frozen_outputs(
-        output_dir=output_dir,
-        records=records,
-        dataset=[case.to_json() for case in cases],
-        config={
-            "run_id": run_id,
-            "dataset_role": args.dataset_role,
-            "cases_path": str(args.cases),
-            "top_k": args.top_k,
-            "knowledge_base_id": args.knowledge_base_id,
-            "rag_category_mode": args.rag_category_mode,
-            "agent_category_mode": args.agent_category_mode,
-        },
-    )
+        # Freeze provenance before the temporary model override is restored.
+        # Per-record model fields were already correct, but writing config after
+        # this context made cross-model runs falsely claim the default model.
+        output_dir = args.output_root / run_id / "system_outputs" / args.dataset_role
+        write_frozen_outputs(
+            output_dir=output_dir,
+            records=records,
+            dataset=[case.to_json() for case in cases],
+            config={
+                "run_id": run_id,
+                "dataset_role": args.dataset_role,
+                "cases_path": str(args.cases),
+                "top_k": args.top_k,
+                "knowledge_base_id": args.knowledge_base_id,
+                "rag_category_mode": args.rag_category_mode,
+                "agent_category_mode": args.agent_category_mode,
+            },
+        )
     return output_dir
 
 
@@ -307,6 +310,7 @@ def write_objective_accuracy_summary(*, output_dir: Path, scored: list[dict[str,
             "case_count": values.get("case_count"),
             "objective_accuracy": values.get("objective_accuracy"),
             "valid_response_rate": values.get("valid_response_rate"),
+            "strict_format_rate": values.get("strict_format_rate"),
         }
         for system, values in summary.items()
     ]
@@ -318,6 +322,7 @@ def write_objective_accuracy_summary(*, output_dir: Path, scored: list[dict[str,
                 "case_count",
                 "objective_accuracy",
                 "valid_response_rate",
+                "strict_format_rate",
             ],
         )
         writer.writeheader()
@@ -351,10 +356,13 @@ def write_objective_accuracy_summary(*, output_dir: Path, scored: list[dict[str,
                 "category",
                 "objective_answer_correct",
                 "objective_response_valid",
+                "objective_response_format_valid",
+                "objective_predicted_answer",
                 "question",
                 "objective_answer_type",
                 "gold_answer",
                 "generated_answer",
+                "raw_generated_answer",
                 "answer_type",
                 "selected_tool",
             ],
@@ -364,6 +372,14 @@ def write_objective_accuracy_summary(*, output_dir: Path, scored: list[dict[str,
     with (output_dir / "objective_accuracy_details.jsonl").open("w", encoding="utf-8") as file:
         for row in detail_rows:
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
+    wide_rows = objective_predictions_wide_rows(scored)
+    with (output_dir / "objective_predictions_wide.csv").open(
+        "w", encoding="utf-8-sig", newline=""
+    ) as file:
+        writer = csv.DictWriter(file, fieldnames=list(wide_rows[0]) if wide_rows else [])
+        if wide_rows:
+            writer.writeheader()
+            writer.writerows(wide_rows)
     print("Objective accuracy summary:")
     for row in rows:
         print(
@@ -385,15 +401,56 @@ def objective_accuracy_detail_rows(scored: list[dict[str, Any]]) -> list[dict[st
                 "category": record.get("category") or record.get("topic_slug"),
                 "objective_answer_correct": metrics.get("objective_answer_correct"),
                 "objective_response_valid": metrics.get("objective_response_valid"),
+                "objective_response_format_valid": metrics.get(
+                    "objective_response_format_valid"
+                ),
+                "objective_predicted_answer": metrics.get("objective_predicted_answer"),
                 "question": record.get("question"),
                 "objective_answer_type": record.get("objective_answer_type"),
                 "gold_answer": record.get("gold_answer"),
                 "generated_answer": record.get("answer"),
+                "raw_generated_answer": record.get("raw_answer") or record.get("answer"),
                 "answer_type": record.get("answer_type"),
                 "selected_tool": state.get("selected_tool"),
             }
         )
     return sorted(rows, key=lambda row: (str(row["system"]), str(row["case_id"])))
+
+
+def objective_predictions_wide_rows(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return one comparison row per case with all four system predictions."""
+    by_case: dict[str, dict[str, Any]] = {}
+    for record in scored:
+        case_id = str(record.get("case_id") or "")
+        metrics = dict(record.get("automatic_metrics") or {})
+        row = by_case.setdefault(
+            case_id,
+            {
+                "case_id": case_id,
+                "category": record.get("category") or record.get("topic_slug"),
+                "gold_answer": record.get("gold_answer"),
+            },
+        )
+        system = str(record.get("system") or "")
+        row[f"{system}_answer"] = metrics.get("objective_predicted_answer")
+        row[f"{system}_correct"] = metrics.get("objective_answer_correct")
+        row[f"{system}_response_valid"] = metrics.get("objective_response_valid")
+        row[f"{system}_strict_format"] = metrics.get("objective_response_format_valid")
+
+    ordered = []
+    for case_id in sorted(by_case):
+        source = by_case[case_id]
+        row = {
+            "case_id": source["case_id"],
+            "category": source["category"],
+            "gold_answer": source["gold_answer"],
+        }
+        for system in SYSTEMS:
+            for suffix in ["answer", "correct", "response_valid", "strict_format"]:
+                key = f"{system}_{suffix}"
+                row[key] = source.get(key)
+        ordered.append(row)
+    return ordered
 
 
 def parse_run_judges_args() -> argparse.Namespace:

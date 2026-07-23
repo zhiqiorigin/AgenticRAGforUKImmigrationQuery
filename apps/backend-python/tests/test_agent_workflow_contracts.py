@@ -234,7 +234,11 @@ async def test_query_planning_policy_uses_canonical_govuk_owner(
         question=question
     )
     assert invocation.decision.route == expected_route
-    assert invocation.source == "model+policy"
+    assert invocation.source == ("policy" if invocation.llm_call_count == 0 else "model+policy")
+    assert invocation.route_source == "taxonomy"
+    # The expensive directory-selection call is skipped. A short or vague
+    # query may still use one bounded rewrite call.
+    assert invocation.llm_call_count <= 1
 
 
 async def test_query_planning_policy_rejects_cross_route_rewrite(anyio_backend):
@@ -247,7 +251,8 @@ async def test_query_planning_policy_rejects_cross_route_rewrite(anyio_backend):
     ).plan(question=question)
     assert invocation.decision.route == "what-you-need-to-do"
     assert invocation.decision.rewritten_query == question
-    assert invocation.source == "model+policy"
+    assert invocation.source == "policy"
+    assert invocation.llm_call_count == 0
 
 
 async def test_rewrite_receives_policy_validated_route_context(anyio_backend):
@@ -257,7 +262,9 @@ async def test_rewrite_receives_policy_validated_route_context(anyio_backend):
     )
 
     assert invocation.decision.route == "what-you-need-to-do"
-    rewrite_context = llm.calls[1]["messages"][1].content
+    assert invocation.route_source == "taxonomy"
+    assert invocation.llm_call_count == 1
+    rewrite_context = llm.calls[0]["messages"][1].content
     assert "What you need to do" in rewrite_context
     assert "route: what-you-need-to-do" in rewrite_context
     assert "route: family-visas" not in rewrite_context
@@ -280,9 +287,32 @@ def test_agent1_route_scopes_primary_retrieval():
 
     assert query_plan.category == "student-visas"
     assert retrieval_plan.primary_namespace == "student-visas"
-    assert retrieval_plan.allow_global_fallback is False
+    assert retrieval_plan.allow_global_fallback is True
     assert queue[0]["args"]["namespace"] == "student-visas"
     assert queue[0]["args"]["route_id"] is None
+
+
+@pytest.mark.anyio
+async def test_agent1_keeps_options_for_answering_but_excludes_them_from_retrieval(anyio_backend):
+    assert anyio_backend == "asyncio"
+    question = (
+        "How many months can a Standard Visitor usually stay?\n\n"
+        "Choose one option.\nA. 3\nB. 12\nC. 18\nD. 6"
+    )
+    llm = WorkflowLLM(
+        route="tourist-short-stay-visas",
+        rewrite="Standard Visitor usual maximum stay months",
+    )
+    update = await SimpleRetrievalPlanningNode(llm_service=llm)({"question": question})
+
+    retrieval_plan = update["retrieval_plan"]
+    assert retrieval_plan.semantic_queries == ["How many months can a Standard Visitor usually stay?"]
+    assert retrieval_plan.lexical_queries == ["How many months can a Standard Visitor usually stay?"]
+    assert retrieval_plan.allow_global_fallback is True
+    assert update["messages"][0].content == question
+    assert update["agent_io"][0].input["retrieval_query"] == (
+        "How many months can a Standard Visitor usually stay?"
+    )
 
 
 def test_retrieval_ready_question_is_preserved_without_expansion():

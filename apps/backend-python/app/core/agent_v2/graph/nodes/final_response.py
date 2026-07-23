@@ -2,13 +2,20 @@ from app.core.agent_v2.prompts import NO_EVIDENCE_ANSWER
 from app.core.agent_v2.contracts import AgentIORecord, DraftAnswer
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.final_answer_self_check import FinalAnswerSelfCheckPolicy
+from app.core.agent_v2.policies.constrained_output import ConstrainedOutputPolicy
 from app.domain.immigration.categories import missing_fact_key_for_question, topic_name_for_slug
 from app.schemas.chat import AgentState, RAGQueryResponse
 
 
 class FinalResponseNode:
-    def __init__(self, *, answer_self_check: FinalAnswerSelfCheckPolicy | None = None):
+    def __init__(
+        self,
+        *,
+        answer_self_check: FinalAnswerSelfCheckPolicy | None = None,
+        constrained_output: ConstrainedOutputPolicy | None = None,
+    ):
         self.answer_self_check = answer_self_check or FinalAnswerSelfCheckPolicy()
+        self.constrained_output = constrained_output or ConstrainedOutputPolicy()
 
     def __call__(self, state: AgentV2GraphState) -> dict:
         bundle = state["bundle"]
@@ -21,6 +28,11 @@ class FinalResponseNode:
         if decision.verdict == "refuse" and draft.answer_type != "refusal":
             draft = DraftAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_ANSWER)
         draft, removed_claims = self.answer_self_check.apply(draft=draft, decision=decision)
+        draft, constrained_output_applied = self.constrained_output.apply(
+            draft=draft,
+            question=state["question"],
+            system_prompt=state.get("system_prompt"),
+        )
 
         selected_tool = self._selected_tool(bundle=bundle, draft=draft)
         citations = evidence_pack.accepted_citations
@@ -49,6 +61,18 @@ class FinalResponseNode:
                     output={
                         "action": "removed_unsupported_claims",
                         "removed_claims": removed_claims,
+                    },
+                    tool_requests=[],
+                ).to_trace()
+            )
+        if constrained_output_applied:
+            agent_io_trace.append(
+                AgentIORecord(
+                    agent="system_guard",
+                    input={"phase": "constrained_output_contract"},
+                    output={
+                        "action": "formatted_grounded_answer",
+                        "answer": draft.answer,
                     },
                     tool_requests=[],
                 ).to_trace()
@@ -88,7 +112,11 @@ class FinalResponseNode:
                 reflection_verdict=decision.verdict if reflection_ran else None,
                 reflection_checks=decision.checks,
                 revision_instructions=revision_instruction,
-                reflection_attempt_count=(0 if draft.answer_type in {"clarification", "no_evidence", "refusal"} else 1) + state.get("answer_revision_count", 0),
+                reflection_attempt_count=(
+                    (1 + state.get("answer_revision_count", 0))
+                    if state.get("semantic_reflection_run", False)
+                    else 0
+                ),
                 evidence_sufficiency=evidence_pack.evidence_sufficiency,
                 next_action=(
                     "ask_clarification"
@@ -319,13 +347,11 @@ class FinalResponseNode:
             if not result.candidates:
                 continue
             trace = result.trace
-            evidence_candidates = [
-                candidate
-                for candidate in result.candidates
-                if candidate.chunk_id in accepted_ids
-            ]
-            if not evidence_candidates:
-                continue
+            # Preserve the complete retrieval boundary. Downstream evaluation
+            # must distinguish candidate recall from evidence selection and
+            # final acceptance instead of treating accepted citations as the
+            # only items that retrieval returned.
+            evidence_candidates = list(result.candidates)
             retrievals.append(
                 {
                     "tool_call_id": result.tool_call_id,

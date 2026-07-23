@@ -15,6 +15,10 @@ from app.core.rag.prompts import RAG_BASIC_SYSTEM_PROMPT, RAG_SYSTEM_PROMPT
 from app.core.rag.vector_service import get_vector_rag_service
 from app.database import SessionLocal
 from app.evaluation.core.schemas import normalize_expected_tool
+from app.evaluation.core.scoring import (
+    extract_objective_answer,
+    objective_response_format_valid,
+)
 
 SYSTEM_LLM_BASELINE = "llm_baseline"
 SYSTEM_RAG_BASELINE = "rag_baseline"
@@ -43,6 +47,11 @@ LLM_BASELINE_SYSTEM_PROMPT = """You answer UK immigration questions from general
 You do not have access to GOV.UK retrieval, structured rules, citations, or agent tools.
 If important user facts are missing, ask a clarification question instead of guessing.
 If you are unsure, say so clearly. Keep the answer concise."""
+
+OBJECTIVE_LLM_BASELINE_SYSTEM_PROMPT = """You are taking a closed-book multiple-choice benchmark about UK immigration.
+You must choose the single best answer from the options using your existing knowledge, even when uncertain.
+Do not ask questions, refuse, or explain.
+Return exactly one uppercase option label: A, B, C, or D."""
 
 
 @dataclass(frozen=True)
@@ -307,7 +316,7 @@ async def run_llm_baseline(*, case: EvaluationCase, llm_service: Any) -> dict[st
     try:
         answer = await llm_service.generate(
             prompt=build_llm_prompt(case),
-            system_prompt=with_objective_output_contract(LLM_BASELINE_SYSTEM_PROMPT, case),
+            system_prompt=llm_baseline_generation_system_prompt(case),
         )
         latency_ms = elapsed_ms(started)
         return base_record(
@@ -337,6 +346,11 @@ async def run_rag_baseline(
     started = time.perf_counter()
     try:
         category = case.category if rag_category_mode == "expected" else None
+        output_instruction = objective_output_instruction(case)
+        # Objective comparisons must isolate retrieval quality. Using the
+        # production Hybrid prompt here would change both retrieval and answer
+        # generation relative to the vector baseline.
+        base_system_prompt = rag_generation_system_prompt(case=case, system=system)
         response = await rag_service.query(
             db=db,
             question=case.question,
@@ -344,9 +358,10 @@ async def run_rag_baseline(
             knowledge_base_id=knowledge_base_id,
             category=category,
             system_prompt=with_objective_output_contract(
-                RAG_BASIC_SYSTEM_PROMPT if system == SYSTEM_RAG_BASELINE else RAG_SYSTEM_PROMPT,
+                base_system_prompt,
                 case,
             ),
+            output_instruction=output_instruction,
         )
         response_dict = response.model_dump(mode="json")
         return base_record(
@@ -424,6 +439,8 @@ async def run_agentic_rag(
 
 
 def build_llm_prompt(case: EvaluationCase) -> str:
+    if case.objective_answer_type == "choice":
+        return case.question
     if case.turns:
         turns = "\n".join(f"User turn {index}: {turn.question}" for index, turn in enumerate(case.turns, start=1))
         return (
@@ -437,6 +454,21 @@ def build_llm_prompt(case: EvaluationCase) -> str:
         "Do not invent fees, dates, or legal requirements. Ask for missing facts when needed.\n\n"
         f"Question: {case.question}"
     )
+
+
+def llm_baseline_system_prompt(case: EvaluationCase) -> str:
+    """Keep production-style uncertainty behavior out of closed-book MC evaluation."""
+    if case.objective_answer_type == "choice":
+        return OBJECTIVE_LLM_BASELINE_SYSTEM_PROMPT
+    return LLM_BASELINE_SYSTEM_PROMPT
+
+
+def llm_baseline_generation_system_prompt(case: EvaluationCase) -> str:
+    """Build the final LLM-only prompt without repeating choice labels."""
+    base_prompt = llm_baseline_system_prompt(case)
+    if case.objective_answer_type == "choice":
+        return base_prompt
+    return with_objective_output_contract(base_prompt, case)
 
 
 def objective_output_instruction(case: EvaluationCase) -> str | None:
@@ -473,6 +505,32 @@ def objective_output_instruction(case: EvaluationCase) -> str | None:
     return f"Objective-answer evaluation output contract: {rule}"
 
 
+def rag_generation_system_prompt(*, case: EvaluationCase, system: str) -> str:
+    """Keep objective RAG comparisons generation-controlled and retrieval-only."""
+    if case.objective_answer_type or system == SYSTEM_RAG_BASELINE:
+        return RAG_BASIC_SYSTEM_PROMPT
+    return RAG_SYSTEM_PROMPT
+
+
+def objective_output_contract(case: EvaluationCase) -> dict[str, Any] | None:
+    """Describe the machine-readable response contract stored with every output."""
+    if not case.objective_answer_type:
+        return None
+    valid_outputs = (
+        list(case.objective_options)
+        if case.objective_answer_type == "choice"
+        else ["Yes", "No"]
+        if case.objective_answer_type == "boolean"
+        else []
+    )
+    return {
+        "version": "objective_single_value_v1",
+        "answer_type": case.objective_answer_type,
+        "valid_outputs": valid_outputs,
+        "strict": True,
+    }
+
+
 def with_objective_output_contract(base_prompt: str, case: EvaluationCase) -> str:
     instruction = objective_output_instruction(case)
     if not instruction:
@@ -506,6 +564,34 @@ def base_record(
         agent_state=agent_state,
     )
     visible_output_tokens = approximate_tokens(answer)
+    objective_prediction = (
+        extract_objective_answer(
+            answer=answer,
+            answer_type=case.objective_answer_type,
+            options=case.objective_options,
+        )
+        if case.objective_answer_type
+        else None
+    )
+    strict_objective_format = (
+        objective_response_format_valid(
+            answer=answer,
+            answer_type=case.objective_answer_type,
+            options=case.objective_options,
+        )
+        if case.objective_answer_type
+        else None
+    )
+    normalized_answer = objective_prediction if case.objective_answer_type else answer
+    normalization_status = (
+        "strict"
+        if strict_objective_format
+        else "normalized"
+        if objective_prediction is not None
+        else "unparseable"
+        if case.objective_answer_type
+        else None
+    )
     return sanitize_for_export(
         {
             "case_id": case.id,
@@ -521,8 +607,14 @@ def base_record(
             "tags": case.tags,
             "requires_clarification": case.requires_clarification,
             "acceptable_answer_type": case.acceptable_answer_type,
-            "answer": answer,
-            "answer_length": len(answer),
+            "objective_output_contract": objective_output_contract(case),
+            "objective_predicted_answer": objective_prediction,
+            "objective_response_format_valid": strict_objective_format,
+            "objective_normalization_status": normalization_status,
+            "raw_answer": answer if case.objective_answer_type else None,
+            "raw_answer_length": len(answer) if case.objective_answer_type else None,
+            "answer": normalized_answer or "",
+            "answer_length": len(normalized_answer or ""),
             "citations": citations,
             "citation_count": len(citations),
             "retrieval_count": retrieval_count,
@@ -634,6 +726,12 @@ def estimate_agentic_token_usage(
         }
     )
     model_call_count = estimate_agentic_model_call_count(agent_state=agent_state, answer=answer)
+    if model_call_count == 0:
+        return {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+        }
     base_input = approximate_tokens(" ".join([question, planning_context, trace_context]))
     input_tokens = base_input + (model_call_count * 80)
     output_tokens = approximate_tokens(answer) + approximate_tokens(planning_context) // 8
@@ -646,6 +744,16 @@ def estimate_agentic_token_usage(
 
 
 def estimate_agentic_model_call_count(*, agent_state: dict[str, Any], answer: str) -> int:
+    agent_io = list(agent_state.get("agent_io_trace") or [])
+    explicit_counts = [
+        _token_int((trace.get("output") or {}).get("llm_call_count"))
+        for trace in agent_io
+        if isinstance(trace, dict)
+        and isinstance(trace.get("output"), dict)
+        and "llm_call_count" in trace["output"]
+    ]
+    if explicit_counts:
+        return sum(explicit_counts)
     traces = list(agent_state.get("node_traces") or [])
     traced_llm_nodes = {
         str(trace.get("node"))

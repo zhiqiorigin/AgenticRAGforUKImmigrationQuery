@@ -1,21 +1,39 @@
 :root {
-  --bg-canvas: #eef5fb;
-  --bg-panel: #fbfdff;
-  --bg-soft: #f6faff;
-  --ink: #102033;
-  --muted: #5f7084;
-  --line: #d5e2ee;
-  --primary: #0f62fe;
-  --primary-2: #2563a6;
-  --accent: #77b7e6;
-  --danger: #a94735;
-  --source: #0d3b66;
-  --success: #18794e;
-  --navy: #061f56;
-  --shadow: 0 18px 44px rgba(16, 43, 102, 0.08);
-  --font-display: Georgia, "Times New Roman", serif;
-  --font-ui: "Aptos", "Segoe UI", system-ui, sans-serif;
+  --color-brand-900: #0b2e59;
+  --color-brand-700: #174a7e;
+  --color-action-600: #0b63ce;
+  --color-action-700: #084fad;
+  --color-canvas: #f5f7fa;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f0f4f8;
+  --color-text: #172033;
+  --color-text-muted: #5c6878;
+  --color-border: #d6dee8;
+  --color-success: #087a4b;
+  --color-warning: #a15c00;
+  --color-danger: #b42318;
+  --color-focus: #ffdd00;
+  --bg-canvas: var(--color-canvas);
+  --bg-panel: var(--color-surface);
+  --bg-soft: var(--color-surface-muted);
+  --ink: var(--color-text);
+  --muted: var(--color-text-muted);
+  --line: var(--color-border);
+  --primary: var(--color-action-600);
+  --primary-2: var(--color-brand-700);
+  --accent: #7db3e8;
+  --danger: var(--color-danger);
+  --source: var(--color-brand-700);
+  --success: var(--color-success);
+  --navy: var(--color-brand-900);
+  --shadow: 0 1px 2px rgba(15, 35, 60, 0.05);
+  --shadow-floating: 0 12px 32px rgba(15, 35, 60, 0.14);
+  --font-display: "Aptos", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --font-ui: "Aptos", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
 }
 
 button,

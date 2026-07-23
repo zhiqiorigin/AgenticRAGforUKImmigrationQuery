@@ -6,7 +6,10 @@ from app.evaluation.core.aggregation import (
     build_chapter5_summary,
     summarize_objective_accuracy_by_category,
 )
-from app.evaluation.core.commands import build_chapter5_report
+from app.evaluation.core.commands import (
+    build_chapter5_report,
+    objective_predictions_wide_rows,
+)
 from app.evaluation.core.scoring import score_outputs
 from app.evaluation.core.schemas import EvaluationCase
 from app.evaluation.core.tables import build_chapter5_tables
@@ -83,6 +86,42 @@ def test_chapter5_scoring_and_tables_cover_expected_sections():
     }
 
 
+def test_source_candidate_hit_is_separate_from_accepted_gold_source():
+    case = EvaluationCase.from_raw(
+        {
+            "id": "candidate_not_accepted",
+            "question": "What does GOV.UK say?",
+            "gold_sources": [{"url": "https://www.gov.uk/example", "supporting_snippet": "Example"}],
+        },
+        fallback_id="candidate_not_accepted",
+    )
+    scored = score_outputs(
+        cases=[case],
+        records=[
+            {
+                "case_id": case.id,
+                "system": "agentic_rag",
+                "answer": "No supported answer.",
+                "answer_type": "direct_answer",
+                "retrieval_diagnostics": {
+                    "gold_sources": [
+                        {
+                            "in_retrieval_candidates": True,
+                            "in_ragas_contexts": False,
+                            "accepted": False,
+                        }
+                    ]
+                },
+                "agent_state": {},
+            }
+        ],
+    )
+
+    metrics = scored[0]["automatic_metrics"]
+    assert metrics["source_hit_rate_at_k"] == 1.0
+    assert metrics["gold_source_accepted_hit_rate"] == 0.0
+
+
 def test_objective_accuracy_scoring_normalizes_single_numeric_answer():
     case = EvaluationCase.from_raw(
         {
@@ -116,6 +155,177 @@ def test_objective_accuracy_scoring_normalizes_single_numeric_answer():
 
     assert scored[0]["automatic_metrics"]["objective_answer_correct"] is True
     assert scored[0]["automatic_metrics"]["objective_response_valid"] is True
+    assert scored[0]["automatic_metrics"]["objective_response_format_valid"] is False
+
+
+def test_objective_choice_records_normalized_prediction_and_strict_format():
+    case = EvaluationCase.from_raw(
+        {
+            "id": "objective_choice_1",
+            "question": "Choose one.\nA. No\nB. Yes\nC. It depends\nD. Not stated",
+            "objective_answer_type": "choice",
+            "gold_answer": "B",
+            "options": {"A": "No", "B": "Yes", "C": "It depends", "D": "Not stated"},
+        },
+        fallback_id="objective_choice_1",
+    )
+
+    exact, verbose = score_outputs(
+        cases=[case],
+        records=[
+            {
+                "case_id": case.id,
+                "system": "rag_baseline",
+                "answer": "B",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            },
+            {
+                "case_id": case.id,
+                "system": "agentic_rag",
+                "answer": "The answer is B.",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            },
+        ],
+    )
+
+    exact_metrics = exact["automatic_metrics"]
+    assert exact_metrics["objective_predicted_answer"] == "B"
+    assert exact_metrics["objective_answer_correct"] is True
+    assert exact_metrics["objective_response_valid"] is True
+    assert exact_metrics["objective_response_format_valid"] is True
+
+    verbose_metrics = verbose["automatic_metrics"]
+    assert verbose_metrics["objective_predicted_answer"] == "B"
+    assert verbose_metrics["objective_answer_correct"] is True
+    assert verbose_metrics["objective_response_valid"] is True
+    assert verbose_metrics["objective_response_format_valid"] is False
+
+
+def test_objective_choice_maps_leading_numeric_value_but_respects_explicit_label():
+    case = EvaluationCase.from_raw(
+        {
+            "id": "objective_choice_numeric",
+            "question": "How many months?",
+            "objective_answer_type": "choice",
+            "gold_answer": "D",
+            "options": {"A": "3", "B": "12", "C": "18", "D": "6"},
+        },
+        fallback_id="objective_choice_numeric",
+    )
+    value_only, explicit_wrong = score_outputs(
+        cases=[case],
+        records=[
+            {
+                "case_id": case.id,
+                "system": "agentic_rag",
+                "answer": "A Standard Visitor can usually stay for 6 months. A separate age rule mentions 18.",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            },
+            {
+                "case_id": case.id,
+                "system": "hybrid_rerank_rag",
+                "answer": "A\nThe retrieved source says 6 months.",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            },
+        ],
+    )
+
+    assert value_only["automatic_metrics"]["objective_predicted_answer"] == "D"
+    assert value_only["automatic_metrics"]["objective_answer_correct"] is True
+    assert value_only["automatic_metrics"]["objective_response_format_valid"] is False
+    assert explicit_wrong["automatic_metrics"]["objective_predicted_answer"] == "A"
+    assert explicit_wrong["automatic_metrics"]["objective_answer_correct"] is False
+
+
+def test_objective_choice_accepts_explicit_answer_is_colon_label():
+    case = EvaluationCase.from_raw(
+        {
+            "id": "objective_choice_label_colon",
+            "question": "How many months?",
+            "objective_answer_type": "choice",
+            "gold_answer": "D",
+            "options": {"A": "3", "B": "12", "C": "18", "D": "6"},
+        },
+        fallback_id="objective_choice_label_colon",
+    )
+    scored = score_outputs(
+        cases=[case],
+        records=[
+            {
+                "case_id": case.id,
+                "system": "hybrid_rerank_rag",
+                "answer": "Based on the evidence, the answer is:\nD.",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            }
+        ],
+    )
+
+    assert scored[0]["automatic_metrics"]["objective_predicted_answer"] == "D"
+    assert scored[0]["automatic_metrics"]["objective_answer_correct"] is True
+
+
+def test_objective_choice_does_not_parse_article_a_after_answer_verb():
+    case = EvaluationCase.from_raw(
+        {
+            "id": "objective_choice_answer_article",
+            "question": "Choose one.",
+            "objective_answer_type": "choice",
+            "gold_answer": "B",
+            "options": {"A": "First", "B": "Second", "C": "Third", "D": "Fourth"},
+        },
+        fallback_id="objective_choice_answer_article",
+    )
+    scored = score_outputs(
+        cases=[case],
+        records=[
+            {
+                "case_id": case.id,
+                "system": "hybrid_rerank_rag",
+                "answer": "I cannot answer a question that is unsupported by the context.",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            }
+        ],
+    )
+
+    metrics = scored[0]["automatic_metrics"]
+    assert metrics["objective_predicted_answer"] is None
+    assert metrics["objective_response_valid"] is False
+
+
+def test_objective_choice_maps_unique_numeric_value_anywhere_in_verbose_answer():
+    case = EvaluationCase.from_raw(
+        {
+            "id": "objective_choice_verbose_value",
+            "question": "How many months?",
+            "objective_answer_type": "choice",
+            "gold_answer": "D",
+            "options": {"A": "3", "B": "12", "C": "18", "D": "6"},
+        },
+        fallback_id="objective_choice_verbose_value",
+    )
+    scored = score_outputs(
+        cases=[case],
+        records=[
+            {
+                "case_id": case.id,
+                "system": "hybrid_rerank_rag",
+                "answer": "Retrieved GOV.UK evidence [2]:\nA Standard Visitor can usually stay for up to 6 months.",
+                "answer_type": "direct_answer",
+                "agent_state": {},
+            }
+        ],
+    )
+
+    metrics = scored[0]["automatic_metrics"]
+    assert metrics["objective_predicted_answer"] == "D"
+    assert metrics["objective_answer_correct"] is True
+    assert metrics["objective_response_format_valid"] is False
 
 
 def test_objective_accuracy_rejects_multiple_conflicting_numbers():
@@ -195,6 +405,7 @@ def test_objective_accuracy_can_be_summarized_by_topic():
                 "automatic_metrics": {
                     "objective_answer_correct": True,
                     "objective_response_valid": True,
+                    "objective_response_format_valid": True,
                 },
             },
             {
@@ -203,6 +414,7 @@ def test_objective_accuracy_can_be_summarized_by_topic():
                 "automatic_metrics": {
                     "objective_answer_correct": False,
                     "objective_response_valid": True,
+                    "objective_response_format_valid": False,
                 },
             },
         ]
@@ -216,9 +428,49 @@ def test_objective_accuracy_can_be_summarized_by_topic():
             "correct_count": 1,
             "objective_accuracy": 0.5,
             "valid_count": 2,
-            "valid_response_rate": 1.0,
+                "valid_response_rate": 1.0,
+                "strict_format_count": 1,
+                "strict_format_rate": 0.5,
         }
     ]
+
+
+def test_objective_predictions_wide_rows_align_four_system_fields():
+    rows = objective_predictions_wide_rows(
+        [
+            {
+                "case_id": "case_1",
+                "system": "rag_baseline",
+                "category": "work-visas",
+                "gold_answer": "B",
+                "automatic_metrics": {
+                    "objective_predicted_answer": "B",
+                    "objective_answer_correct": True,
+                    "objective_response_valid": True,
+                    "objective_response_format_valid": True,
+                },
+            },
+            {
+                "case_id": "case_1",
+                "system": "agentic_rag",
+                "category": "work-visas",
+                "gold_answer": "B",
+                "automatic_metrics": {
+                    "objective_predicted_answer": "A",
+                    "objective_answer_correct": False,
+                    "objective_response_valid": True,
+                    "objective_response_format_valid": False,
+                },
+            },
+        ]
+    )
+
+    assert rows[0]["gold_answer"] == "B"
+    assert rows[0]["rag_baseline_answer"] == "B"
+    assert rows[0]["rag_baseline_correct"] is True
+    assert rows[0]["agentic_rag_answer"] == "A"
+    assert rows[0]["agentic_rag_strict_format"] is False
+    assert rows[0]["llm_baseline_answer"] is None
 
 
 def test_agentic_scoring_normalizes_runtime_gate_contracts():

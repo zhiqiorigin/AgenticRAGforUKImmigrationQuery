@@ -32,6 +32,20 @@ DATASETS = (
         "5.3a",
     ),
     DatasetEntry(
+        "O1-MC",
+        "supporting",
+        "govukObjectiveMultipleChoiceSet_v1.jsonl",
+        "four-option diagnostic derived from O1 v2 (72 cases; not held-out)",
+        "5.3a supplement",
+    ),
+    DatasetEntry(
+        "O1-MC-150",
+        "supporting",
+        "govukObjectiveMultipleChoiceSet_v2_150.jsonl",
+        "150-case four-option objective diagnostic (72 O1 facts plus 78 evidence-derived facts; not held-out)",
+        "5.3a supplement",
+    ),
+    DatasetEntry(
         "D1",
         "formal",
         "govukAgent1RouteRewriteSet_v2.jsonl",

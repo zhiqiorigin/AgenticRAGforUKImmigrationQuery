@@ -31,6 +31,7 @@ class VectorRAGService:
         category: str | None = None,
         namespace: str | None = None,
         system_prompt: str | None = None,
+        output_instruction: str | None = None,
         **_: object,
     ) -> RAGQueryResponse:
         retrieval_category = namespace or category
@@ -58,8 +59,11 @@ class VectorRAGService:
             f"URL: {result.url}\n{result.content}"
             for index, result in enumerate(answer_results, start=1)
         )
+        prompt = build_basic_rag_prompt(question=question, context=context)
+        if output_instruction:
+            prompt = f"{prompt}\n\nFinal response format (mandatory):\n{output_instruction}"
         answer = await self.llm_service.generate(
-            prompt=build_basic_rag_prompt(question=question, context=context),
+            prompt=prompt,
             system_prompt=system_prompt or RAG_BASIC_SYSTEM_PROMPT,
         )
 

@@ -109,6 +109,7 @@ def summarize_objective_accuracy(records: list[dict[str, Any]]) -> dict[str, Any
             "case_count": len(rows),
             "objective_accuracy": rate_metric(rows, "objective_answer_correct"),
             "valid_response_rate": rate_metric(rows, "objective_response_valid"),
+            "strict_format_rate": rate_metric(rows, "objective_response_format_valid"),
         }
         for system, rows in grouped_by_system(records).items()
     }
@@ -132,6 +133,10 @@ def summarize_objective_accuracy_by_category(
             category_records = grouped[(system, category)]
             correct = sum(bool_metric(record, "objective_answer_correct") is True for record in category_records)
             valid = sum(bool_metric(record, "objective_response_valid") is True for record in category_records)
+            strict = sum(
+                bool_metric(record, "objective_response_format_valid") is True
+                for record in category_records
+            )
             rows.append(
                 {
                     "system": system,
@@ -141,6 +146,11 @@ def summarize_objective_accuracy_by_category(
                     "objective_accuracy": rate_metric(category_records, "objective_answer_correct"),
                     "valid_count": valid,
                     "valid_response_rate": rate_metric(category_records, "objective_response_valid"),
+                    "strict_format_count": strict,
+                    "strict_format_rate": rate_metric(
+                        category_records,
+                        "objective_response_format_valid",
+                    ),
                 }
             )
     return rows

@@ -579,6 +579,32 @@ class RetrievalService:
                     ),
                 )
             )
+        if route_id == "child-study-visa" and any(
+            term in normalized_query for term in ["age", "years old", "between", "youngest", "oldest"]
+        ):
+            filters.append(
+                and_(
+                    DocumentChunk.url.ilike("%/child-study-visa"),
+                    or_(
+                        DocumentChunk.content.ilike("%between%years old%"),
+                        DocumentChunk.content.ilike("%aged between%"),
+                    ),
+                )
+            )
+        if route_id == "uk-family-visa" and any(
+            term in normalized_query
+            for term in ["fiancé", "fiance", "fiancée", "fiancee", "proposed civil partner"]
+        ):
+            filters.append(
+                and_(
+                    DocumentChunk.url.ilike("%/uk-family-visa/partner%"),
+                    or_(
+                        DocumentChunk.content.ilike("%marry%"),
+                        DocumentChunk.content.ilike("%civil partnership%"),
+                        DocumentChunk.content.ilike("%proposed civil partner%"),
+                    ),
+                )
+            )
         if (
             ("eu settlement scheme" in normalized_query or "pre-settled" in normalized_query or "settled status" in normalized_query)
             and "family permit" not in normalized_query

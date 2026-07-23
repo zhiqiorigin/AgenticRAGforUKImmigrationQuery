@@ -354,6 +354,15 @@ class QueryUnderstandingNode:
                 )
             ]
         if "child student" in normalized or "child study visa" in normalized:
+            if any(term in normalized for term in ["age", "youngest", "oldest"]):
+                return [
+                    RetrievalTarget(
+                        query="Child Student visa Overview apply between years old independent school eligibility",
+                        namespace="student-visas",
+                        route_id="child-study-visa",
+                        purpose="primary_answer",
+                    )
+                ]
             return [
                 RetrievalTarget(
                     query="Child Student visa what you can and cannot do work part-time during term up to 10 hours full-time vacations",
@@ -749,6 +758,8 @@ class QueryUnderstandingNode:
         if query_plan.route_id == "graduate-visa":
             return "Graduate visa successfully completed a UK course Student visa eligibility"
         if query_plan.route_id == "child-study-visa":
+            if any(term in normalized for term in ["age", "youngest", "oldest"]):
+                return "Child Student visa Overview apply between years old independent school eligibility"
             return "Child Student visa what you can and cannot do work part-time during term up to 10 hours full-time vacations"
         if query_plan.route_id == "student-visa/family-members":
             return "Student visa your partner and children money dependants London 845 a month outside London 680"

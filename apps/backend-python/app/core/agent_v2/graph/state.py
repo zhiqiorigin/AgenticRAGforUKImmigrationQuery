@@ -63,5 +63,6 @@ class AgentV2GraphState(TypedDict, total=False):
     route_retry_count: int
     diagnostic_retry_count: int
     answer_revision_count: int
+    semantic_reflection_run: bool
     node_traces: Annotated[list[NodeTrace], operator.add]
     response: RAGQueryResponse

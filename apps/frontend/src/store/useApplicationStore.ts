@@ -31,6 +31,7 @@ type ApplicationState = {
   addStep: (step: Omit<WorkflowStep, 'id' | 'source' | 'materialIds'>) => void
   updateMaterialStatus: (materialId: string, status: WorkflowMaterialStatus) => void
   updateMaterialNote: (materialId: string, note: string) => void
+  recordMaterialFile: (materialId: string, fileName: string) => void
   addMaterial: (material: Omit<WorkflowMaterial, 'id' | 'source' | 'updatedAt' | 'citations'>) => void
   proposeAssistantFacts: (input: {
     sourceConversationId?: string
@@ -353,6 +354,25 @@ export const useApplicationStore = create<ApplicationState>()(
                 ),
               },
               `Updated notes for ${state.application.materials.find((material) => material.id === materialId)?.title ?? 'material'}.`,
+              'user_edit',
+            ),
+          }
+        }),
+      recordMaterialFile: (materialId, fileName) =>
+        set((state) => {
+          if (!state.application) return state
+          const now = new Date().toISOString()
+          return {
+            application: nextVersion(
+              {
+                ...state.application,
+                materials: state.application.materials.map((material) =>
+                  material.id === materialId
+                    ? { ...material, note: `已选择文件：${fileName}`, status: 'needs_review', updatedAt: now }
+                    : material,
+                ),
+              },
+              `Selected a local file for ${state.application.materials.find((material) => material.id === materialId)?.title ?? 'material'}.`,
               'user_edit',
             ),
           }

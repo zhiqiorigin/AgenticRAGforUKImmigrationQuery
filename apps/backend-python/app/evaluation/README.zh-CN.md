@@ -54,6 +54,8 @@ python -m app.evaluation agents run --split test --provider ollama --model llama
 | --- | --- | --- |
 | E1 | `govukEvidenceTestSet250_v3.jsonl` | 5.2、5.3b、5.5 |
 | O1 | `govukObjectiveAnswerAccuracySet_v2.jsonl`（72 条，12 个 topic 各 6 条） | 5.3a |
+| O1-MC | `govukObjectiveMultipleChoiceSet_v1.jsonl`（由 O1 v2 派生，A-D 各 18 条；非 held-out） | 5.3a 补充诊断 |
+| O1-MC-150 | `govukObjectiveMultipleChoiceSet_v2_150.jsonl`（150 条；原 72 条加 78 条证据派生事实；非 held-out） | 5.3a 补充诊断 |
 | D1 | `govukAgent1RouteRewriteSet_v2.jsonl` | 5.4 Agent 1 |
 | D2 | `govukReflectionSafetySet_v4.jsonl` | 5.4 Reflection；保留 v3 并新增 60 条 extension cases |
 

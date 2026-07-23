@@ -19,7 +19,7 @@ EVIDENCE_250_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukE
 EVIDENCE_250_V2_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukEvidenceTestSet250_v2.jsonl"
 EVIDENCE_250_V3_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukEvidenceTestSet250_v3.jsonl"
 OBJECTIVE_ACCURACY_V2_PATH = REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukObjectiveAnswerAccuracySet_v2.jsonl"
-EVIDENCE_250_V3_AGENTIC_NO_RETRIEVAL_PATH = (
+LEGACY_AGENTIC_NO_RETRIEVAL_SLICE_PATH = (
     REPO_ROOT / "apps/backend-python/app/evaluation/cases/govukEvidenceTestSet250_v3_agentic_no_retrieval.jsonl"
 )
 GOVUK_TEXT_PATH = REPO_ROOT / "apps/backend-python/data/extraction/text/govuk_pages_text_v2.jsonl"
@@ -199,17 +199,8 @@ def test_objective_accuracy_set_has_machine_scorable_gold_answers():
     assert len({_normalize_text(row["question"]) for row in objective_rows}) == len(objective_rows)
 
 
-def test_govuk_evidence_250_v3_agentic_no_retrieval_slice_is_valid():
-    rows = _load_jsonl(EVIDENCE_250_V3_AGENTIC_NO_RETRIEVAL_PATH)
-
-    assert len(rows) > 0
-    normalized_questions = [_normalize_text(row["question"]) for row in rows]
-    assert len(normalized_questions) == len(set(normalized_questions))
-    assert all(
-        "agentic-no-retrieval" in (row.get("tags") or [])
-        for row in rows
-    )
-    _assert_gold_snippets_are_from_corpus(rows, require_all_urls=True)
+def test_legacy_agentic_no_retrieval_slice_remains_removed():
+    assert not LEGACY_AGENTIC_NO_RETRIEVAL_SLICE_PATH.exists()
 
 
 def _load_govuk_text_corpus() -> dict[str, str]:

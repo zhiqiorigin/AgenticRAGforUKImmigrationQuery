@@ -59,7 +59,6 @@ export function ChatWindow({
         onSubmit={onSubmit}
         onStop={onStop}
       />
-      <p className="chat-privacy-note">您的对话内容将在隐私保护下处理，仅用于提供专业建议。</p>
     </section>
   )
 }
