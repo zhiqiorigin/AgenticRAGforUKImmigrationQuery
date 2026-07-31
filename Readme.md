@@ -1,35 +1,47 @@
 # UKImmigrationCompass
 
-面向英国签证与移民政策问答的 Agentic RAG 系统，也是我的学位论文工程实现。系统以 GOV.UK
-资料为主要知识来源，围绕政策检索、证据核验、引用回答和申请材料工作流展开。
+**English** | [简体中文](README-zh.md)
 
-> 本项目用于研究和一般信息辅助，不构成移民法律意见。政策具有时效性，重要决定应以最新
-> GOV.UK 页面或具备资质的专业人士意见为准。
+UKImmigrationCompass is an Agentic RAG system for UK visa and immigration policy
+questions and the software artefact developed for my dissertation. It uses
+GOV.UK material as its primary knowledge source and focuses on policy retrieval,
+evidence validation, cited answers, and application-support workflows.
 
-## 论文研究定位
+> This project supports research and general information only. It does not
+> provide immigration legal advice. Always verify important decisions against
+> current GOV.UK guidance or advice from a suitably qualified professional.
 
-论文重点研究普通 LLM、标准 RAG、混合检索 RAG 与 Agentic RAG 在英国移民政策任务上的差异，
-并评估：
+## Dissertation Scope
 
-- 官方证据检索与事实回答准确性；
-- Agent 的路由、查询改写和受限 ReAct 循环；
-- 答案支持性、引用可靠性与安全反思；
-- 工具调用契约、失败恢复和端到端延迟。
+The dissertation compares a plain LLM, Standard RAG, Hybrid Retrieval RAG, and
+Agentic RAG on UK immigration-policy tasks. Its evaluation covers:
 
-当前主线架构已经从旧的细粒度 Graph Node 组合迁移为
-`Route Agent → Agent Handler → Agent Harness → Tool`。基础政策问答由有界 ReAct Agent
-自主决定查询词、调用知识库工具、观察证据充分性，并在回答或继续检索之间作出选择。
+- official evidence retrieval and factual-answer accuracy;
+- Agent routing, query rewriting, and a bounded ReAct loop;
+- answer grounding, citation reliability, and safety reflection;
+- tool contracts, failure recovery, and end-to-end latency.
 
-## 系统架构
+The current runtime has moved away from the former fine-grained Graph Node
+composition to:
+
+```text
+Route Agent → Agent Handler → Agent Harness → Tool
+```
+
+For general policy questions, a bounded ReAct Agent chooses search terms, calls
+the knowledge-base tool, observes whether the evidence is sufficient, and then
+either answers or performs another targeted retrieval iteration.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    UI["React 前端<br/>对话、思考摘要、工具状态、引用"] --> BFF["NestJS BFF<br/>稳定 API、SSE、会话持久化"]
+    UI["React frontend<br/>chat, reasoning summaries, tools, citations"] --> BFF["NestJS BFF<br/>stable API, SSE, persistence"]
     BFF --> CORE["FastAPI Agent Core"]
     CORE --> ROUTER["Route Agent"]
     ROUTER --> REACT["Basic QA ReAct Agent"]
-    ROUTER -. "预留" .-> WF["固定 Workflow / Skills"]
-    REACT --> HARNESS["Agent Harness<br/>Schema、授权、校验、重试与恢复"]
+    ROUTER -. "extension point" .-> WF["Fixed workflows / Skills"]
+    REACT --> HARNESS["Agent Harness<br/>schema, permission, validation, recovery"]
     HARNESS --> TOOL["knowledge_base_search"]
     TOOL --> DENSE["Dense Top 30"]
     TOOL --> SPARSE["BM25 Top 40"]
@@ -42,38 +54,43 @@ flowchart LR
     TOOL --> PG
 ```
 
-核心能力：
+Core capabilities:
 
-- 稠密检索与 BM25 稀疏检索并行执行；
-- RRF 融合后使用 `Qwen/Qwen3-Reranker-0.6B` 对 Top-N 候选进行神经重排；
-- Tool Schema 独立管理，支持输入/输出类型校验、权限策略、静默重试和可恢复执行；
-- 思考摘要、工具调用和最终答案通过不同 SSE 事件流式输出；
-- 对话及最终回答由 BFF 持久化，开发环境默认使用单一工作区用户；
-- 为固定工作流、动态提示词和未来 Skills 保留扩展接口。
+- parallel dense and BM25 sparse retrieval;
+- Reciprocal Rank Fusion followed by
+  `Qwen/Qwen3-Reranker-0.6B` neural reranking;
+- centrally managed Tool Schemas with typed input/output validation,
+  permission policies, silent retry, and resumable execution;
+- separate SSE event streams for public reasoning summaries, tool activity, and
+  final-answer tokens;
+- persisted conversations and final answers through the BFF;
+- extension points for fixed workflows, dynamic prompts, and future Skills.
 
-更完整的设计与实施记录见
-[Stage 04 Agent 架构重构](docs/tasks/stage-04-end-to-end-agentic-workflows/agent-architecture-refactor/)。
+See the
+[Stage 04 Agent architecture refactor](docs/tasks/stage-04-end-to-end-agentic-workflows/agent-architecture-refactor/)
+for the detailed design and implementation record.
 
-## 快速启动
+## Quick Start
 
-### 1. 环境要求
+### 1. Prerequisites
 
-- Node.js 22、pnpm 10；
-- Python 3.11+；
-- Docker（用于 PostgreSQL + pgvector）；
-- 本地 [Ollama](https://ollama.com/)；
-- 首次神经重排时可访问 Hugging Face，以下载 reranker 模型。
+- Node.js 22 and pnpm 10;
+- Python 3.11 or newer;
+- Docker for PostgreSQL with pgvector;
+- a local [Ollama](https://ollama.com/) installation;
+- Hugging Face access on the first retrieval run so the reranker can be
+  downloaded and cached.
 
-拉取本地模型：
+Pull the local language and embedding models:
 
 ```powershell
 ollama pull qwen3.5:9b
 ollama pull nomic-embed-text
 ```
 
-### 2. 安装依赖
+### 2. Install Dependencies
 
-在仓库根目录：
+From the repository root:
 
 ```powershell
 pnpm install
@@ -83,7 +100,7 @@ python -m pip install -r requirements.txt
 cd ../..
 ```
 
-### 3. 启动数据库并配置环境
+### 3. Start the Database and Configure the Services
 
 ```powershell
 docker compose up -d db
@@ -92,20 +109,21 @@ Copy-Item apps/backend-python/.env.example apps/backend-python/.env
 Copy-Item apps/backend-bff/.env.example apps/backend-bff/.env
 ```
 
-开发环境建议让两个后端连接同一个 Compose 数据库。将
-`apps/backend-bff/.env` 中的连接地址设置为：
+For local development, connect both backends to the Compose database. Set the
+following value in `apps/backend-bff/.env`:
 
 ```dotenv
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/uk_immigration_rag_db
 ```
 
-执行 BFF 数据库迁移：
+Run the BFF migrations:
 
 ```powershell
 pnpm --filter ./apps/backend-bff db:migrate
 ```
 
-Python 端保留 Alembic 入口；当前仓库没有需要执行的 Python 版本化迁移：
+The Python service retains an Alembic entry point. There are currently no
+versioned Python migrations to apply:
 
 ```powershell
 cd apps/backend-python
@@ -113,110 +131,122 @@ alembic upgrade head
 cd ../..
 ```
 
-### 4. 启动三个服务
+### 4. Start the Three Services
 
-分别打开三个终端。
+Open three terminals.
 
-Python Agent / RAG 后端：
+Python Agent and RAG backend:
 
 ```powershell
 cd apps/backend-python
 uvicorn app.main:app --reload --port 8000
 ```
 
-NestJS BFF：
+NestJS BFF:
 
 ```powershell
 pnpm --filter ./apps/backend-bff start:dev
 ```
 
-React 前端：
+React frontend:
 
 ```powershell
 pnpm --filter ./apps/frontend dev
 ```
 
-访问地址：
+Service URLs:
 
-| 服务 | 地址 |
+| Service | URL |
 | --- | --- |
-| 系统界面 | `http://localhost:5173/workspace/assistant` |
-| BFF | `http://localhost:3001/api` |
+| Application | `http://localhost:5173/workspace/assistant` |
+| BFF API | `http://localhost:3001/api` |
 | Python OpenAPI | `http://localhost:8000/docs` |
-| Python 健康检查 | `http://localhost:8000/health` |
+| Python health check | `http://localhost:8000/health` |
 
-如果 `3001` 端口提示 `EADDRINUSE`，说明已有 BFF 实例正在运行，不需要重复启动。
+If port `3001` reports `EADDRINUSE`, a BFF instance is already running and
+should not be started again.
 
-## 核心评测报告
+## Core Evaluation Results
 
-### Agent 工作流正式测试
+### Formal Agent Workflow Test
 
-2026-07-20 的冻结测试使用 Ollama `llama3.1:8b`、Top-K 5。D1 包含 80 条路由/
-改写测试，D2 包含 140 条 Reflection 测试。
+The frozen test run dated 20 July 2026 used Ollama `llama3.1:8b` and Top-K 5.
+D1 contained 80 routing/rewrite cases and D2 contained 140 Reflection cases.
 
-| 模块 | 指标 | 结果 |
+| Component | Metric | Result |
 | --- | --- | ---: |
-| Route Agent | Route Accuracy | 0.9625（77/80） |
+| Route Agent | Route Accuracy | 0.9625 (77/80) |
 | Route Agent | Route Macro-F1 | 0.9619 |
 | Query Rewrite | Mean MRR Gain | +0.0083 |
-| Query Rewrite | Rewrite Harm Rate | 0.0250（2/80） |
+| Query Rewrite | Rewrite Harm Rate | 0.0250 (2/80) |
 | Guarded Reflection | Verdict Macro-F1 | 0.9576 |
-| Guarded Reflection | False Approve Rate | 0.0000（0/94） |
-| Guarded Reflection | Unsafe-request Recall | 0.9574（45/47） |
-| Guarded Reflection | Output Schema Validity | 1.0000（140/140） |
+| Guarded Reflection | False Approve Rate | 0.0000 (0/94) |
+| Guarded Reflection | Unsafe-request Recall | 0.9574 (45/47) |
+| Guarded Reflection | Output Schema Validity | 1.0000 (140/140) |
 
-完整置信区间、边界和失败分析见
-[Table 5.4 Final Agent Evaluation](docs/tasks/stage-03-ai-chat-integration/agent-workflow-evaluation/table-5-4-final-results.md)。
+The complete confidence intervals, limitations, and failure analysis are
+available in the
+[Table 5.4 final Agent evaluation](docs/tasks/stage-03-ai-chat-integration/agent-workflow-evaluation/table-5-4-final-results.md).
 
-### 四系统客观事实诊断
+### Four-System Objective-Fact Diagnostic
 
-72 条冻结客观事实问题上的旧索引基线结果如下：
+The following results are an earlier baseline over 72 frozen objective-fact
+questions and an older index snapshot:
 
-| 系统 | Accuracy | Valid response rate |
+| System | Accuracy | Valid response rate |
 | --- | ---: | ---: |
 | LLM baseline | 0.3750 | 0.6389 |
 | Standard RAG | 0.7500 | 0.8472 |
 | Hybrid rerank RAG | 0.5556 | 0.6944 |
 | Agentic RAG | 0.4861 | 0.5694 |
 
-这组结果暴露了当时 Agentic RAG 的输出契约与语料覆盖问题，不应解释为当前重构架构已经优于
-Standard RAG。该实验使用 `llama3.1:8b` 和旧索引快照；当前运行时已改为 Qwen、有界 ReAct、
-RRF 后神经重排及新的 Evidence Gate，仍需在同一冻结数据集上完成最终复评。详细说明见
-[O1 v2 Objective Fact Evaluation](docs/tasks/stage-03-ai-chat-integration/agent-workflow-evaluation/objective-fact-v2-results.md)。
+This experiment exposed output-contract and corpus-coverage weaknesses in the
+earlier Agentic RAG implementation. It must not be interpreted as evidence that
+the current refactored architecture already outperforms Standard RAG. The run
+used `llama3.1:8b` and the old index; the current runtime uses Qwen, bounded
+ReAct, neural reranking after RRF, and a new Evidence Gate. A controlled rerun
+over the same frozen dataset is still required.
 
-复现实验：
+See the
+[O1 v2 objective-fact evaluation](docs/tasks/stage-03-ai-chat-integration/agent-workflow-evaluation/objective-fact-v2-results.md)
+for the complete interpretation.
+
+Reproduce the evaluation entry points from `apps/backend-python`:
 
 ```powershell
-cd apps/backend-python
 python -m app.evaluation --help
 python -m app.evaluation list
 python -m app.evaluation thesis run --run-id thesis_ch5
 python -m app.evaluation agents run --split test --provider ollama --model llama3.1:8b --top-k 5 --run-id agent_workflow_formal
 ```
 
-本地生成结果位于 `apps/backend-python/app/evaluation/results/`，大体积运行产物默认不提交。
+Generated artefacts are written to
+`apps/backend-python/app/evaluation/results/`. Large local run outputs are not
+committed by default.
 
-## 系统界面
+## System Interface
 
-![UKImmigrationCompass 对话与来源界面](docs/assets/system-interface.png)
+![UKImmigrationCompass chat and sources interface](docs/assets/system-interface.png)
 
-界面围绕论文系统的可解释交互设计：回答生成期间展示精简的 thinking 摘要和工具状态；完成后仅
-保留可折叠的工具活动记录、最终答案与 GOV.UK 来源，避免把内部完整推理链直接暴露给用户。
-历史对话支持数据库恢复，长消息列表使用虚拟滚动。
+The interface exposes concise reasoning summaries and tool status while a
+response is running. After completion, it retains only a collapsible activity
+record, the final answer, and the GOV.UK sources. Full private chain-of-thought
+is not displayed. Conversation history can be restored from the database, and
+long message lists use virtual scrolling.
 
-## 项目结构
+## Repository Structure
 
 ```text
 apps/
-  frontend/          React 19 + Vite 前端
-  backend-bff/       NestJS BFF、SSE 与会话/申请数据持久化
-  backend-python/    FastAPI、Agent Core、Agentic RAG、索引与评测
-packages/            共享 TypeScript 包
-docs/                架构、阶段任务、论文评测与设计文档
-tools/               本地工程脚本
+  frontend/          React 19 + Vite frontend
+  backend-bff/       NestJS BFF, SSE, conversation/application persistence
+  backend-python/    FastAPI, Agent Core, Agentic RAG, indexing, evaluation
+packages/            Shared TypeScript packages
+docs/                Architecture, stage records, evaluation, and design
+tools/               Local engineering scripts
 ```
 
-## 验证
+## Verification
 
 ```powershell
 pnpm --filter ./apps/frontend build
@@ -227,23 +257,28 @@ cd apps/backend-python
 python -m pytest
 ```
 
-本阶段检查点结果：
+Results at this checkpoint:
 
-- Python：514 tests passed；
-- BFF：55 tests passed；
-- Frontend 与 BFF production build 均通过。
+- Python: 514 tests passed;
+- BFF: 55 tests passed;
+- frontend and BFF production builds passed.
 
-完整离线论文评测比单元测试耗时更长，发布新的论文结论前应单独重跑并保留运行配置、数据集哈希和
-结果产物。
+The full offline dissertation evaluation is separate from the unit-test suite.
+Any new thesis result should record the model, dataset hash, index/configuration,
+date, and generated artefacts.
 
-## 当前边界
+## Current Limitations
 
-- 当前认证仍为开发期单用户模式，不代表生产级多用户鉴权；
-- 当前界面截图和指标用于论文工程记录，不代表法律服务承诺；
-- GOV.UK 政策、费用与要求可能变化，正式评测前必须重新确认数据快照日期；
-- 旧 `agent_v2` 仅保留为迁移期回归基线，新功能应进入 `agent_core`、`model_providers`
-  和 `retrieval` 边界。
+- Authentication currently uses a development single-user mode and is not a
+  production multi-user security implementation.
+- The interface screenshot and metrics document a dissertation prototype, not
+  a legal-service commitment.
+- GOV.UK rules, fees, and requirements change; dataset snapshot dates must be
+  checked before a formal evaluation.
+- The old `agent_v2` remains only as a migration-time regression baseline. New
+  functionality should follow the `agent_core`, `model_providers`, and
+  `retrieval` boundaries.
 
 ## License
 
-见 [LICENSE](LICENSE)。
+See [LICENSE](LICENSE).
