@@ -3,8 +3,9 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, documents, health, import_runs, knowledge_base
+from app.api import chat, documents, health, import_runs, knowledge_base, policy_graph
 from app.config import settings
+from app.core.agent_core.service import get_agent_core_service
 from app.database import init_db
 
 logging.basicConfig(
@@ -40,6 +41,10 @@ async def startup_event():
     except Exception as exc:
         logger.error("Database initialization failed: %s", exc)
 
+    # Fail fast for duplicate/invalid tool definitions and unsafe policy
+    # combinations before the API accepts Agent runs.
+    get_agent_core_service().catalog.validate()
+
     logger.info("LLM Provider: %s", settings.llm_provider)
     logger.info("LLM Model: %s", settings.llm_model)
     logger.info("Embedding Provider: %s", settings.embedding_provider)
@@ -56,6 +61,7 @@ app.include_router(chat.router, prefix="/api")
 app.include_router(documents.router, prefix="/api")
 app.include_router(import_runs.router, prefix="/api")
 app.include_router(knowledge_base.router, prefix="/api")
+app.include_router(policy_graph.router, prefix="/api")
 
 
 @app.get("/")
@@ -77,4 +83,3 @@ if __name__ == "__main__":
         port=settings.port,
         reload=settings.debug,
     )
-

@@ -2,7 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas.document import SourceDocumentListResponse, SourceDocumentResponse
+from app.schemas.document import (
+    SourceDocumentDetailResponse,
+    SourceDocumentListResponse,
+)
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
@@ -20,10 +23,9 @@ def list_documents(
     return {"items": items, "total": total}
 
 
-@router.get("/{document_id}", response_model=SourceDocumentResponse)
+@router.get("/{document_id}", response_model=SourceDocumentDetailResponse)
 def get_document(document_id: str, db: Session = Depends(get_db)):
     document = service.get(db, document_id)
     if not document:
         raise HTTPException(status_code=404, detail="Source document not found")
     return document
-

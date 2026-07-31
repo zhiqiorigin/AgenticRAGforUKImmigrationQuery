@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PythonBackendClient } from '../python/python-backend.client';
-import { PolicyGraph } from './dto/policy-graph.dto';
+import {
+  PolicyGraph,
+  PolicyGraphNode,
+  PythonPolicyGraph,
+} from './dto/policy-graph.dto';
 import {
   PolicyPage,
   PolicyPageListResponse,
@@ -65,31 +69,36 @@ export class PolicyService {
   }
 
   async getPageRelations(id: string): Promise<PolicyPageRelations> {
-    const page = await this.getPage(id);
-    const related = await this.listPages({
-      category: page.category ?? undefined,
-      limit: 20,
-      offset: 0,
-    });
+    const [page, graph] = await Promise.all([this.getPage(id), this.getGraph()]);
+    const node = graph.nodes.find((candidate) => candidate.id === id);
+    const parent = node?.parentId
+      ? graph.nodes.find((candidate) => candidate.id === node.parentId)
+      : undefined;
+    const children = graph.nodes.filter(
+      (candidate) => candidate.type === 'page' && candidate.parentId === id,
+    );
+    const siblings = node?.parentId
+      ? graph.nodes.filter(
+          (candidate) =>
+            candidate.type === 'page' &&
+            candidate.parentId === node.parentId &&
+            candidate.id !== id,
+        )
+      : [];
 
     return {
       pageId: id,
-      parent: page.category
-        ? {
-            id: `category:${page.category}`,
-            title: page.category,
-            url: '',
-            category: page.category,
-          }
-        : null,
-      children: [],
-      related: related.items.filter((item) => item.id !== id),
+      parent: parent ? this.graphNodeToPolicyPage(parent) : null,
+      children: children.map((child) => this.graphNodeToPolicyPage(child)),
+      related: siblings.map((sibling) => this.graphNodeToPolicyPage(sibling)),
     };
   }
 
   async getGraph(): Promise<PolicyGraph> {
-    const pages = await this.listPages({ limit: 100, offset: 0 });
-    return this.mapper.toGraph(pages.items);
+    const graph = await this.pythonBackend.get<PythonPolicyGraph>(
+      '/api/policy-graph/bootstrap',
+    );
+    return this.mapper.toGraph(graph);
   }
 
   async getPageByUrl(url: string): Promise<PolicyPage> {
@@ -140,5 +149,16 @@ export class PolicyService {
 
   private normalizeUrl(url: string): string {
     return url.trim().replace(/\/+$/, '').toLowerCase();
+  }
+
+  private graphNodeToPolicyPage(node: PolicyGraphNode): PolicyPage {
+    return {
+      id: node.id,
+      title: node.label,
+      url: node.url ?? '',
+      category: node.category ?? null,
+      subcategory: null,
+      pageType: node.type === 'category' ? 'topic' : 'guidance',
+    };
   }
 }

@@ -1,0 +1,54 @@
+import type { ConfigService } from '@nestjs/config';
+import type { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
+import { ApplicationExportRecordEntity } from '../cases/entities/application-export.entity';
+import { ApplicationMaterialFileRecord } from '../cases/entities/application-material-file.entity';
+import { ApplicationWorkflowVersionRecord } from '../cases/entities/application-workflow-version.entity';
+import { VisaCaseRecord } from '../cases/entities/visa-case.entity';
+import {
+  ConversationMessageRecord,
+  ConversationRecordEntity,
+} from '../conversations/entities/conversation.entity';
+import { CreateApplicationPersistence1785189000000 } from './migrations/1785189000000-CreateApplicationPersistence';
+import { CreateConversationPersistence1785507600000 } from './migrations/1785507600000-CreateConversationPersistence';
+
+const entities = [
+  VisaCaseRecord,
+  ApplicationWorkflowVersionRecord,
+  ApplicationMaterialFileRecord,
+  ApplicationExportRecordEntity,
+  ConversationRecordEntity,
+  ConversationMessageRecord,
+];
+
+const migrations = [
+  CreateApplicationPersistence1785189000000,
+  CreateConversationPersistence1785507600000,
+];
+
+export function databaseOptions(
+  get: (key: string) => string | undefined,
+): PostgresConnectionOptions {
+  const url = get('DATABASE_URL')?.trim();
+  if (!url) {
+    throw new Error(
+      'DATABASE_URL is required. Example: postgres://postgres:postgres@localhost:5432/memora_db',
+    );
+  }
+
+  return {
+    type: 'postgres',
+    url,
+    entities,
+    migrations,
+    synchronize: false,
+    migrationsRun: true,
+    ssl:
+      get('DATABASE_SSL') === 'true'
+        ? { rejectUnauthorized: get('DATABASE_SSL_REJECT_UNAUTHORIZED') !== 'false' }
+        : false,
+  };
+}
+
+export function nestDatabaseOptions(config: ConfigService) {
+  return databaseOptions((key) => config.get<string>(key));
+}

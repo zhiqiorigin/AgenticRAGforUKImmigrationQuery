@@ -3,8 +3,10 @@ from app.core.agent_v2.contracts import AgentIORecord, DraftAnswer
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.final_answer_self_check import FinalAnswerSelfCheckPolicy
 from app.core.agent_v2.policies.constrained_output import ConstrainedOutputPolicy
+from app.core.agent_v2.policies.markdown_output import MarkdownOutputPolicy
 from app.domain.immigration.categories import missing_fact_key_for_question, topic_name_for_slug
 from app.schemas.chat import AgentState, RAGQueryResponse
+from app.core.agent_v2.runtime.events import trace_public_stage
 
 
 class FinalResponseNode:
@@ -13,10 +15,13 @@ class FinalResponseNode:
         *,
         answer_self_check: FinalAnswerSelfCheckPolicy | None = None,
         constrained_output: ConstrainedOutputPolicy | None = None,
+        markdown_output: MarkdownOutputPolicy | None = None,
     ):
         self.answer_self_check = answer_self_check or FinalAnswerSelfCheckPolicy()
         self.constrained_output = constrained_output or ConstrainedOutputPolicy()
+        self.markdown_output = markdown_output or MarkdownOutputPolicy()
 
+    @trace_public_stage("final_response")
     def __call__(self, state: AgentV2GraphState) -> dict:
         bundle = state["bundle"]
         evidence_pack = state["evidence_pack"]
@@ -28,6 +33,7 @@ class FinalResponseNode:
         if decision.verdict == "refuse" and draft.answer_type != "refusal":
             draft = DraftAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_ANSWER)
         draft, removed_claims = self.answer_self_check.apply(draft=draft, decision=decision)
+        draft, markdown_output_applied = self.markdown_output.apply(draft)
         draft, constrained_output_applied = self.constrained_output.apply(
             draft=draft,
             question=state["question"],
@@ -72,6 +78,18 @@ class FinalResponseNode:
                     input={"phase": "constrained_output_contract"},
                     output={
                         "action": "formatted_grounded_answer",
+                        "answer": draft.answer,
+                    },
+                    tool_requests=[],
+                ).to_trace()
+            )
+        if markdown_output_applied:
+            agent_io_trace.append(
+                AgentIORecord(
+                    agent="system_guard",
+                    input={"phase": "markdown_output_contract"},
+                    output={
+                        "action": "normalized_markdown_layout",
                         "answer": draft.answer,
                     },
                     tool_requests=[],

@@ -1,11 +1,7 @@
 import {
-  IsInt,
-  IsObject,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
-  Min,
   MinLength,
 } from 'class-validator';
 
@@ -14,12 +10,6 @@ export class AgenticChatRequestDto {
   @MinLength(1)
   @MaxLength(5000)
   question!: string;
-
-  @IsInt()
-  @Min(1)
-  @Max(20)
-  @IsOptional()
-  top_k?: number = 10;
 
   @IsString()
   @IsOptional()
@@ -39,13 +29,5 @@ export class AgenticChatRequestDto {
 
   @IsString()
   @IsOptional()
-  category?: string;
-
-  @IsObject()
-  @IsOptional()
-  known_facts?: Record<string, unknown>;
-
-  @IsString()
-  @IsOptional()
-  prior_intent?: string;
+  runId?: string;
 }

@@ -1,7 +1,18 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { AgenticChatRequestDto } from '../chat/dto/chat-request.dto';
 import { AgenticChatResponseDto } from '../chat/dto/chat-response.dto';
+import {
+  ConversationsRepository,
+  InMemoryConversationsPersistence,
+} from './conversations.repository';
+import type { ConversationsPersistence } from './conversations.repository';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { ConversationListQueryDto } from './dto/conversation-list-query.dto';
 import { UpdateConversationDto } from './dto/update-conversation.dto';
@@ -9,20 +20,28 @@ import {
   Conversation,
   ConversationContext,
   ConversationMessage,
+  ConversationMessageRecord,
   ConversationMode,
+  ConversationRecordEntity,
 } from './entities/conversation.entity';
-
-interface ConversationRecord extends Conversation {
-  messages: ConversationMessage[];
-}
 
 @Injectable()
 export class ConversationsService {
-  private readonly conversations = new Map<string, ConversationRecord>();
+  private readonly repository: ConversationsPersistence;
 
-  create(input: CreateConversationDto = {}, userId?: string): Conversation {
-    const now = new Date().toISOString();
-    const conversation: ConversationRecord = {
+  constructor(
+    @Optional()
+    @Inject(ConversationsRepository)
+    repository?: ConversationsPersistence,
+  ) {
+    this.repository = repository ?? new InMemoryConversationsPersistence();
+  }
+
+  async create(
+    input: CreateConversationDto = {},
+    userId?: string,
+  ): Promise<Conversation> {
+    const record = this.repository.createConversation({
       id: randomUUID(),
       pythonConversationId: null,
       userId: userId ?? null,
@@ -32,83 +51,83 @@ export class ConversationsService {
       status: 'active',
       context: this.emptyContext(),
       messageCount: 0,
-      messages: [],
-      createdAt: now,
-      updatedAt: now,
       archivedAt: null,
-    };
-
-    this.conversations.set(conversation.id, conversation);
-    return this.toConversation(conversation);
+    });
+    return this.toConversation(await this.repository.saveConversation(record));
   }
 
-  list(query: ConversationListQueryDto = {}, userId?: string): {
+  async list(
+    query: ConversationListQueryDto = {},
+    userId?: string,
+  ): Promise<{
     items: Conversation[];
     total: number;
     limit: number;
     offset: number;
-  } {
+  }> {
     const status = query.status ?? 'active';
     const limit = query.limit ?? 20;
     const offset = query.offset ?? 0;
-    const items = [...this.conversations.values()]
-      .filter((conversation) => conversation.status === status)
-      .filter((conversation) => !userId || conversation.userId === userId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-
+    const [records, total] = await this.repository.list(
+      status,
+      limit,
+      offset,
+      userId,
+    );
     return {
-      items: items.slice(offset, offset + limit).map((item) => this.toConversation(item)),
-      total: items.length,
+      items: records.map((record) => this.toConversation(record)),
+      total,
       limit,
       offset,
     };
   }
 
-  get(id: string, userId?: string): Conversation {
-    return this.toConversation(this.getRecord(id, userId));
+  async get(id: string, userId?: string): Promise<Conversation> {
+    return this.toConversation(await this.getRecord(id, userId));
   }
 
-  getMessages(id: string, userId?: string): ConversationMessage[] {
-    return [...this.getRecord(id, userId).messages].sort((a, b) =>
-      a.createdAt.localeCompare(b.createdAt),
+  async getMessages(
+    id: string,
+    userId?: string,
+  ): Promise<ConversationMessage[]> {
+    await this.getRecord(id, userId);
+    return (await this.repository.getMessages(id)).map((message) =>
+      this.toMessage(message),
     );
   }
 
-  update(id: string, input: UpdateConversationDto, userId?: string): Conversation {
-    const record = this.getRecord(id, userId);
-    const now = new Date().toISOString();
-
+  async update(
+    id: string,
+    input: UpdateConversationDto,
+    userId?: string,
+  ): Promise<Conversation> {
+    const record = await this.getRecord(id, userId);
     if (input.title !== undefined) {
       record.title = input.title.trim() || record.title;
     }
     if (input.status !== undefined) {
       record.status = input.status;
-      record.archivedAt = input.status === 'archived' ? now : null;
+      record.archivedAt = input.status === 'archived' ? new Date() : null;
     }
-    record.updatedAt = now;
-
-    return this.toConversation(record);
+    return this.toConversation(await this.repository.saveConversation(record));
   }
 
-  resolvePythonConversationId(
+  async resolvePythonConversationId(
     conversationId?: string,
     userId?: string,
-  ): string | undefined {
-    if (!conversationId) {
-      return undefined;
-    }
-
-    const record = this.findRecord(conversationId, userId);
-    if (record?.pythonConversationId) {
-      return record.pythonConversationId;
-    }
-
-    return undefined;
+  ): Promise<string | undefined> {
+    if (!conversationId) return undefined;
+    const record = await this.repository.findOwned(conversationId, userId);
+    return record?.pythonConversationId ?? undefined;
   }
 
-  assertCaseBinding(id: string | undefined, caseId: string | undefined, userId?: string): void {
+  async assertCaseBinding(
+    id: string | undefined,
+    caseId: string | undefined,
+    userId?: string,
+  ): Promise<void> {
     if (!id) return;
-    const record = this.findRecord(id, userId);
+    const record = await this.repository.findOwned(id, userId);
     if (!record) return;
     if ((record.caseId ?? undefined) !== caseId) {
       throw new BadRequestException({
@@ -118,88 +137,106 @@ export class ConversationsService {
     }
   }
 
-  saveAgenticExchange(input: {
+  async saveAgenticExchange(input: {
     requestedConversationId?: string;
     mode?: ConversationMode;
     request: AgenticChatRequestDto;
     response: AgenticChatResponseDto;
     userId?: string;
-  }): Conversation {
-    const record = this.resolveRecordForExchange(input);
-    const now = new Date().toISOString();
+  }): Promise<Conversation> {
+    const record = await this.resolveRecordForExchange(input);
+    const now = new Date();
 
-    record.pythonConversationId = input.response.conversationId ?? record.pythonConversationId;
+    record.pythonConversationId =
+      input.response.conversationId ?? record.pythonConversationId;
     record.mode = input.mode ?? record.mode;
     record.title = this.titleFor(record, input.request.question);
     record.context = this.contextFromResponse(input.response);
-    record.messages.push(
-      {
-        id: randomUUID(),
-        conversationId: record.id,
-        role: 'user',
-        text: input.request.question,
-        status: 'completed',
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: randomUUID(),
-        conversationId: record.id,
-        role: 'assistant',
-        text: input.response.answer,
-        status: 'completed',
-        response: input.response,
-        createdAt: now,
-        updatedAt: now,
-      },
-    );
-    record.messageCount = record.messages.length;
-    record.updatedAt = now;
+    record.messageCount += 2;
 
-    return this.toConversation(record);
+    // Only the completed user turn and canonical final answer are persisted.
+    // ReAct thinking, tool events, retrieval traces and answer deltas remain ephemeral.
+    const messages = [
+      Object.assign(new ConversationMessageRecord(), {
+        id: randomUUID(),
+        conversationId: record.id,
+        role: 'user' as const,
+        text: input.request.question,
+        status: 'completed' as const,
+        response: null,
+        error: null,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      Object.assign(new ConversationMessageRecord(), {
+        id: randomUUID(),
+        conversationId: record.id,
+        role: 'assistant' as const,
+        text: input.response.answer,
+        status: 'completed' as const,
+        response: input.response,
+        error: null,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ];
+    const saved = await this.repository.saveExchange(record, messages);
+    return this.toConversation(saved);
   }
 
-  private resolveRecordForExchange(input: {
+  private async resolveRecordForExchange(input: {
     requestedConversationId?: string;
     mode?: ConversationMode;
     request: AgenticChatRequestDto;
     response: AgenticChatResponseDto;
     userId?: string;
-  }): ConversationRecord {
-    const requestedId = input.requestedConversationId;
-    if (requestedId && this.conversations.has(requestedId)) {
-      return this.getRecord(requestedId, input.userId);
+  }): Promise<ConversationRecordEntity> {
+    if (input.requestedConversationId) {
+      const existing = await this.repository.findOwned(
+        input.requestedConversationId,
+        input.userId,
+      );
+      if (existing) return existing;
+      const existsForAnotherUser = await this.repository.findOwned(
+        input.requestedConversationId,
+      );
+      if (existsForAnotherUser) {
+        throw new NotFoundException({
+          code: 'conversation_not_found',
+          message: 'Conversation not found',
+        });
+      }
     }
 
-    const pythonConversationId = input.response.conversationId ?? requestedId;
-    const existingByPythonId = [...this.conversations.values()].find(
-      (conversation) =>
-        conversation.pythonConversationId === pythonConversationId &&
-        (!input.userId || conversation.userId === input.userId),
-    );
-    if (existingByPythonId) {
-      return existingByPythonId;
+    const pythonConversationId =
+      input.response.conversationId ?? input.requestedConversationId;
+    if (pythonConversationId) {
+      const existing = await this.repository.findByPythonId(
+        pythonConversationId,
+        input.userId,
+      );
+      if (existing) return existing;
     }
 
-    const conversation = this.create({
+    return this.repository.createConversation({
+      id: randomUUID(),
+      pythonConversationId: input.response.conversationId ?? null,
+      userId: input.userId ?? null,
+      caseId: input.request.caseId ?? null,
       title: this.questionTitle(input.request.question),
       mode: input.mode ?? 'agentic',
-      caseId: input.request.caseId,
-    }, input.userId) as ConversationRecord;
-    const record = this.getRecord(conversation.id);
-    record.pythonConversationId = input.response.conversationId ?? null;
-    record.userId = input.userId ?? record.userId;
-    record.caseId = input.request.caseId ?? record.caseId;
-    return record;
+      status: 'active',
+      context: this.emptyContext(),
+      messageCount: 0,
+      archivedAt: null,
+    });
   }
 
-  private findRecord(id: string, userId?: string): ConversationRecord | undefined {
-    const record = this.conversations.get(id);
-    return record && (!userId || record.userId === userId) ? record : undefined;
-  }
-
-  private getRecord(id: string, userId?: string): ConversationRecord {
-    const record = this.findRecord(id, userId);
+  private async getRecord(
+    id: string,
+    userId?: string,
+  ): Promise<ConversationRecordEntity> {
+    const record = await this.repository.findOwned(id, userId);
     if (!record) {
       throw new NotFoundException({
         code: 'conversation_not_found',
@@ -209,12 +246,41 @@ export class ConversationsService {
     return record;
   }
 
-  private toConversation(record: ConversationRecord): Conversation {
-    const { messages: _messages, ...conversation } = record;
-    return { ...conversation };
+  private toConversation(record: ConversationRecordEntity): Conversation {
+    return {
+      id: record.id,
+      pythonConversationId: record.pythonConversationId,
+      userId: record.userId,
+      caseId: record.caseId,
+      title: record.title,
+      mode: record.mode,
+      status: record.status,
+      context: record.context,
+      messageCount: record.messageCount,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+      archivedAt: record.archivedAt?.toISOString() ?? null,
+    };
   }
 
-  private titleFor(record: ConversationRecord, question: string): string {
+  private toMessage(record: ConversationMessageRecord): ConversationMessage {
+    return {
+      id: record.id,
+      conversationId: record.conversationId,
+      role: record.role,
+      text: record.text,
+      status: record.status,
+      response: record.response ?? undefined,
+      error: record.error ?? undefined,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  private titleFor(
+    record: ConversationRecordEntity,
+    question: string,
+  ): string {
     return record.messageCount === 0 && record.title === 'New visa conversation'
       ? this.questionTitle(question)
       : record.title;
@@ -222,10 +288,14 @@ export class ConversationsService {
 
   private questionTitle(question: string): string {
     const normalized = question.trim().replace(/\s+/g, ' ');
-    return normalized.length > 80 ? `${normalized.slice(0, 77)}...` : normalized;
+    return normalized.length > 80
+      ? `${normalized.slice(0, 77)}...`
+      : normalized;
   }
 
-  private contextFromResponse(response: AgenticChatResponseDto): ConversationContext {
+  private contextFromResponse(
+    response: AgenticChatResponseDto,
+  ): ConversationContext {
     return {
       category: response.agentState.selectedCategories[0],
       priorIntent: response.agentState.intent ?? undefined,
@@ -240,5 +310,4 @@ export class ConversationsService {
       missingFacts: [],
     };
   }
-
 }

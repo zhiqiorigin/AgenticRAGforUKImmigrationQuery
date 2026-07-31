@@ -33,3 +33,9 @@ export function updateVisaCase(
 ) {
   return axiosClient.patch<VisaCase, VisaCase>(`/cases/${id}`, input)
 }
+
+export function deleteVisaCase(id: string) {
+  return axiosClient.delete<{ deleted: true; caseId: string }, { deleted: true; caseId: string }>(
+    `/cases/${id}`,
+  )
+}

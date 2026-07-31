@@ -7,6 +7,9 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 
+from app.core.agent_v2.runtime.events import current_agent_event_emitter
+from app.schemas.agent_events import PublicActivityStatus
+
 
 @dataclass(frozen=True)
 class ToolCallTrace:
@@ -84,11 +87,22 @@ def trace_node(node_name: str):
     def decorator(func):
         @wraps(func)
         async def wrapped(*args, **kwargs):
+            emitter = current_agent_event_emitter()
+            activity_id = emitter.start_stage(node_name) if emitter else None
             started_at = utc_now_iso()
             started = perf_counter()
-            result = func(*args, **kwargs)
-            if isawaitable(result):
-                result = await result
+            try:
+                result = func(*args, **kwargs)
+                if isawaitable(result):
+                    result = await result
+            except BaseException:
+                if emitter:
+                    emitter.finish_stage(
+                        node_name=node_name,
+                        activity_id=activity_id,
+                        status=PublicActivityStatus.FAILED,
+                    )
+                raise
             ended_at = utc_now_iso()
             trace = NodeTrace(
                 node=node_name,
@@ -97,6 +111,12 @@ def trace_node(node_name: str):
                 duration_ms=round((perf_counter() - started) * 1000, 3),
                 token_usage=token_usage_from_update(result),
             )
+            if emitter:
+                emitter.finish_stage(
+                    node_name=node_name,
+                    activity_id=activity_id,
+                    status=PublicActivityStatus.COMPLETED,
+                )
             return {**result, "node_traces": [trace]}
 
         return wrapped

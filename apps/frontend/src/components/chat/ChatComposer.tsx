@@ -1,22 +1,24 @@
-import { useLayoutEffect, useRef, type FormEvent, type KeyboardEvent } from 'react'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type FormEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from '../../i18n/useTranslation'
 
-export function ChatComposer({
-  value,
-  isLoading,
-  onChange,
-  onSubmit,
-  onStop,
-}: {
+export const ChatComposer = forwardRef<HTMLTextAreaElement, {
   value: string
   isLoading: boolean
   onChange: (value: string) => void
   onSubmit: () => void
   onStop: () => void
-}) {
+}>(function ChatComposer({
+  value,
+  isLoading,
+  onChange,
+  onSubmit,
+  onStop,
+}, forwardedRef) {
   const { t } = useTranslation()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const isExpanded = Boolean(value) && (value.length > 80 || value.includes('\n'))
+
+  useImperativeHandle(forwardedRef, () => textareaRef.current as HTMLTextAreaElement)
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
@@ -67,4 +69,4 @@ export function ChatComposer({
       </div>
     </form>
   )
-}
+})

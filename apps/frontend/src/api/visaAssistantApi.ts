@@ -10,11 +10,7 @@ export function queryVisaAssistant(input: {
     method: 'POST',
     body: {
       question: input.question,
-      top_k: 5,
       conversationId: input.context.conversationId,
-      category: input.context.category,
-      known_facts: input.context.knownFacts,
-      prior_intent: input.context.priorIntent,
     },
   })
 }

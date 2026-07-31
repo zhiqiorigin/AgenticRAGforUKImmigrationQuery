@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PolicyGraph } from './dto/policy-graph.dto';
+import { PolicyGraph, PythonPolicyGraph } from './dto/policy-graph.dto';
 import { PolicyPage } from './dto/policy-page.dto';
 
 export interface PythonSourceDocument {
@@ -9,8 +9,11 @@ export interface PythonSourceDocument {
   category?: string | null;
   subcategory?: string | null;
   page_type?: string | null;
+  content?: string;
   content_hash?: string;
   created_at?: string;
+  last_crawled_at?: string;
+  last_updated_at?: string;
 }
 
 @Injectable()
@@ -23,48 +26,47 @@ export class PolicyMapper {
       category: document.category ?? null,
       subcategory: document.subcategory ?? null,
       pageType: document.page_type ?? null,
+      ...(document.content ? { content: document.content } : {}),
       contentHash: document.content_hash,
       createdAt: document.created_at,
+      lastCrawledAt: document.last_crawled_at,
+      lastUpdatedAt: document.last_updated_at,
     };
   }
 
-  toGraph(pages: PolicyPage[]): PolicyGraph {
-    const nodes = new Map<string, PolicyGraph['nodes'][number]>();
-    const edges: PolicyGraph['edges'] = [];
-
-    for (const page of pages) {
-      const categoryId = this.categoryNodeId(page.category);
-      if (!nodes.has(categoryId)) {
-        nodes.set(categoryId, {
-          id: categoryId,
-          label: page.category || 'Uncategorised',
-          type: 'category',
-          category: page.category ?? null,
-        });
-      }
-
-      nodes.set(page.id, {
-        id: page.id,
-        label: page.title,
-        type: 'page',
-        category: page.category ?? null,
-        url: page.url,
-      });
-      edges.push({
-        id: `${categoryId}->${page.id}`,
-        source: categoryId,
-        target: page.id,
-        relationshipType: 'contains',
-      });
-    }
-
+  toGraph(input: PythonPolicyGraph): PolicyGraph {
     return {
-      nodes: [...nodes.values()],
-      edges,
+      corpus: {
+        knowledgeBaseId: input.corpus?.knowledge_base_id ?? null,
+        versionLabel: input.corpus?.version_label ?? null,
+        totalDocuments: Number(input.corpus?.total_documents ?? 0),
+      },
+      nodes: (input.nodes ?? []).flatMap((node) => {
+        if (!node.id || !node.label || !node.type) {
+          return [];
+        }
+        return [{
+          id: node.id,
+          label: node.label,
+          type: node.type,
+          parentId: node.parent_id ?? null,
+          category: node.category ?? null,
+          ...(node.url ? { url: node.url } : {}),
+          childCount: Number(node.child_count ?? 0),
+          depth: Number(node.depth ?? 1),
+        }];
+      }),
+      edges: (input.edges ?? []).flatMap((edge) => {
+        if (!edge.id || !edge.source || !edge.target || !edge.relationship_type) {
+          return [];
+        }
+        return [{
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+          relationshipType: edge.relationship_type,
+        }];
+      }),
     };
-  }
-
-  private categoryNodeId(category?: string | null): string {
-    return `category:${category || 'uncategorised'}`;
   }
 }

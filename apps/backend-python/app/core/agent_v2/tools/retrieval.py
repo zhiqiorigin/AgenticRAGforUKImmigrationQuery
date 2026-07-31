@@ -2,6 +2,8 @@ from langchain.tools import ToolRuntime, tool
 from langgraph.types import Command
 
 from app.core.agent_v2.runtime.context import AgentV2RuntimeContext
+from app.core.agent_v2.runtime.events import trace_public_tool
+from app.schemas.agent_events import PublicAgentTool
 from app.core.agent_v2.tools.schemas import (
     SearchToolInput,
     SectionLookupInput,
@@ -11,6 +13,7 @@ from app.core.agent_v2.tools.schemas import (
 
 
 @tool(args_schema=SearchToolInput)
+@trace_public_tool(PublicAgentTool.ROUTE_SEARCH)
 async def route_search(
     query: str,
     namespace: str | None,
@@ -39,6 +42,7 @@ async def route_search(
     )
 
 @tool(args_schema=SectionLookupInput)
+@trace_public_tool(PublicAgentTool.SECTION_LOOKUP)
 async def section_lookup(
     query: str,
     namespace: str | None,

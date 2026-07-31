@@ -8,6 +8,7 @@ export type Conversation = {
   title: string
   mode: ChatMode
   messages: Message[]
+  messageCount: number
   context: ConversationContext
   createdAt: string
   updatedAt: string
@@ -45,10 +46,40 @@ function toUiMessage(message: ConversationMessage): Message | null {
     id: message.id,
     role: message.role,
     text: message.text,
+    createdAt: message.createdAt,
     status: message.status,
     response: message.response,
     error: message.error,
   }
+}
+
+function preserveLocalRunState(serverMessages: Message[], localMessages: Message[]) {
+  return serverMessages.map((serverMessage, index) => {
+    if (serverMessage.role !== 'assistant') return serverMessage
+
+    const localMessage =
+      localMessages.find((message) => message.id === serverMessage.id)
+      ?? [...localMessages]
+        .reverse()
+        .find(
+          (message) =>
+            message.role === 'assistant'
+            && message.text === serverMessage.text,
+        )
+      ?? (
+        localMessages[index]?.role === 'assistant'
+          ? localMessages[index]
+          : undefined
+      )
+
+    if (!localMessage) return serverMessage
+
+    return {
+      ...serverMessage,
+      ...(localMessage.agentRun ? { agentRun: localMessage.agentRun } : {}),
+      ...(localMessage.progress ? { progress: localMessage.progress } : {}),
+    }
+  })
 }
 
 export const useConversationStore = create<ConversationState>()(
@@ -66,6 +97,7 @@ export const useConversationStore = create<ConversationState>()(
           title: input?.title ?? 'New visa conversation',
           mode: input?.mode ?? 'agentic',
           messages: [],
+          messageCount: 0,
           context: { ...emptyContext, conversationId: id },
           createdAt: now,
           updatedAt: now,
@@ -85,6 +117,7 @@ export const useConversationStore = create<ConversationState>()(
               ? {
                   ...conversation,
                   messages: [...conversation.messages, message],
+                  messageCount: (conversation.messageCount ?? conversation.messages.length) + 1,
                   updatedAt: new Date().toISOString(),
                 }
               : conversation,
@@ -120,6 +153,7 @@ export const useConversationStore = create<ConversationState>()(
             title: serverConversation.title,
             mode: serverConversation.mode,
             messages: serverMessages.map(toUiMessage).filter((message): message is Message => Boolean(message)),
+            messageCount: serverConversation.messageCount,
             context: toUiContext(serverConversation),
             createdAt: serverConversation.createdAt,
             updatedAt: serverConversation.updatedAt,
@@ -133,7 +167,9 @@ export const useConversationStore = create<ConversationState>()(
                     ? {
                         ...conversation,
                         ...hydrated,
-                        messages: hydrated.messages.length ? hydrated.messages : conversation.messages,
+                        messages: hydrated.messages.length
+                          ? preserveLocalRunState(hydrated.messages, conversation.messages)
+                          : conversation.messages,
                       }
                     : conversation,
                 )
@@ -152,6 +188,7 @@ export const useConversationStore = create<ConversationState>()(
               title: serverConversation.title,
               mode: serverConversation.mode,
               messages: existing?.messages ?? [],
+              messageCount: serverConversation.messageCount,
               context: toUiContext(serverConversation),
               createdAt: serverConversation.createdAt,
               updatedAt: serverConversation.updatedAt,
@@ -168,7 +205,7 @@ export const useConversationStore = create<ConversationState>()(
         set((state) => ({
           conversations: state.conversations.map((conversation) =>
             conversation.id === conversationId
-              ? { ...conversation, messages: [], context: { ...emptyContext, conversationId }, updatedAt: new Date().toISOString() }
+              ? { ...conversation, messages: [], messageCount: 0, context: { ...emptyContext, conversationId }, updatedAt: new Date().toISOString() }
               : conversation,
           ),
         })),

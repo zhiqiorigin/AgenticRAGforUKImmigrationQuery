@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { createConversation as createBffConversation, getConversation, getConversationMessages, listConversations, type ApiError } from '../../api'
 import { useChatStore } from '../../store/useChatStore'
 import { selectCurrentConversation, useConversationStore } from '../../store/useConversationStore'
@@ -7,17 +7,21 @@ import { AssistantChatPane } from './components/AssistantChatPane'
 import { RecentConversationsCard } from './components/RecentConversationsCard'
 import { useApplicationStore } from '../../store/useApplicationStore'
 import { useTranslation } from '../../i18n/useTranslation'
+import type { WorkspaceOutletContext } from '../../layouts/WorkspaceLayout'
 
 export function AssistantView() {
   const { locale } = useTranslation()
-  const [isSummaryOpen, setIsSummaryOpen] = useState(false)
+  const {
+    isConversationDrawerOpen,
+    openConversationDrawer,
+    closeConversationDrawer,
+  } = useOutletContext<WorkspaceOutletContext>()
   const [isRecentPanelCollapsed, setIsRecentPanelCollapsed] = useState(false)
   const [isCreatingConversation, setIsCreatingConversation] = useState(false)
   const [loadedConversationCaseKey, setLoadedConversationCaseKey] = useState<string | null>(null)
   const [conversationListAttempt, setConversationListAttempt] = useState(0)
   const [conversationError, setConversationError] = useState<string | null>(null)
   const creationInFlightRef = useRef(false)
-  const loadedConversationId = useRef<string | null>(null)
   const { conversationId } = useParams()
   const navigate = useNavigate()
   const conversation = useConversationStore(selectCurrentConversation)
@@ -28,6 +32,7 @@ export function AssistantView() {
   const conversations = useConversationStore((state) => state.conversations)
   const application = useApplicationStore((state) => state.application)
   const applicationSyncStatus = useApplicationStore((state) => state.syncStatus)
+  const switchApplication = useApplicationStore((state) => state.switchApplication)
   const input = useChatStore((state) => state.input)
   const mode = useChatStore((state) => state.mode)
   const setInput = useChatStore((state) => state.setInput)
@@ -38,15 +43,15 @@ export function AssistantView() {
   const isCaseContextReady = applicationSyncStatus === 'synced'
   const conversationCaseKey = application?.id ?? 'unbound'
   const hasLoadedConversationList = loadedConversationCaseKey === conversationCaseKey
-  const isNewConversationDisabled = !isCaseContextReady || !hasLoadedConversationList || isCreatingConversation || Boolean(conversation && conversation.messages.length === 0)
+  const isNewConversationDisabled = !isCaseContextReady || !hasLoadedConversationList || isCreatingConversation || Boolean(conversation && (conversation.messages?.length ?? 0) === 0)
   const isChinese = locale === 'zh-CN'
 
   const handleCreateConversation = () => {
-    setIsSummaryOpen(false)
+    closeConversationDrawer()
 
     if (creationInFlightRef.current || !isCaseContextReady || !hasLoadedConversationList) return
 
-    if (conversation?.messages.length === 0) {
+    if ((conversation?.messages?.length ?? 0) === 0 && conversation) {
       void navigate(`/workspace/assistant/${conversation.id}`)
       return
     }
@@ -73,7 +78,7 @@ export function AssistantView() {
 
     void listConversations({ status: 'active', limit: 20, offset: 0, signal: controller.signal })
       .then((response) => {
-        hydrateConversationSummaries(response.items.filter((item) => (item.caseId ?? undefined) === application?.id))
+        hydrateConversationSummaries(response.items)
         setLoadedConversationCaseKey(conversationCaseKey)
         setConversationError(null)
       })
@@ -91,24 +96,18 @@ export function AssistantView() {
     if (!isCaseContextReady || !hasLoadedConversationList) return () => controller.abort()
 
     if (conversationId) {
-      const exists = conversations.some((item) => item.id === conversationId && (item.caseId ?? undefined) === application?.id)
+      const exists = useConversationStore.getState().conversations.some((item) => item.id === conversationId)
       if (exists && currentConversationId !== conversationId) {
         setCurrentConversationId(conversationId)
       }
-
-      const loadKey = `${application?.id ?? 'unbound'}:${conversationId}`
-      if (loadedConversationId.current === loadKey) {
-        return () => controller.abort()
-      }
-      loadedConversationId.current = loadKey
 
       void Promise.all([
         getConversation(conversationId, controller.signal),
         getConversationMessages(conversationId, controller.signal),
       ])
         .then(([serverConversation, messages]) => {
-          if ((serverConversation.caseId ?? undefined) !== application?.id) {
-            void navigate('/workspace/assistant', { replace: true })
+          if (serverConversation.caseId && serverConversation.caseId !== application?.id) {
+            void switchApplication(serverConversation.caseId)
             return
           }
           hydrateConversation(serverConversation, messages)
@@ -119,6 +118,11 @@ export function AssistantView() {
           }
         })
 
+      return () => controller.abort()
+    }
+
+    if (currentConversationId) {
+      void navigate(`/workspace/assistant/${currentConversationId}`, { replace: true })
       return () => controller.abort()
     }
 
@@ -144,7 +148,6 @@ export function AssistantView() {
     return () => controller.abort()
   }, [
     conversationId,
-    conversations,
     currentConversationId,
     hydrateConversation,
     application?.id,
@@ -152,11 +155,12 @@ export function AssistantView() {
     isCaseContextReady,
     navigate,
     setCurrentConversationId,
+    switchApplication,
   ])
 
   return (
     <div
-      className={`assistant-view grid h-full min-h-0 overflow-hidden pb-6${isSummaryOpen ? ' summary-open' : ''}${
+      className={`assistant-view grid h-full min-h-0 overflow-hidden pb-6${isConversationDrawerOpen ? ' summary-open' : ''}${
         isRecentPanelCollapsed ? ' recent-collapsed' : ''
       }`}
     >
@@ -169,6 +173,16 @@ export function AssistantView() {
         <div className="page-header-actions">
           <button
             type="button"
+            className="secondary-action assistant-summary-header-toggle"
+            aria-label={isChinese ? '打开最近对话' : 'Open recent conversations'}
+            aria-expanded={isConversationDrawerOpen}
+            onClick={openConversationDrawer}
+          >
+            <span className="recent-panel-toggle-icon" aria-hidden="true" />
+            {isChinese ? '对话' : 'Conversations'}
+          </button>
+          <button
+            type="button"
             className="secondary-action recent-panel-toggle-button"
             aria-expanded={!isRecentPanelCollapsed}
             onClick={() => setIsRecentPanelCollapsed((value) => !value)}
@@ -178,24 +192,13 @@ export function AssistantView() {
               ? (isChinese ? '显示对话' : 'Show conversations')
               : (isChinese ? '收起对话' : 'Hide conversations')}
           </button>
-          {application ? <button type="button" className="secondary-action" onClick={() => void navigate('/workspace/application')}>{isChinese ? '查看我的申请' : 'View my application'}</button> : null}
         </div>
       </header>
-      <button
-        className="assistant-summary-toggle"
-        type="button"
-        aria-label={isChinese ? '打开最近对话' : 'Open recent conversations'}
-        aria-expanded={isSummaryOpen}
-        onClick={() => setIsSummaryOpen(true)}
-      >
-        <span aria-hidden="true">☰</span>
-        {isChinese ? '对话' : 'Conversations'}
-      </button>
       <button
         className="assistant-summary-overlay"
         type="button"
         aria-label={isChinese ? '关闭最近对话' : 'Close recent conversations'}
-        onClick={() => setIsSummaryOpen(false)}
+        onClick={closeConversationDrawer}
       />
       <AssistantChatPane
         conversation={conversation}
@@ -223,11 +226,21 @@ export function AssistantView() {
           isCreatingConversation={isCreatingConversation}
           isNewConversationDisabled={isNewConversationDisabled}
           onCreateConversation={handleCreateConversation}
-          onCloseMobile={() => setIsSummaryOpen(false)}
+          onCloseMobile={closeConversationDrawer}
           onOpenConversation={(id) => {
-            setCurrentConversationId(id)
-            setIsSummaryOpen(false)
-            void navigate(`/workspace/assistant/${id}`)
+            const target = conversations.find((item) => item.id === id)
+            void Promise.resolve()
+              .then(async () => {
+                if (target?.caseId && target.caseId !== application?.id) {
+                  await switchApplication(target.caseId)
+                }
+                setCurrentConversationId(id)
+                closeConversationDrawer()
+                await navigate(`/workspace/assistant/${id}`)
+              })
+              .catch((cause) => {
+                setConversationError((cause as { message?: string })?.message ?? 'The conversation could not be opened.')
+              })
           }}
         />
       </aside>

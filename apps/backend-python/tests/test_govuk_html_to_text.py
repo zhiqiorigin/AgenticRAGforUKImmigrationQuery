@@ -129,7 +129,7 @@ def test_convert_records_marks_text_as_markdown_and_keeps_sections():
     assert converted[0]["sections"][0]["title"] == "Overview"
 
 
-def test_convert_records_overrides_polluted_topic_parent_from_title_and_url():
+def test_convert_records_reparents_polluted_topic_without_flattening_navigation_path():
     categories_by_id = build_category_paths(
         [
             {
@@ -173,3 +173,5 @@ def test_convert_records_overrides_polluted_topic_parent_from_title_and_url():
         "Visit the UK",
         "Visit the UK as a Standard Visitor Overview",
     ]
+    assert converted[0]["parent_category_id"] == 2
+    assert converted[0]["category_level"] == 2

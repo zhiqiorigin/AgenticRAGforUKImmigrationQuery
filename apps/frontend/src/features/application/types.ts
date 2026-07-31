@@ -107,7 +107,7 @@ export type CaseWorkflow = {
 }
 
 export type CreateApplicationInput = {
-  route: 'student' | 'skilled-worker' | 'family' | 'unknown'
+  route: 'student' | 'skilled-worker' | 'family' | 'visitor' | 'unknown'
   location: 'inside' | 'outside' | 'unknown'
   goal: string
 }

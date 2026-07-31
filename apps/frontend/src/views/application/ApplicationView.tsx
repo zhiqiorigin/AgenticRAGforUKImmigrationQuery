@@ -1,23 +1,23 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { WorkflowProposalReview } from '../../components/workflow/WorkflowProposalReview'
-import { getApplicationFlowTemplate } from '../../features/application/workflow-schema'
+import { useSearchParams } from 'react-router-dom'
 import type {
-  CreateApplicationInput,
   WorkflowField,
   WorkflowMaterialStatus,
   WorkflowStepStatus,
 } from '../../features/application/types'
 import { useApplicationStore } from '../../store/useApplicationStore'
-import { ApplicationFlowRenderer } from './components/ApplicationFlowRenderer'
-
-type ApplicationTab = 'profile' | 'steps' | 'materials' | 'proposals' | 'history'
-
-const TABS: Array<{ id: ApplicationTab; label: string }> = [
-  { id: 'profile', label: '申请流程' },
-  { id: 'proposals', label: '待确认变更' },
-  { id: 'history', label: '版本记录' },
-]
+import {
+  APPLICATION_TABS,
+  ApplicationExportDialog,
+  ApplicationFlowPanel,
+  ApplicationHistoryPanel,
+  ApplicationManagerDrawer,
+  ApplicationPageHeader,
+  ApplicationProposalsPanel,
+  ApplicationTabs,
+  CreateApplicationPage,
+  type ApplicationTab,
+} from './components'
 
 const STEP_STATUS_LABELS: Record<WorkflowStepStatus, string> = {
   not_started: '未开始',
@@ -39,6 +39,7 @@ const APPLICATION_TEXT: Record<string, string> = {
   'Student visa': '学生签证',
   'Skilled Worker visa': '技术工人签证',
   'Family visa': '家庭签证',
+  'Standard Visitor visa': '旅游访问签证',
   'Route not confirmed': '签证类型尚未确认',
   preparing: '准备中',
   'Application goal': '申请目标',
@@ -49,6 +50,9 @@ const APPLICATION_TEXT: Record<string, string> = {
   'Funds and language': '资金与语言',
   'Work information': '工作信息',
   'Family information': '家庭信息',
+  'Visit information': '访问与行程信息',
+  'Personal circumstances': '个人情况',
+  'Travel history': '旅行与出入境记录',
   'What do you want to achieve?': '你的签证申请目标是什么？',
   'Where will you apply from?': '你计划从哪里提交申请？',
   Nationality: '国籍',
@@ -82,7 +86,15 @@ const APPLICATION_TEXT: Record<string, string> = {
   'Valid passport or travel document': '有效护照或旅行证件',
   'Certified translations where required': '需要时提供认证翻译件',
   'Confirmation of Acceptance for Studies (CAS)': '录取确认函（CAS）',
+  'CAS statement copy': 'CAS 文件副本',
+  'Qualifications and evidence used to obtain the CAS': '获得 CAS 时使用的学历与录取证明',
+  'English language evidence': '英语能力证明',
   'Financial evidence': '资金证明',
+  'Academic Technology Approval Scheme certificate': '学术技术批准计划（ATAS）证书',
+  'Parental or legal guardian consent and relationship evidence': '父母或法定监护人同意书及关系证明',
+  'Financial sponsor consent': '官方资助方书面同意',
+  'Dependant identity and relationship evidence': '随行家属身份与关系证明',
+  'Tuberculosis test result': '肺结核检测证明',
   'Certificate of Sponsorship details': '担保证明信息',
   'Relationship evidence': '关系证明',
   Identity: '身份证明',
@@ -91,12 +103,21 @@ const APPLICATION_TEXT: Record<string, string> = {
   Funds: '资金材料',
   Employment: '工作材料',
   Relationship: '关系材料',
+  Visit: '访问材料',
   Other: '其他',
   'Prepare a UK visa application': '准备英国签证申请',
   'Used to confirm identity and travel document details.': '用于确认身份和旅行证件信息。',
   'Documents not in English or Welsh may need an acceptable translation.': '非英语或威尔士语文件可能需要提供符合要求的翻译件。',
   'The Student visa application uses details from the CAS issued by the sponsor.': '学生签证申请需要使用担保方签发的 CAS 信息。',
+  'Keep a copy to check the course and sponsor details. The required application item is the CAS reference number.': '建议保留副本用于核对课程和担保机构信息；正式申请必需的是 CAS 参考编号。',
+  'Certificates, transcripts, online results or references may be required depending on the CAS and evidence provisions.': '根据 CAS 内容和证据规则，可能需要提供证书、成绩单、在线成绩或推荐材料。',
+  'The evidence depends on whether English is met through sponsor assessment, a SELT, a UK qualification, an overseas degree or an exemption.': '所需材料取决于通过学校评估、SELT、英国学历、海外学位还是豁免满足英语要求。',
   'Whether evidence is required depends on the applicant’s circumstances and current rules.': '是否需要资金证明取决于申请人的具体情况和现行规定。',
+  'Some courses and applicants require a valid ATAS certificate.': '部分课程和申请人需要提供有效的 ATAS 证书。',
+  'Applicants under 18 may need consent and evidence of their relationship to a parent or guardian.': '未满 18 岁的申请人可能需要提供父母或监护人同意书及关系证明。',
+  'Written consent may be required after recent financial sponsorship.': '最近接受过符合条件的官方资助时，可能需要资助方书面同意。',
+  'Each eligible dependant applies separately and needs their own identity, relationship and financial evidence.': '每位符合条件的随行家属都需单独申请，并准备各自的身份证明、关系证明和资金材料。',
+  'This may be required depending on where the applicant has lived and the application route.': '是否需要该证明取决于申请人的居住史和申请类型。',
   'The application needs the sponsorship reference and role details.': '申请需要提供担保编号和职位信息。',
   'Evidence should support the relationship relied on for the application.': '证明材料应能支持本次申请所依据的双方关系。',
   'Confirm the visa route and application context': '确认签证类型与申请背景',
@@ -135,89 +156,6 @@ function formatDate(value: string) {
   return date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function CreateApplication() {
-  const createApplication = useApplicationStore((state) => state.createApplication)
-  const syncStatus = useApplicationStore((state) => state.syncStatus)
-  const syncError = useApplicationStore((state) => state.syncError)
-  const [route, setRoute] = useState<CreateApplicationInput['route']>('student')
-  const [location, setLocation] = useState<CreateApplicationInput['location']>('unknown')
-  const [goal, setGoal] = useState('')
-  const [step, setStep] = useState(1)
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (step < 3) {
-      setStep((current) => current + 1)
-      return
-    }
-    void createApplication({ route, location, goal: goal.trim() || '准备英国签证申请' })
-  }
-
-  return (
-    <div className="application-empty-page">
-      <section className="application-create-card" aria-labelledby="create-application-title">
-        <span className="page-kicker">我的申请</span>
-        <h1 id="create-application-title">创建你的申请工作区</h1>
-        <p>先提供创建第一个版本所需的基础信息。不确定的内容可以暂时留空，之后由 AI 助手继续确认。</p>
-        <div className="create-progress" aria-label={`第 ${step} 步，共 3 步`}>
-          {[1, 2, 3].map((item) => <span data-active={item <= step} key={item} />)}
-        </div>
-        <form onSubmit={submit}>
-          {step === 1 ? (
-            <fieldset className="choice-grid">
-              <legend>你准备申请哪种签证？</legend>
-              {[
-                ['student', '学生签证', '在英国教育机构学习'],
-                ['skilled-worker', '技术工人签证', '为持牌雇主工作'],
-                ['family', '家庭签证', '与伴侣或家人团聚'],
-                ['unknown', '我还不确定', '先创建签证类型探索计划'],
-              ].map(([value, label, copy]) => (
-                <label data-selected={route === value} key={value}>
-                  <input type="radio" name="route" value={value} checked={route === value} onChange={() => setRoute(value as CreateApplicationInput['route'])} />
-                  <strong>{label}</strong>
-                  <span>{copy}</span>
-                </label>
-              ))}
-            </fieldset>
-          ) : null}
-          {step === 2 ? (
-            <div className="form-stack">
-              <label>
-                <span>你计划从哪里提交申请？</span>
-                <select value={location} onChange={(event) => setLocation(event.target.value as CreateApplicationInput['location'])}>
-                  <option value="unknown">暂时不确定</option>
-                  <option value="inside">英国境内</option>
-                  <option value="outside">英国境外</option>
-                </select>
-              </label>
-              <label>
-                <span>你的签证申请目标是什么？</span>
-                <textarea value={goal} onChange={(event) => setGoal(event.target.value)} rows={4} placeholder="例如：计划在九月开始硕士课程，并准备所需的支持材料。" />
-              </label>
-            </div>
-          ) : null}
-          {step === 3 ? (
-            <div className="creation-review">
-              <h2>确认第一个版本</h2>
-              <dl>
-                <div><dt>签证类型</dt><dd>{route === 'unknown' ? '尚未确认' : displayText(route === 'student' ? 'Student visa' : route === 'skilled-worker' ? 'Skilled Worker visa' : 'Family visa')}</dd></div>
-                <div><dt>申请地点</dt><dd>{location === 'unknown' ? '尚未提供' : location === 'inside' ? '英国境内' : '英国境外'}</dd></div>
-                <div><dt>申请目标</dt><dd>{goal.trim() || '准备英国签证申请'}</dd></div>
-              </dl>
-              <p>系统会根据签证类型创建可编辑的申请字段、办理步骤和材料清单。此操作不会向 GOV.UK 提交任何内容。</p>
-            </div>
-          ) : null}
-          {syncError ? <p className="form-error" role="alert">{syncError}</p> : null}
-          <div className="form-actions">
-            {step > 1 ? <button type="button" className="secondary-action" disabled={syncStatus === 'syncing'} onClick={() => setStep((current) => current - 1)}>上一步</button> : null}
-            <button type="submit" className="primary-action" disabled={syncStatus === 'syncing'}>{step === 3 ? (syncStatus === 'syncing' ? '正在创建…' : '创建我的申请') : '继续'}</button>
-          </div>
-        </form>
-      </section>
-    </div>
-  )
-}
-
 function FieldEditor({ field }: { field: WorkflowField }) {
   const updateField = useApplicationStore((state) => state.updateField)
   const [value, setValue] = useState(field.value)
@@ -251,46 +189,16 @@ function FieldEditor({ field }: { field: WorkflowField }) {
       </div>
       <div>{input}</div>
       {field.help ? <p>{displayText(field.help)}</p> : null}
-      <div className="field-footer">
-        <span>来源：{displayText(field.source)} · {formatDate(field.updatedAt)}</span>
-        {hasChanges ? (
-          <div>
-            <button type="button" className="text-action" onClick={() => setValue(savedValue)}>取消</button>
-            <button type="submit" className="small-primary">保存字段</button>
-          </div>
-        ) : null}
-      </div>
+      {hasChanges ? (
+        <div className="field-actions">
+          <button type="button" className="text-action" onClick={() => setValue(savedValue)}>取消</button>
+          <button type="submit" className="small-primary">保存字段</button>
+        </div>
+      ) : null}
     </form>
   )
 }
 
-function ApplicationFlowTab() {
-  const application = useApplicationStore((state) => state.application)
-  const updateField = useApplicationStore((state) => state.updateField)
-  const updateMaterialStatus = useApplicationStore((state) => state.updateMaterialStatus)
-  const recordMaterialFile = useApplicationStore((state) => state.recordMaterialFile)
-  const updateStepStatus = useApplicationStore((state) => state.updateStepStatus)
-  const navigate = useNavigate()
-  const template = application ? getApplicationFlowTemplate(application.route) : undefined
-
-  if (!application || !template) return <LegacyProfileTab />
-
-  return (
-    <ApplicationFlowRenderer
-      application={application}
-      template={template}
-      materialStatusLabels={MATERIAL_STATUS_LABELS}
-      resolveText={displayText}
-      formatDate={formatDate}
-      onSaveField={updateField}
-      onMaterialStatusChange={updateMaterialStatus}
-      onMaterialFileSelect={recordMaterialFile}
-      onStepStatusChange={(stepId, status) => updateStepStatus(stepId, status)}
-      onOpenProposals={() => void navigate('/workspace/application?tab=proposals')}
-      onOpenOfficialGuidance={() => void navigate('/workspace/policies')}
-    />
-  )
-}
 function LegacyProfileTab() {
   const application = useApplicationStore((state) => state.application)
   const [section, setSection] = useState(application?.fields[0]?.section ?? '')
@@ -503,112 +411,115 @@ function MaterialsTab() {
   )
 }
 
-function ProposalsTab({ selectedId }: { selectedId?: string }) {
-  const application = useApplicationStore((state) => state.application)
-  if (!application) return null
-  const proposals = selectedId
-    ? [...application.proposals].sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId))
-    : application.proposals
-  return (
-    <section className="tab-panel proposal-tab">
-      <header className="tab-section-header"><div><span className="page-kicker">AI 建议</span><h2>确认后再更改申请</h2><p>在你确认之前，建议不会影响正式申请信息。</p></div></header>
-      {proposals.map((proposal) => <WorkflowProposalReview proposal={proposal} variant="full" key={proposal.id} />)}
-      {!proposals.length ? <div className="large-empty"><strong>当前没有需要确认的变更</strong><p>AI 对话发现可能影响申请的信息后，会在这里生成待确认建议。</p></div> : null}
-    </section>
-  )
-}
-
-function HistoryTab() {
-  const application = useApplicationStore((state) => state.application)
-  if (!application) return null
-  return (
-    <section className="tab-panel">
-      <header className="tab-section-header"><div><span className="page-kicker">操作记录</span><h2>正式申请版本</h2><p>每次确认修改都会创建新版本，历史记录不会被覆盖。</p></div></header>
-      <div className="version-list">
-        {application.versions.map((version) => (
-          <article key={`${version.version}-${version.createdAt}`}>
-            <span className="version-number">v{version.version}</span>
-            <div><strong>{displayText(version.summary)}</strong><p>{displayText(version.source)} · {formatDate(version.createdAt)}</p></div>
-            {version.version === application.version ? <span className="current-version">当前版本</span> : <button type="button" className="text-action" disabled title="保存版本快照后将开放版本比较功能">查看摘要</button>}
-          </article>
-        ))}
-      </div>
-    </section>
-  )
-}
-
 export function ApplicationView() {
   const application = useApplicationStore((state) => state.application)
+  const applications = useApplicationStore((state) => state.applications)
+  const isApplicationsLoading = useApplicationStore((state) => state.isApplicationsLoading)
+  const applicationsError = useApplicationStore((state) => state.applicationsError)
+  const loadApplications = useApplicationStore((state) => state.loadApplications)
+  const switchApplication = useApplicationStore((state) => state.switchApplication)
+  const startNewApplication = useApplicationStore((state) => state.startNewApplication)
+  const deleteApplication = useApplicationStore((state) => state.deleteApplication)
   const [searchParams, setSearchParams] = useSearchParams()
-  const navigate = useNavigate()
   const [isExportOpen, setIsExportOpen] = useState(false)
+  const [isApplicationManagerOpen, setIsApplicationManagerOpen] = useState(false)
   const requestedTab = searchParams.get('tab') as ApplicationTab | null
-  const tab: ApplicationTab = TABS.some((item) => item.id === requestedTab) ? requestedTab! : 'profile'
+  const tab: ApplicationTab = APPLICATION_TABS.some((item) => item.id === requestedTab)
+    ? requestedTab!
+    : 'profile'
   const pendingCount = application?.proposals.filter((proposal) => proposal.status === 'pending_review' || proposal.status === 'partially_reviewed').length ?? 0
 
-  const exportApplication = () => {
-    if (!application) return
-    const confirmed = {
-      exportedAt: new Date().toISOString(),
-      productNotice: '仅包含申请准备数据，并非已经提交的 GOV.UK 申请。',
-      application: {
-        title: application.title,
-        route: application.route,
-        version: application.version,
-        template: { id: application.templateId, version: application.templateVersion },
-        fields: application.fields,
-        steps: application.steps,
-        materials: application.materials,
-        missingInformation: application.fields.filter((field) => field.status === 'missing').map((field) => field.label),
-      },
-    }
-    const url = URL.createObjectURL(new Blob([JSON.stringify(confirmed, null, 2)], { type: 'application/json' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `uk-visa-application-v${application.version}.json`
-    anchor.click()
-    URL.revokeObjectURL(url)
-    setIsExportOpen(false)
+  const openApplicationManager = () => {
+    setIsApplicationManagerOpen(true)
+    void loadApplications()
   }
 
-  if (!application) return <CreateApplication />
+  const applicationManager = isApplicationManagerOpen ? (
+    <ApplicationManagerDrawer
+      applications={applications}
+      currentApplicationId={application?.id}
+      isLoading={isApplicationsLoading}
+      error={applicationsError}
+      resolveText={displayText}
+      formatDate={formatDate}
+      onClose={() => setIsApplicationManagerOpen(false)}
+      onCreate={() => {
+        startNewApplication()
+        setSearchParams({})
+      }}
+      onSwitch={async (caseId) => {
+        await switchApplication(caseId)
+        setSearchParams({})
+      }}
+      onDelete={async (caseId) => {
+        await deleteApplication(caseId)
+        setSearchParams({})
+      }}
+    />
+  ) : null
+
+  if (!application) {
+    return (
+      <>
+        <CreateApplicationPage
+          resolveText={displayText}
+          hasExistingApplications={applications.length > 0}
+          onOpenApplications={openApplicationManager}
+        />
+        {applicationManager}
+      </>
+    )
+  }
 
   return (
     <div className="application-page">
-      <header className="workspace-page-header application-header">
-        <div><h1>{applicationTitle(application.route)}</h1><p>{displayText(application.route)} · {displayText(application.stage)} · 正式版本 {application.version} · 保存于 {formatDate(application.updatedAt)}</p></div>
-        <div className="page-header-actions">
-          <button type="button" className="secondary-action" onClick={() => { void navigate('/workspace/assistant'); }}>询问 AI</button>
-          <button type="button" className="primary-action" onClick={() => setIsExportOpen(true)}>导出</button>
-        </div>
-      </header>
-      <nav className="application-tabs" aria-label="申请流程导航">
-        {TABS.map((item) => (
-          <button type="button" data-active={tab === item.id} key={item.id} onClick={() => setSearchParams(item.id === 'profile' ? {} : { tab: item.id })}>
-            {item.label}{item.id === 'proposals' && pendingCount ? <span>{pendingCount}</span> : null}
-          </button>
-        ))}
-      </nav>
+      <ApplicationPageHeader
+        title={applicationTitle(application.route)}
+        updatedAtLabel={formatDate(application.updatedAt)}
+        navigation={(
+          <ApplicationTabs
+            activeTab={tab}
+            pendingProposalCount={pendingCount}
+            onChange={(nextTab) => {
+              setSearchParams(nextTab === 'profile' ? {} : { tab: nextTab })
+            }}
+          />
+        )}
+        onManageApplications={openApplicationManager}
+        onExport={() => setIsExportOpen(true)}
+      />
       <main className="application-tab-content">
-        {tab === 'profile' ? <ApplicationFlowTab /> : null}
+        {tab === 'profile' ? (
+          <ApplicationFlowPanel
+            fallback={<LegacyProfileTab />}
+            materialStatusLabels={MATERIAL_STATUS_LABELS}
+            resolveText={displayText}
+          />
+        ) : null}
         {tab === 'steps' ? <StepsTab /> : null}
         {tab === 'materials' ? <MaterialsTab /> : null}
-        {tab === 'proposals' ? <ProposalsTab selectedId={searchParams.get('proposal') ?? undefined} /> : null}
-        {tab === 'history' ? <HistoryTab /> : null}
+        {tab === 'proposals' ? (
+          <ApplicationProposalsPanel
+            proposals={application.proposals}
+            selectedId={searchParams.get('proposal') ?? undefined}
+          />
+        ) : null}
+        {tab === 'history' ? (
+          <ApplicationHistoryPanel
+            versions={application.versions}
+            currentVersion={application.version}
+            resolveText={displayText}
+            formatDate={formatDate}
+          />
+        ) : null}
       </main>
       {isExportOpen ? (
-        <div className="drawer-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setIsExportOpen(false)}>
-          <aside className="export-drawer" role="dialog" aria-modal="true" aria-labelledby="export-title">
-            <header><div><span className="page-kicker">正式版本 {application.version}</span><h2 id="export-title">导出申请准备数据</h2></div><button type="button" className="icon-close" aria-label="关闭导出面板" onClick={() => setIsExportOpen(false)}>×</button></header>
-            <div className="export-content">
-              <p>导出内容包括已确认的申请字段、办理步骤、材料清单和缺失信息。</p>
-              <ul><li>不包含原始对话消息。</li><li>不包含尚未确认的 AI 建议。</li><li>导出文件不是正式的 GOV.UK 申请。</li></ul>
-              <div className="export-format"><span>可用格式</span><strong>JSON 数据包</strong><p>PDF 和 Word 格式将在正式生成功能完成后开放。</p></div>
-            </div>
-            <footer><button type="button" className="secondary-action" onClick={() => setIsExportOpen(false)}>取消</button><button type="button" className="primary-action" onClick={exportApplication}>下载 JSON</button></footer>
-          </aside>
-        </div>
+        <ApplicationExportDialog
+          application={application}
+          onClose={() => setIsExportOpen(false)}
+        />
       ) : null}
+      {applicationManager}
     </div>
   )
 }

@@ -1,14 +1,27 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentUserContext } from '../auth/decorators/current-user.decorator';
 import type { CurrentUser } from '../auth/types/current-user.type';
 import { CasesService } from './cases.service';
 import { CaseListQueryDto } from './dto/case-list-query.dto';
 import { CreateCaseDto } from './dto/create-case.dto';
 import { UpdateCaseDto } from './dto/update-case.dto';
+import { ApplicationFilesService } from './application-files.service';
 
 @Controller('cases')
 export class CasesController {
-  constructor(private readonly casesService: CasesService) {}
+  constructor(
+    private readonly casesService: CasesService,
+    private readonly applicationFilesService: ApplicationFilesService,
+  ) {}
 
   @Post()
   create(@CurrentUserContext() user: CurrentUser, @Body() body: CreateCaseDto) {
@@ -32,5 +45,11 @@ export class CasesController {
     @Body() body: UpdateCaseDto,
   ) {
     return this.casesService.update(user.id, id, body);
+  }
+
+  @Delete(':id')
+  async delete(@CurrentUserContext() user: CurrentUser, @Param('id') id: string) {
+    await this.applicationFilesService.purgeCaseArtifacts(user.id, id);
+    return this.casesService.deletePermanently(user.id, id);
   }
 }

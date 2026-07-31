@@ -1,0 +1,502 @@
+{
+  "$schema": "../../../features/application/workflow-schema.json",
+  "schemaVersion": 2,
+  "id": "standard-visitor-tourism-application-flow",
+  "route": "Standard Visitor visa",
+  "locale": "zh-CN",
+  "version": 3,
+  "title": "英国旅游访问签证准备流程",
+  "description": "面向赴英旅游或探访家人朋友的基础 Standard Visitor 准备流程，不包含商务、短期学习、医疗、结婚或有偿活动。",
+  "policySources": [
+    {
+      "id": "visitor-overview",
+      "title": "Standard Visitor：适用活动与基本资格",
+      "url": "https://www.gov.uk/standard-visitor",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "visitor-apply",
+      "title": "Standard Visitor：申请方式与所需信息",
+      "url": "https://www.gov.uk/standard-visitor/apply-standard-visitor-visa",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "visitor-documents",
+      "title": "访问签证支持材料指南",
+      "url": "https://www.gov.uk/government/publications/visitor-visa-guide-to-supporting-documents/guide-to-supporting-documents-visiting-the-uk",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "visitor-rules",
+      "title": "《移民规则》访客类别附录",
+      "url": "https://www.gov.uk/guidance/immigration-rules/immigration-rules-appendix-v-visitor",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "visitor-child",
+      "title": "Standard Visitor：未满18岁申请人",
+      "url": "https://www.gov.uk/standard-visitor/if-youre-under-18",
+      "publisher": "GOV.UK"
+    }
+  ],
+  "steps": [
+    {
+      "id": "visitor-context",
+      "workflowStepId": "confirm-route",
+      "title": "确认访问路线",
+      "description": "先确认国籍、申请地点和是否需要签证或 ETA，避免准备错误的申请类型。",
+      "fields": [
+        {
+          "fieldId": "application_goal",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "这次英国访问的主要目标是什么？",
+          "placeholder": "例如：计划赴英国旅游10天，游览伦敦、约克和爱丁堡。",
+          "required": true,
+          "validation": { "minLength": 10, "maxLength": 800 }
+        },
+        {
+          "fieldId": "application_location",
+          "component": "radio",
+          "dataType": "text",
+          "label": "你将从哪里准备并提交申请？",
+          "required": true,
+          "options": [
+            { "value": "Outside the UK", "label": "英国境外" },
+            { "value": "Inside the UK", "label": "目前在英国境内，需要先确认是否可申请" }
+          ],
+          "help": "Standard Visitor 签证通常应在旅行前从英国境外在线申请；境内选项会作为待确认风险保留。",
+          "sourceIds": ["visitor-apply", "visitor-rules"]
+        },
+        {
+          "fieldId": "nationality",
+          "component": "input",
+          "dataType": "country",
+          "label": "国籍",
+          "required": true,
+          "help": "不同国籍可能需要 Standard Visitor 签证、ETA，或无需提前申请签证。",
+          "sourceIds": ["visitor-overview", "visitor-apply"]
+        },
+        {
+          "fieldId": "visa_requirement",
+          "component": "radio",
+          "dataType": "text",
+          "label": "根据 GOV.UK 检查结果，你需要哪种入境许可？",
+          "required": true,
+          "options": [
+            { "value": "Standard Visitor visa", "label": "需要 Standard Visitor 签证" },
+            { "value": "ETA", "label": "只需要电子旅行授权（ETA）" },
+            { "value": "No advance permission", "label": "无需提前申请签证或 ETA" },
+            { "value": "Not confirmed", "label": "尚未确认，需要先检查" }
+          ],
+          "help": "本流程重点准备 Standard Visitor 签证；选择 ETA、无需提前许可或尚未确认时，不应把结果理解为需要提交访问签证。",
+          "sourceIds": ["visitor-overview", "visitor-apply"]
+        },
+        {
+          "fieldId": "passport_status",
+          "component": "radio",
+          "dataType": "text",
+          "label": "护照或旅行证件是否覆盖整个英国停留期？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "是" },
+            { "value": "No", "label": "否，需要先处理证件" }
+          ],
+          "sourceIds": ["visitor-overview", "visitor-apply"]
+        },
+        {
+          "fieldId": "email",
+          "component": "input",
+          "dataType": "email",
+          "label": "电子邮箱",
+          "required": true,
+          "validation": { "maxLength": 254 }
+        },
+        {
+          "fieldId": "planned_date",
+          "component": "input",
+          "dataType": "date",
+          "label": "计划提交签证申请的日期",
+          "required": false,
+          "help": "需要签证时，最早通常可在计划旅行日期前3个月提交。",
+          "sourceIds": ["visitor-apply"]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "passport",
+          "component": "file",
+          "uploadLabel": "上传有效护照或旅行证件",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": true,
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        }
+      ],
+      "sourceIds": ["visitor-overview", "visitor-apply", "visitor-rules"]
+    },
+    {
+      "id": "trip-details",
+      "workflowStepId": "complete-profile",
+      "title": "填写访问计划",
+      "description": "让访问目的、日期、地点、住宿和预计花费互相一致，不要求提前购买不可退款的行程。",
+      "dependsOn": ["visitor-context"],
+      "fields": [
+        {
+          "fieldId": "visit_purpose",
+          "component": "radio",
+          "dataType": "text",
+          "label": "本次访问的主要目的",
+          "required": true,
+          "options": [
+            { "value": "Tourism", "label": "旅游度假" },
+            { "value": "Visit family or friends", "label": "探访家人或朋友" }
+          ],
+          "help": "商务、短期学习、医疗、结婚和有偿活动需要使用其他访问目的流程核对额外要求。",
+          "sourceIds": ["visitor-overview", "visitor-rules"]
+        },
+        {
+          "fieldId": "arrival_date",
+          "component": "input",
+          "dataType": "date",
+          "label": "计划抵达英国日期",
+          "required": true,
+          "sourceIds": ["visitor-apply"]
+        },
+        {
+          "fieldId": "departure_date",
+          "component": "input",
+          "dataType": "date",
+          "label": "计划离开英国日期",
+          "required": true,
+          "help": "基础旅游访问通常不超过6个月，并应与资金和行程安排一致。",
+          "sourceIds": ["visitor-overview", "visitor-apply"]
+        },
+        {
+          "fieldId": "places_to_visit",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "计划访问哪些城市或地点？",
+          "placeholder": "按日期简要记录城市、景点和主要活动。",
+          "required": true,
+          "validation": { "minLength": 10, "maxLength": 1500 },
+          "sourceIds": ["visitor-documents"]
+        },
+        {
+          "fieldId": "accommodation",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "访问期间计划住在哪里？",
+          "placeholder": "填写酒店、租住地址或亲友住址；尚未预订时说明计划。",
+          "required": true,
+          "validation": { "minLength": 5, "maxLength": 1200 },
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        },
+        {
+          "fieldId": "estimated_trip_cost",
+          "component": "input",
+          "dataType": "money",
+          "label": "预计旅行总费用",
+          "placeholder": "例如：GBP 2,500",
+          "required": true,
+          "help": "包括交通、住宿、餐饮和日常支出；GOV.UK 没有统一的固定存款门槛。",
+          "sourceIds": ["visitor-overview", "visitor-apply", "visitor-documents"]
+        },
+        {
+          "fieldId": "travelling_companions",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "谁会和你一起旅行？",
+          "placeholder": "没有同行人可填写“独自旅行”；如有，请记录姓名、关系和各自申请安排。",
+          "required": false,
+          "validation": { "maxLength": 1000 },
+          "help": "同行家人也需要各自满足访问要求；需要签证时，每个人单独申请并付费。",
+          "sourceIds": ["visitor-apply"]
+        },
+        {
+          "fieldId": "uk_contact",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "英国是否有家人、朋友或接待人？",
+          "placeholder": "没有可填写“没有”；如有，请记录姓名、关系、地址和身份情况。",
+          "required": false,
+          "validation": { "maxLength": 1200 },
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "trip-plan",
+          "component": "file",
+          "uploadLabel": "上传行程计划、住宿安排或邀请信息（可选留档）",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"],
+          "multiple": true,
+          "required": false,
+          "sourceIds": ["visitor-documents"]
+        }
+      ],
+      "sourceIds": ["visitor-overview", "visitor-apply", "visitor-documents"]
+    },
+    {
+      "id": "personal-circumstances",
+      "workflowStepId": "complete-profile",
+      "title": "说明个人情况与回程理由",
+      "description": "记录居住、工作或学习、旅行历史及回国约束，帮助证明这是一次真实且临时的访问。",
+      "dependsOn": ["trip-details"],
+      "fields": [
+        {
+          "fieldId": "employment_status",
+          "component": "select",
+          "dataType": "text",
+          "label": "当前工作或学习状态",
+          "required": true,
+          "options": [
+            { "value": "Employed", "label": "受雇工作" },
+            { "value": "Self-employed", "label": "自雇或经营企业" },
+            { "value": "Student", "label": "在读学生" },
+            { "value": "Retired", "label": "退休" },
+            { "value": "Not employed", "label": "目前没有工作" },
+            { "value": "Other", "label": "其他" }
+          ],
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        },
+        {
+          "fieldId": "annual_income",
+          "component": "input",
+          "dataType": "money",
+          "label": "年收入（如有）",
+          "placeholder": "注明币种和税前年收入",
+          "required": false,
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        },
+        {
+          "fieldId": "home_address_duration",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "当前居住地址及居住时间",
+          "required": true,
+          "validation": { "minLength": 5, "maxLength": 800 },
+          "sourceIds": ["visitor-apply"]
+        },
+        {
+          "fieldId": "home_country_ties",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "访问结束后，你为什么会按计划离开英国？",
+          "placeholder": "说明持续工作或学业、家庭责任、固定居所、企业或其他需要返回的安排。",
+          "required": true,
+          "validation": { "minLength": 20, "maxLength": 1800 },
+          "sourceIds": ["visitor-overview", "visitor-documents", "visitor-rules"]
+        },
+        {
+          "fieldId": "travel_history",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "过去10年的旅行与签证记录",
+          "placeholder": "记录主要国家、日期和是否按期离境；没有可填写“无”。",
+          "required": false,
+          "validation": { "maxLength": 2000 },
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        },
+        {
+          "fieldId": "previous_uk_issues",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "是否有英国签证拒签、拒绝入境或逾期记录？",
+          "placeholder": "没有可填写“没有”；如有，请如实记录日期、类型和结果。",
+          "required": true,
+          "validation": { "minLength": 1, "maxLength": 1800 },
+          "sourceIds": ["visitor-overview", "visitor-apply", "visitor-rules"]
+        },
+        {
+          "fieldId": "offences",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "是否有刑事、民事或其他移民违法记录？",
+          "placeholder": "没有可填写“没有”；如有，请如实记录。",
+          "required": true,
+          "validation": { "minLength": 1, "maxLength": 1800 },
+          "sourceIds": ["visitor-apply", "visitor-rules"]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "personal-circumstances-evidence",
+          "component": "file",
+          "uploadLabel": "上传工作、学业、居住或其他个人情况证明",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"],
+          "multiple": true,
+          "required": false,
+          "sourceIds": ["visitor-documents"]
+        }
+      ],
+      "sourceIds": ["visitor-overview", "visitor-apply", "visitor-documents", "visitor-rules"]
+    },
+    {
+      "id": "funds-and-conditional-evidence",
+      "workflowStepId": "prepare-materials",
+      "title": "核对资金与条件材料",
+      "description": "说明谁承担费用、资金来源和可用金额，并只显示资助、未成年人和翻译相关材料。",
+      "dependsOn": ["personal-circumstances"],
+      "fields": [
+        {
+          "fieldId": "funding_source",
+          "component": "radio",
+          "dataType": "text",
+          "label": "本次访问费用由谁承担？",
+          "required": true,
+          "options": [
+            { "value": "Self-funded", "label": "主要由本人承担" },
+            { "value": "Sponsored", "label": "主要由他人资助" },
+            { "value": "Mixed", "label": "本人和资助人共同承担" }
+          ],
+          "sourceIds": ["visitor-overview", "visitor-documents"]
+        },
+        {
+          "fieldId": "available_funds",
+          "component": "textarea",
+          "dataType": "money",
+          "label": "可用于本次访问的资金及来源",
+          "placeholder": "注明币种、可用余额、账户持有人、收入来源及近期大额入账说明。",
+          "required": true,
+          "validation": { "minLength": 10, "maxLength": 1600 },
+          "help": "重点是资金与收入、行程成本和个人情况相互一致，而不是达到一个固定余额。",
+          "sourceIds": ["visitor-overview", "visitor-documents", "visitor-rules"]
+        },
+        {
+          "fieldId": "sponsor_details",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "资助人及其提供的支持",
+          "placeholder": "记录资助人姓名、关系、承担项目、金额、联系方式、经济能力和英国身份（如适用）。",
+          "required": false,
+          "requiredWhen": [
+            { "fieldId": "funding_source", "operator": "in", "value": ["Sponsored", "Mixed"] }
+          ],
+          "visibleWhen": [
+            { "fieldId": "funding_source", "operator": "in", "value": ["Sponsored", "Mixed"] }
+          ],
+          "validation": { "minLength": 20, "maxLength": 1800 },
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        },
+        {
+          "fieldId": "under_18",
+          "component": "radio",
+          "dataType": "text",
+          "label": "申请人提交申请时是否未满18岁？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "是" },
+            { "value": "No", "label": "否" }
+          ],
+          "sourceIds": ["visitor-child"]
+        },
+        {
+          "fieldId": "minor_travel_arrangement",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "未成年人旅行、照护、住宿和父母同意安排",
+          "required": false,
+          "requiredWhen": [
+            { "fieldId": "under_18", "operator": "equals", "value": "Yes" }
+          ],
+          "visibleWhen": [
+            { "fieldId": "under_18", "operator": "equals", "value": "Yes" }
+          ],
+          "validation": { "minLength": 20, "maxLength": 1800 },
+          "sourceIds": ["visitor-child", "visitor-documents"]
+        },
+        {
+          "fieldId": "needs_translation",
+          "component": "radio",
+          "dataType": "text",
+          "label": "是否有非英语或威尔士语材料需要认证翻译？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "有" },
+            { "value": "No", "label": "没有" }
+          ],
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "visitor-financial-evidence",
+          "component": "file",
+          "uploadLabel": "上传银行流水、收入或其他本人资金证明",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "funding_source", "operator": "in", "value": ["Self-funded", "Mixed"] }
+          ],
+          "requiredWhen": [
+            { "fieldId": "funding_source", "operator": "in", "value": ["Self-funded", "Mixed"] }
+          ],
+          "sourceIds": ["visitor-documents"]
+        },
+        {
+          "materialId": "visitor-sponsor-evidence",
+          "component": "file",
+          "uploadLabel": "上传资助说明、关系、资助人资金及身份材料",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "funding_source", "operator": "in", "value": ["Sponsored", "Mixed"] }
+          ],
+          "requiredWhen": [
+            { "fieldId": "funding_source", "operator": "in", "value": ["Sponsored", "Mixed"] }
+          ],
+          "sourceIds": ["visitor-documents"]
+        },
+        {
+          "materialId": "minor-consent",
+          "component": "file",
+          "uploadLabel": "上传父母同意、同行成人和在英住宿照护安排",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "under_18", "operator": "equals", "value": "Yes" }
+          ],
+          "requiredWhen": [
+            { "fieldId": "under_18", "operator": "equals", "value": "Yes" }
+          ],
+          "sourceIds": ["visitor-child", "visitor-documents"]
+        },
+        {
+          "materialId": "translations",
+          "component": "file",
+          "uploadLabel": "上传原文件和可独立核验的完整翻译件",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "needs_translation", "operator": "equals", "value": "Yes" }
+          ],
+          "requiredWhen": [
+            { "fieldId": "needs_translation", "operator": "equals", "value": "Yes" }
+          ],
+          "sourceIds": ["visitor-apply", "visitor-documents"]
+        }
+      ],
+      "sourceIds": ["visitor-overview", "visitor-apply", "visitor-documents", "visitor-child", "visitor-rules"]
+    },
+    {
+      "id": "visitor-review",
+      "workflowStepId": "review-application",
+      "title": "旅游访问准备结果",
+      "description": "集中查看缺失信息、未就绪材料和待确认风险，并生成本次访问的准备结果。",
+      "dependsOn": ["funds-and-conditional-evidence"],
+      "fields": [],
+      "materials": [],
+      "action": {
+        "type": "review",
+        "label": "旅游访问签证准备结果",
+        "description": "结果用于核对信息和支持材料的一致性，不代表已向 UKVI 提交，也不保证签证获批。选择 ETA 或无需签证时，应按对应官方入境要求办理。",
+        "sourceIds": ["visitor-overview", "visitor-apply", "visitor-rules"]
+      }
+    }
+  ]
+}

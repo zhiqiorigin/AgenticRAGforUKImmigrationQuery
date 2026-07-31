@@ -15,9 +15,9 @@ export class ConversationsController {
   ) {}
 
   @Post()
-  create(@Body() body: CreateConversationDto, @CurrentUserContext() user: CurrentUser) {
+  async create(@Body() body: CreateConversationDto, @CurrentUserContext() user: CurrentUser) {
     if (body.caseId) {
-      this.casesService.getForUser(user.id, body.caseId);
+      await this.casesService.getForUser(user.id, body.caseId);
     }
     return this.conversationsService.create(body, user.id);
   }

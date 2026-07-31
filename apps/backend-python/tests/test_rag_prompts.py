@@ -73,12 +73,29 @@ def test_evidence_answer_prompt_enforces_accepted_evidence_only():
     assert "overrides the generic RAG style reminder" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "Based on the snippets" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "Do not mention snippets, provided evidence, accepted evidence" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "complete but focused level of detail" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Do not impose a fixed sentence, paragraph, or bullet limit" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "distinguish items that are always required from items that are conditional" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Do not collapse several distinct supported documents" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "Return clean GitHub-Flavored Markdown" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "each item on its own line using standard Markdown `- ` syntax" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "never use inline bullet glyphs such as `•`" in EVIDENCE_ANSWER_SYSTEM_PROMPT
+    assert "without wrapping the answer in a code fence" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "<accepted_evidence>" in prompt
     assert "Applicants must provide document A." in prompt
     assert "delete every claim that is not explicitly supported" in prompt
     assert "natural, direct, user-facing style" in EVIDENCE_ANSWER_SYSTEM_PROMPT
     assert "Write the final answer" in prompt
     assert "Start with a direct answer to the user's exact question" in prompt
+    assert "Match the amount of detail to the task rather than a fixed length" in prompt
+    assert "include every material relevant item explicitly supported by accepted evidence" in prompt
+    assert "preserve that distinction instead of replacing the conditional list with a generic caveat" in prompt
+    assert "Format the answer as clean Markdown" in prompt
+    assert "every list item on a separate line beginning with `- `" in prompt
+    assert "Do not use inline `•` characters" in prompt
+    assert "## Always required" in prompt
+    assert "## Depending on your circumstances" in prompt
+    assert "Never format a list as `* first item * second item`" in prompt
     assert "put the supported conclusion, amount, or time-frame first" in prompt
     assert "Mention uncovered points only when the user asked for them" in prompt
     assert "Do not use the user question, task frame, route id, retrieval target" in prompt

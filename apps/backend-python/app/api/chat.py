@@ -1,17 +1,41 @@
+import asyncio
+from contextlib import suppress
+import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.memory.conversation_memory import InvalidConversationIdError, ConversationNotFoundError
-from app.core.agent_v2.service import get_agent_v2_service
+from app.core.agent_core.service import get_agent_core_service
+from app.core.agent_core.runtime.events import (
+    AgentRunEventEmitter,
+    bind_agent_event_emitter,
+    get_public_event_store,
+)
 from app.core.llm.service import get_llm_service
 from app.core.rag.service import get_rag_service
 from app.database import get_db
-from app.schemas.chat import ChatRequest, ChatResponse, RAGQueryRequest, RAGQueryResponse
+from app.schemas.agent_events import (
+    PublicErrorEvent,
+    PublicFinalEvent,
+    PublicThinkingEvent,
+    PublicRunErrorCode,
+    PublicRunErrorStatus,
+    public_agent_event_payload,
+)
+from app.schemas.chat import (
+    AgenticQueryRequest,
+    ChatRequest,
+    ChatResponse,
+    RAGQueryRequest,
+    RAGQueryResponse,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["Chat"])
+PUBLIC_THINKING_DELTA_INTERVAL_SECONDS = 0.035
 
 
 @router.post("/simple", response_model=ChatResponse)
@@ -41,6 +65,7 @@ async def rag_query(request: RAGQueryRequest, db: Session = Depends(get_db)):
             known_facts=request.known_facts,
             prior_intent=request.prior_intent,
             system_prompt=request.system_prompt,
+            run_id=request.run_id,
         )
     except Exception as exc:
         logger.exception("RAG query failed")
@@ -48,20 +73,17 @@ async def rag_query(request: RAGQueryRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/agentic", response_model=RAGQueryResponse)
-async def agentic_query(request: RAGQueryRequest, db: Session = Depends(get_db)):
+async def agentic_query(request: AgenticQueryRequest, db: Session = Depends(get_db)):
     try:
-        agent_service = get_agent_v2_service()
+        agent_service = get_agent_core_service()
         response = await agent_service.query(
             db=db,
             question=request.question,
-            top_k=request.top_k,
             knowledge_base_id=request.knowledge_base_id,
             conversation_id=request.conversation_id,
             user_id=request.user_id,
-            category=request.category,
-            known_facts=request.known_facts,
-            prior_intent=request.prior_intent,
-            system_prompt=request.system_prompt,
+            case_id=request.case_id,
+            run_id=request.run_id,
         )
         db.commit()
         return response
@@ -71,10 +93,150 @@ async def agentic_query(request: RAGQueryRequest, db: Session = Depends(get_db))
     except ConversationNotFoundError as exc:
         db.rollback()
         raise HTTPException(status_code=404, detail="Conversation not found") from exc
+    except asyncio.TimeoutError as exc:
+        db.rollback()
+        raise HTTPException(status_code=504, detail="Agent run timed out") from exc
     except Exception as exc:
         db.rollback()
         logger.exception("Agentic query failed")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/agentic/stream")
+async def agentic_query_stream(
+    request: AgenticQueryRequest,
+    db: Session = Depends(get_db),
+):
+    return StreamingResponse(
+        _stream_agentic_query(request=request, db=db),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
+    emitter = AgentRunEventEmitter(
+        run_id=request.run_id,
+        store=get_public_event_store(),
+    )
+    agent_service = get_agent_core_service()
+    replay_events = emitter.replay()
+    replay_is_terminal = bool(
+        replay_events
+        and isinstance(replay_events[-1], (PublicFinalEvent, PublicErrorEvent))
+    )
+
+    if replay_is_terminal:
+        for event in replay_events:
+            payload = json.dumps(
+                public_agent_event_payload(event),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            yield f"id: {event.sequence}\ndata: {payload}\n\n"
+        return
+
+    transport_closed = False
+
+    async def run_agent() -> None:
+        if not replay_events:
+            emitter.emit_run_started()
+        else:
+            emitter.emit_status(
+                phase="planning",
+                label="Resuming the interrupted request",
+            )
+        with bind_agent_event_emitter(emitter):
+            try:
+                response = await agent_service.query(
+                    db=db,
+                    question=request.question,
+                    knowledge_base_id=request.knowledge_base_id,
+                    conversation_id=request.conversation_id,
+                    user_id=request.user_id,
+                    case_id=request.case_id,
+                    run_id=emitter.run_id,
+                )
+                db.commit()
+            except asyncio.CancelledError:
+                db.rollback()
+                if not transport_closed:
+                    emitter.emit_error(
+                        status=PublicRunErrorStatus.CANCELLED,
+                        code=PublicRunErrorCode.CANCELLED,
+                        message="The request was cancelled.",
+                        retryable=True,
+                    )
+                raise
+            except InvalidConversationIdError:
+                db.rollback()
+                emitter.emit_error(
+                    status=PublicRunErrorStatus.FAILED,
+                    code=PublicRunErrorCode.INTERNAL_ERROR,
+                    message="The conversation identifier is invalid.",
+                    retryable=False,
+                )
+            except ConversationNotFoundError:
+                db.rollback()
+                emitter.emit_error(
+                    status=PublicRunErrorStatus.FAILED,
+                    code=PublicRunErrorCode.INTERNAL_ERROR,
+                    message="The conversation could not be found.",
+                    retryable=False,
+                )
+            except asyncio.TimeoutError:
+                db.rollback()
+                emitter.emit_error(
+                    status=PublicRunErrorStatus.TIMED_OUT,
+                    code=PublicRunErrorCode.TIMEOUT,
+                    message="The assistant took too long to complete this request.",
+                    retryable=True,
+                )
+            except Exception:
+                db.rollback()
+                logger.exception("Agentic stream failed")
+                emitter.emit_error(
+                    status=PublicRunErrorStatus.FAILED,
+                    code=PublicRunErrorCode.INTERNAL_ERROR,
+                    message="The assistant could not complete this request.",
+                    retryable=True,
+                )
+            else:
+                emitter.emit_verified_answer_stream(response)
+
+    task = asyncio.create_task(run_agent())
+    try:
+        for event in replay_events:
+            payload = json.dumps(
+                public_agent_event_payload(event),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            yield f"id: {event.sequence}\ndata: {payload}\n\n"
+        while True:
+            event = await emitter.next_event()
+            payload = json.dumps(
+                public_agent_event_payload(event),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            yield f"id: {event.sequence}\ndata: {payload}\n\n"
+            if (
+                isinstance(event, PublicThinkingEvent)
+                and event.type == "thinking.delta"
+            ):
+                await asyncio.sleep(PUBLIC_THINKING_DELTA_INTERVAL_SECONDS)
+            if isinstance(event, (PublicFinalEvent, PublicErrorEvent)):
+                break
+    finally:
+        if not task.done():
+            transport_closed = True
+            task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 @router.post("/query", response_model=RAGQueryResponse)

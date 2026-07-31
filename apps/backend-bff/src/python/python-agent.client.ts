@@ -3,6 +3,7 @@ import { PythonBackendClient, PythonRequestOptions } from './python-backend.clie
 import { PythonAgenticRequest } from './dto/python-agentic-request.dto';
 import { PythonAgenticResponse } from './dto/python-agentic-response.dto';
 import { PythonAgentStreamEvent } from './dto/python-stream-event.dto';
+import { parsePublicAgentEvent } from './public-agent-event.parser';
 
 @Injectable()
 export class PythonAgentClient {
@@ -19,14 +20,17 @@ export class PythonAgentClient {
     );
   }
 
-  streamAgentic(
+  async *streamAgentic(
     payload: PythonAgenticRequest,
     options: PythonRequestOptions = {},
   ): AsyncGenerator<PythonAgentStreamEvent> {
-    return this.pythonBackend.stream<PythonAgentStreamEvent>(
+    const events = this.pythonBackend.stream<unknown>(
       '/api/chat/agentic/stream',
       payload,
       options,
     );
+    for await (const event of events) {
+      yield parsePublicAgentEvent(event);
+    }
   }
 }

@@ -1,0 +1,44 @@
+/* Keep every product scroll surface visually consistent across browsers. */
+:root,
+:root * {
+  scrollbar-color: rgba(87, 116, 151, 0.58) transparent;
+  scrollbar-width: thin;
+}
+
+:root::-webkit-scrollbar,
+:root *::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+:root::-webkit-scrollbar-track,
+:root *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root::-webkit-scrollbar-thumb,
+:root *::-webkit-scrollbar-thumb {
+  min-height: 44px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(87, 116, 151, 0.58);
+  background-clip: padding-box;
+}
+
+:root::-webkit-scrollbar-thumb:hover,
+:root *::-webkit-scrollbar-thumb:hover {
+  background: rgba(54, 89, 130, 0.76);
+  background-clip: padding-box;
+}
+
+:root::-webkit-scrollbar-button,
+:root *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+:root::-webkit-scrollbar-corner,
+:root *::-webkit-scrollbar-corner {
+  background: transparent;
+}

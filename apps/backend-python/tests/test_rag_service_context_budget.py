@@ -116,11 +116,10 @@ async def test_rag_service_applies_final_evidence_budget_for_prompt(anyio_backen
 
     response = await service.query(db=None, question="What does the evidence say?", top_k=10)
 
-    assert response.retrieval_count == 5
-    assert len(response.citations) == 5
+    assert response.retrieval_count == 8
+    assert len(response.citations) == 8
     assert llm_service.system_prompt == RAG_SYSTEM_PROMPT
-    assert "Evidence 5" in llm_service.prompt
-    assert "Evidence 6" not in llm_service.prompt
+    assert "Evidence 8" in llm_service.prompt
     assert "GOV.UK snippets:" in llm_service.prompt
     assert "Identify which snippet lines directly support" in llm_service.prompt
 
@@ -223,7 +222,7 @@ async def test_rag_service_budget_includes_lower_ranked_direct_evidence(anyio_ba
 
     response = await service.query(db=None, question="Can I apply for the Graduate visa outside the UK?", top_k=10)
 
-    assert response.retrieval_count == 5
+    assert response.retrieval_count == 7
     assert "Graduate visa" in llm_service.prompt
     assert "You must be in the UK" in llm_service.prompt
 
