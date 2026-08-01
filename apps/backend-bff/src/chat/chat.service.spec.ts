@@ -12,8 +12,8 @@ describe('ChatService', () => {
     const monitoring = new TrafficMonitoringService();
     const cases = new CasesService();
     const auditLog = new AuditLogService();
-    const conversation = conversations.create();
-    conversations.saveAgenticExchange({
+    const conversation = await conversations.create();
+    await conversations.saveAgenticExchange({
       requestedConversationId: conversation.id,
       request: { question: 'first question' },
       response: {
@@ -80,7 +80,7 @@ describe('ChatService', () => {
       expect.any(Object),
     );
     expect(response.conversationId).toBe(conversation.id);
-    expect(conversations.getMessages(conversation.id)).toHaveLength(4);
+    expect(await conversations.getMessages(conversation.id)).toHaveLength(4);
     expect(monitoring.snapshot().chat).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ status: 'started', count: 1 }),
@@ -89,13 +89,13 @@ describe('ChatService', () => {
     );
   });
 
-  it('merges authorized case facts into the Python request and syncs extracted facts back', async () => {
+  it('passes only the authorized case scope and syncs extracted facts back', async () => {
     const conversations = new ConversationsService();
     const monitoring = new TrafficMonitoringService();
     const cases = new CasesService();
     const auditLog = new AuditLogService();
     const user = { id: 'user-1', roles: ['user' as const] };
-    const visaCase = cases.create(user.id, {
+    const visaCase = await cases.create(user.id, {
       route: 'Student',
       nationality: 'India',
       knownFacts: { location: 'UK' },
@@ -135,7 +135,6 @@ describe('ChatService', () => {
       {
         question: 'Can I switch?',
         caseId: visaCase.id,
-        known_facts: { location: 'London' },
       },
       { user },
     );
@@ -143,15 +142,17 @@ describe('ChatService', () => {
     expect(pythonAgentClient.agentic).toHaveBeenCalledWith(
       expect.objectContaining({
         user_id: user.id,
-        known_facts: expect.objectContaining({
-          route: 'Student',
-          nationality: 'India',
-          location: 'London',
-        }),
+        case_id: visaCase.id,
       }),
       expect.any(Object),
     );
-    expect(cases.getForUser(user.id, visaCase.id).missingFacts).toEqual([
+    const pythonRequest = (
+      pythonAgentClient.agentic as jest.Mock
+    ).mock.calls[0][0] as Record<string, unknown>;
+    expect(pythonRequest).not.toHaveProperty('known_facts');
+    expect(pythonRequest).not.toHaveProperty('category');
+    expect(pythonRequest).not.toHaveProperty('top_k');
+    expect((await cases.getForUser(user.id, visaCase.id)).missingFacts).toEqual([
       'current leave expiry',
     ]);
     expect(auditLog.list()).toEqual(
@@ -167,9 +168,9 @@ describe('ChatService', () => {
     const cases = new CasesService();
     const auditLog = new AuditLogService();
     const user = { id: 'user-1', roles: ['user' as const] };
-    const firstCase = cases.create(user.id, { route: 'Student' });
-    const secondCase = cases.create(user.id, { route: 'Family' });
-    const conversation = conversations.create({ caseId: firstCase.id }, user.id);
+    const firstCase = await cases.create(user.id, { route: 'Student' });
+    const secondCase = await cases.create(user.id, { route: 'Family' });
+    const conversation = await conversations.create({ caseId: firstCase.id }, user.id);
     const pythonAgentClient = {
       agentic: jest.fn(),
     } as unknown as PythonAgentClient;
@@ -190,5 +191,217 @@ describe('ChatService', () => {
       response: expect.objectContaining({ code: 'conversation_case_mismatch' }),
     });
     expect(pythonAgentClient.agentic).not.toHaveBeenCalled();
+  });
+
+  it('relays validated events, maps the final response, and stores the exchange before final', async () => {
+    const conversations = new ConversationsService();
+    const monitoring = new TrafficMonitoringService();
+    const cases = new CasesService();
+    const auditLog = new AuditLogService();
+    const stream = (async function* () {
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'run-1',
+        sequence: 0,
+        timestamp: '2026-07-23T12:00:00.000Z',
+        type: 'run_started' as const,
+        label: 'Working on your question',
+      };
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'run-1',
+        sequence: 1,
+        timestamp: '2026-07-23T12:00:01.000Z',
+        type: 'activity' as const,
+        activityId: 'tool-1',
+        kind: 'tool' as const,
+        name: 'route_search' as const,
+        status: 'completed' as const,
+        label: 'Relevant GOV.UK guidance was checked',
+      };
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'run-1',
+        sequence: 2,
+        timestamp: '2026-07-23T12:00:02.000Z',
+        type: 'final' as const,
+        response: {
+          question: 'Can I apply?',
+          answer: 'Check the current route requirements.',
+          citations: [],
+          retrieval_count: 1,
+          conversation_id: '55555555-5555-4555-8555-555555555555',
+          agent_state: {
+            needs_clarification: false,
+            selected_categories: ['work-visas'],
+            selected_topics: [],
+            extracted_facts: {},
+            missing_facts: [],
+            asked_missing_facts: [],
+            verification_checks: [],
+            unsupported_claims: [],
+            retry_count: 0,
+            revision_count: 0,
+            run_trace: { private: 'must not be relayed' },
+            node_traces: [{ private: 'must not be relayed' }],
+          },
+        },
+      };
+    })();
+    const pythonAgentClient = {
+      streamAgentic: jest.fn().mockReturnValue(stream),
+    } as unknown as PythonAgentClient;
+    const service = new ChatService(
+      pythonAgentClient,
+      new ChatResponseMapper(),
+      conversations,
+      monitoring,
+      cases,
+      auditLog,
+    );
+
+    const events = [];
+    for await (const event of service.streamAgentic({
+      question: 'Can I apply?',
+    })) {
+      events.push(event);
+    }
+
+    expect(events.map((event) => event.type)).toEqual([
+      'run_started',
+      'activity',
+      'final',
+    ]);
+    const final = events[2];
+    expect(final).toMatchObject({
+      type: 'final',
+      response: {
+        answer: 'Check the current route requirements.',
+        retrievalCount: 1,
+      },
+    });
+    expect(final).not.toHaveProperty('response.agentState.runTrace');
+    expect(final).not.toHaveProperty('response.agentState.nodeTraces');
+    const conversationId =
+      final?.type === 'final' ? final.response.conversationId : undefined;
+    expect(conversationId).toBeDefined();
+    expect(await conversations.getMessages(conversationId!)).toHaveLength(2);
+    expect(monitoring.snapshot().chat).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'started', count: 1 }),
+        expect.objectContaining({ status: 'completed', count: 1 }),
+      ]),
+    );
+  });
+
+  it('rejects a sequence gap and returns a safe upstream error', async () => {
+    const conversations = new ConversationsService();
+    const monitoring = new TrafficMonitoringService();
+    const stream = (async function* () {
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'run-1',
+        sequence: 0,
+        timestamp: '2026-07-23T12:00:00.000Z',
+        type: 'run_started' as const,
+        label: 'Working on your question',
+      };
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'run-1',
+        sequence: 2,
+        timestamp: '2026-07-23T12:00:01.000Z',
+        type: 'activity' as const,
+        activityId: 'stage-1',
+        kind: 'stage' as const,
+        name: 'understanding_question' as const,
+        status: 'started' as const,
+        label: 'Understanding your question',
+      };
+    })();
+    const service = new ChatService(
+      { streamAgentic: jest.fn().mockReturnValue(stream) } as unknown as PythonAgentClient,
+      new ChatResponseMapper(),
+      conversations,
+      monitoring,
+      new CasesService(),
+      new AuditLogService(),
+    );
+
+    const events = [];
+    for await (const event of service.streamAgentic({ question: 'Hello' })) {
+      events.push(event);
+    }
+
+    expect(events.map((event) => event.type)).toEqual([
+      'run_started',
+      'error',
+    ]);
+    expect(events[1]).toMatchObject({
+      sequence: 1,
+      type: 'error',
+      error: {
+        status: 'failed',
+        code: 'upstream_error',
+        retryable: true,
+      },
+    });
+    expect(monitoring.snapshot().chat).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'upstream_error', count: 1 }),
+      ]),
+    );
+  });
+
+  it('preserves a valid Python terminal error without storing an exchange', async () => {
+    const conversations = new ConversationsService();
+    const monitoring = new TrafficMonitoringService();
+    const stream = (async function* () {
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'run-1',
+        sequence: 0,
+        timestamp: '2026-07-23T12:00:00.000Z',
+        type: 'run_started' as const,
+        label: 'Working on your question',
+      };
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'run-1',
+        sequence: 1,
+        timestamp: '2026-07-23T12:00:01.000Z',
+        type: 'error' as const,
+        error: {
+          status: 'timed_out' as const,
+          code: 'timeout' as const,
+          message: 'The request timed out.',
+          retryable: true,
+        },
+      };
+    })();
+    const service = new ChatService(
+      { streamAgentic: jest.fn().mockReturnValue(stream) } as unknown as PythonAgentClient,
+      new ChatResponseMapper(),
+      conversations,
+      monitoring,
+      new CasesService(),
+      new AuditLogService(),
+    );
+
+    const events = [];
+    for await (const event of service.streamAgentic({ question: 'Hello' })) {
+      events.push(event);
+    }
+
+    expect(events[1]).toMatchObject({
+      type: 'error',
+      error: { code: 'timeout' },
+    });
+    expect((await conversations.list()).total).toBe(0);
+    expect(monitoring.snapshot().chat).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'timeout', count: 1 }),
+      ]),
+    );
   });
 });

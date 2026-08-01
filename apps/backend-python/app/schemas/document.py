@@ -14,7 +14,13 @@ class SourceDocumentResponse(BaseModel):
     subcategory: str | None = None
     page_type: str | None = None
     content_hash: str
+    last_crawled_at: datetime | None = None
+    last_updated_at: datetime | None = None
     created_at: datetime
+
+
+class SourceDocumentDetailResponse(SourceDocumentResponse):
+    content: str
 
 
 class SourceDocumentListResponse(BaseModel):

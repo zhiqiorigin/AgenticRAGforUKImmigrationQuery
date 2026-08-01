@@ -351,8 +351,8 @@ def test_retrieval_pipeline_uses_explicit_bounded_stage_limits():
 
     assert config.vector_candidate_limit == 30
     assert config.bm25_candidate_limit == 40
-    assert config.rerank_limit == 8
-    assert config.evidence_limit == 5
+    assert config.rerank_limit == 5
+    assert config.evidence_limit == 8
 
 
 def test_retrieval_profile_limits_override_default_stage_limits():

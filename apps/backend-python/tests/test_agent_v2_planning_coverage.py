@@ -1585,10 +1585,16 @@ def test_evidence_review_limits_accepted_citations_and_coverage():
         "source-3",
         "source-4",
         "source-5",
+        "source-6",
+        "source-7",
     ]
-    assert {item.source_id for item in rejected_after_limit} >= {"rejected", "source-6", "source-7"}
-    assert coverage_after_limit == {"point-1": ["source-1", "source-2", "source-3", "source-4", "source-5"]}
-    assert uncovered == ["point-2", "point-3"]
+    assert {item.source_id for item in rejected_after_limit} == {"rejected"}
+    assert coverage_after_limit == {
+        "point-1": ["source-1", "source-2", "source-3", "source-4", "source-5"],
+        "point-2": ["source-6"],
+        "point-3": ["source-7"],
+    }
+    assert uncovered == []
 
 
 def test_critic_accepts_high_risk_first_sentence_that_follows_evidence_wording():

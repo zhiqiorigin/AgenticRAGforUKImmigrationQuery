@@ -1,8 +1,8 @@
 from app.config import settings
 from app.core.llm.interfaces import LLMProvider
-from app.core.llm.providers.deepseek_provider import DeepSeekProvider
-from app.core.llm.providers.ollama_provider import OllamaProvider
-from app.core.llm.providers.openai_provider import OpenAIProvider
+from app.core.model_providers.adapters.deepseek_chat import DeepSeekProvider
+from app.core.model_providers.adapters.ollama_chat import OllamaProvider
+from app.core.model_providers.adapters.openai_chat import OpenAIProvider
 
 
 class LLMFactory:

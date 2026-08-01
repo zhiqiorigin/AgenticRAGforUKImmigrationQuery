@@ -34,6 +34,7 @@ class AgentV2GraphState(TypedDict, total=False):
     system_prompt: str | None
     asked_missing_facts: list[str]
     asked_missing_fact_keys: list[str]
+    conversation_memory: dict[str, Any]
     messages: Annotated[list[AnyMessage], add_messages]
     agent_io: Annotated[list[AgentIORecord], operator.add]
     query_plan: QueryPlan

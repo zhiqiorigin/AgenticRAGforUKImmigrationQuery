@@ -1,5 +1,5 @@
 from functools import lru_cache
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -22,6 +22,16 @@ class LLMService:
 
     async def generate(self, prompt: str, system_prompt: str | None = None) -> str:
         return await self._provider.generate(prompt=prompt, system_prompt=system_prompt)
+
+    def astream_generate(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+    ) -> AsyncIterator[str]:
+        return self._provider.astream_generate(
+            prompt=prompt,
+            system_prompt=system_prompt,
+        )
 
     async def ainvoke(
         self,

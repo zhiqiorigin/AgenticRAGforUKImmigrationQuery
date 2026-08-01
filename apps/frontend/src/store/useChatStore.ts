@@ -1,19 +1,18 @@
 import { create } from 'zustand'
-import { getBffMetrics, queryVisaAssistant, streamVisaAssistant, type ApiError } from '../api'
-import type { ChatMode, ConversationContext, Message, MetricsSnapshot, QueryResponse } from '../types/api'
+import { queryVisaAssistant, streamVisaAssistant, type ApiError } from '../api'
+import type { AgentRun, ChatMode, ConversationContext, Message, QueryResponse } from '../types/api'
 import { useConversationStore } from './useConversationStore'
 import { useApplicationStore } from './useApplicationStore'
+import { applyPublicAgentEvent, finishAgentRun } from '../features/chat/agentRun'
 
 type ChatState = {
   mode: ChatMode
   input: string
   isStreaming: boolean
   error: string | null
-  metrics: MetricsSnapshot | null
   abortController?: AbortController
   setMode: (mode: ChatMode) => void
   setInput: (input: string) => void
-  refreshMetrics: () => Promise<void>
   submitQuestion: (input: { conversationId: string; caseId?: string; question: string; context: ConversationContext }) => Promise<void>
   stopStreaming: () => void
   clearError: () => void
@@ -42,18 +41,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   input: '',
   isStreaming: false,
   error: null,
-  metrics: null,
   abortController: undefined,
   setMode: (mode) => set({ mode }),
   setInput: (input) => set({ input }),
   clearError: () => set({ error: null }),
-  refreshMetrics: async () => {
-    try {
-      set({ metrics: await getBffMetrics() })
-    } catch {
-      set({ metrics: null })
-    }
-  },
   stopStreaming: () => {
     get().abortController?.abort()
     set({ isStreaming: false, abortController: undefined })
@@ -65,18 +56,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const mode = get().mode
     const controller = new AbortController()
     const assistantMessageId = crypto.randomUUID()
+    const runId = crypto.randomUUID()
     const conversationStore = useConversationStore.getState()
+    const submittedAt = new Date().toISOString()
 
     const userMessage: Message = {
       id: crypto.randomUUID(),
       role: 'user',
       text: trimmed,
+      createdAt: submittedAt,
       status: 'completed',
     }
     const assistantMessage: Message = {
       id: assistantMessageId,
       role: 'assistant',
       text: '',
+      createdAt: submittedAt,
       status: 'streaming',
     }
 
@@ -87,6 +82,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let streamedText = ''
     let finalResponseReceived = false
     let streamError: ApiError | null = null
+    let agentRun: AgentRun | undefined
 
     try {
       await streamVisaAssistant({
@@ -94,9 +90,75 @@ export const useChatStore = create<ChatState>((set, get) => ({
         question: trimmed,
         context,
         caseId,
+        runId,
         signal: controller.signal,
         onEvent: (event) => {
           if (controller.signal.aborted) return
+
+          if ('schemaVersion' in event) {
+            if (
+              agentRun
+              && agentRun.runId === event.runId
+              && event.sequence <= agentRun.lastSequence
+            ) {
+              return
+            }
+            agentRun = applyPublicAgentEvent(agentRun, event)
+
+            if (event.type === 'answer_delta') {
+              if (typeof event.offset === 'number') {
+                if (event.offset > streamedText.length) {
+                  return
+                }
+                const existing = streamedText.slice(
+                  event.offset,
+                  event.offset + event.delta.length,
+                )
+                if (existing !== event.delta) {
+                  streamedText = `${streamedText.slice(0, event.offset)}${event.delta}`
+                }
+              } else {
+                streamedText += event.delta
+              }
+              conversationStore.updateMessage(conversationId, assistantMessageId, {
+                text: streamedText,
+                agentRun,
+              })
+              return
+            }
+
+            if (event.type === 'final') {
+              finalResponseReceived = true
+              conversationStore.updateMessage(conversationId, assistantMessageId, {
+                text: event.response.answer,
+                response: event.response,
+                status: 'completed',
+                agentRun,
+              })
+              conversationStore.updateContext(conversationId, getAgentContext(event.response))
+              proposeApplicationChanges(event.response, conversationId, assistantMessageId)
+              return
+            }
+
+            if (event.type === 'error') {
+              streamError = {
+                type: 'server',
+                message: event.error.message,
+                code: event.error.code,
+                detail: event.error,
+              }
+              conversationStore.updateMessage(conversationId, assistantMessageId, {
+                status: event.error.status === 'cancelled' ? 'cancelled' : 'failed',
+                error: event.error.message,
+                agentRun,
+              })
+              set({ error: event.error.message })
+              return
+            }
+
+            conversationStore.updateMessage(conversationId, assistantMessageId, { agentRun })
+            return
+          }
 
           if (event.type === 'progress') {
             conversationStore.updateMessage(conversationId, assistantMessageId, {
@@ -115,10 +177,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
           if (event.type === 'final') {
             finalResponseReceived = true
+            agentRun = finishAgentRun(agentRun, 'completed', 'Answer ready')
             conversationStore.updateMessage(conversationId, assistantMessageId, {
               text: event.response.answer,
               response: event.response,
               status: 'completed',
+              agentRun,
               progress: {
                 stage: 'completed',
                 label: 'Completed',
@@ -149,12 +213,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
           question: trimmed,
           context,
           caseId,
+          runId,
           signal: controller.signal,
         })
         conversationStore.updateMessage(conversationId, assistantMessageId, {
           text: response.answer,
           response,
           status: 'completed',
+          agentRun: finishAgentRun(agentRun, 'completed', 'Answer ready'),
           progress: {
             stage: 'completed',
             label: 'Completed',
@@ -163,7 +229,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         conversationStore.updateContext(conversationId, getAgentContext(response))
         proposeApplicationChanges(response, conversationId, assistantMessageId)
       } else if (!finalResponseReceived) {
-        conversationStore.updateMessage(conversationId, assistantMessageId, { status: 'completed' })
+        agentRun = finishAgentRun(agentRun, 'completed', 'Answer ready')
+        conversationStore.updateMessage(conversationId, assistantMessageId, {
+          status: 'completed',
+          agentRun,
+        })
       }
     } catch (cause) {
       if (!controller.signal.aborted && !streamedText && !streamError) {
@@ -173,12 +243,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
             question: trimmed,
             context,
             caseId,
+            runId,
             signal: controller.signal,
           })
           conversationStore.updateMessage(conversationId, assistantMessageId, {
             text: response.answer,
             response,
             status: 'completed',
+            agentRun: finishAgentRun(agentRun, 'completed', 'Answer ready'),
             progress: {
               stage: 'completed',
               label: 'Completed',
@@ -199,14 +271,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
 
       const message = controller.signal.aborted ? 'Generation stopped' : (cause as ApiError).message ?? 'Request failed'
+      if (!agentRun || agentRun.status === 'running') {
+        agentRun = finishAgentRun(
+          agentRun,
+          controller.signal.aborted ? 'cancelled' : 'failed',
+          message,
+        )
+      }
       conversationStore.updateMessage(conversationId, assistantMessageId, {
         status: controller.signal.aborted ? 'cancelled' : 'failed',
         error: message,
+        agentRun,
       })
       set({ error: message })
     } finally {
       set({ isStreaming: false, abortController: undefined })
-      void get().refreshMetrics()
     }
   },
 }))

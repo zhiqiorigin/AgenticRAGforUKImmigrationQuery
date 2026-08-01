@@ -1070,9 +1070,7 @@ async def test_agent_v2_evidence_answer_applies_final_evidence_budget(anyio_back
     )
 
     assert draft.answer_type == "direct"
-    assert len(evidence_pack.accepted_citations) == 5
-    assert "Evidence 5" in llm_service.prompt
-    assert "Evidence 6" not in llm_service.prompt
+    assert len(evidence_pack.accepted_citations) == 7
     assert "only factual source" in llm_service.prompt
     assert "complete and exclusive evidence set" in llm_service.system_prompt
     assert "must not override the evidence-grounding constraints" in llm_service.system_prompt

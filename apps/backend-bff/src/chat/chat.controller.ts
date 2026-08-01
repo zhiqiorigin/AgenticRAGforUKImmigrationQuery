@@ -5,24 +5,21 @@ import {
   HttpStatus,
   Logger,
   Post,
-  Req,
   Res,
 } from '@nestjs/common';
-import type { Request, Response } from 'express';
+import type { Response } from 'express';
+import { CurrentUserContext } from '../auth/decorators/current-user.decorator';
+import type { CurrentUser } from '../auth/types/current-user.type';
 import { TrafficMonitoringService } from '../monitoring/traffic-monitoring.service';
 import { ChatService } from './chat.service';
 import { AgenticChatRequestDto } from './dto/chat-request.dto';
 import { AgenticChatResponseDto } from './dto/chat-response.dto';
-import {
-  ChatStreamErrorEventDto,
-  ChatStreamEventDto,
-} from './dto/chat-stream-event.dto';
-import { CurrentUserContext } from '../auth/decorators/current-user.decorator';
-import type { CurrentUser } from '../auth/types/current-user.type';
+import { ChatStreamEventDto } from './dto/chat-stream-event.dto';
 
 @Controller('chat')
 export class ChatController {
   private readonly logger = new Logger(ChatController.name);
+  private readonly heartbeatIntervalMs = 10_000;
 
   constructor(
     private readonly chatService: ChatService,
@@ -42,14 +39,13 @@ export class ChatController {
   async streamAgentic(
     @Body() body: AgenticChatRequestDto,
     @CurrentUserContext() user: CurrentUser,
-    @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
     const controller = new AbortController();
     let clientDisconnected = false;
     let completed = false;
 
-    request.on('close', () => {
+    response.on('close', () => {
       if (!completed) {
         clientDisconnected = true;
         this.monitoring.recordChatLifecycle('client_disconnect');
@@ -58,76 +54,35 @@ export class ChatController {
     });
 
     this.prepareSse(response);
-    this.writeEvent(response, {
-      type: 'progress',
-      stage: 'queued',
-      label: 'Request accepted',
-    });
+    const heartbeat = setInterval(() => {
+      if (!clientDisconnected && !response.writableEnded) {
+        response.write(': heartbeat\n\n');
+        (response as Response & { flush?: () => void }).flush?.();
+      }
+    }, this.heartbeatIntervalMs);
 
     try {
-      this.writeEvent(response, {
-        type: 'progress',
-        stage: 'understanding_question',
-        label: 'Understanding the question',
-      });
-      this.writeEvent(response, {
-        type: 'progress',
-        stage: 'retrieving_evidence',
-        label: 'Retrieving GOV.UK evidence',
-      });
-
-      const result = await this.chatService.agentic(body, {
+      for await (const event of this.chatService.streamAgentic(body, {
         user,
         signal: controller.signal,
-      });
-
-      if (clientDisconnected) {
-        return;
-      }
-
-      this.writeEvent(response, {
-        type: 'progress',
-        stage: 'reviewing_evidence',
-        label: 'Reviewing evidence',
-      });
-      this.writeEvent(response, {
-        type: 'progress',
-        stage: 'generating_answer',
-        label: 'Generating answer',
-      });
-
-      for (const delta of this.chunkAnswer(result.answer)) {
+      })) {
         if (clientDisconnected) {
-          return;
+          break;
         }
-        this.writeEvent(response, { type: 'message_delta', delta });
+        this.writeEvent(response, event);
       }
-
-      this.writeEvent(response, {
-        type: 'progress',
-        stage: 'checking_answer',
-        label: 'Checking answer',
-      });
-      this.writeEvent(response, {
-        type: 'progress',
-        stage: 'preparing_citations',
-        label: 'Preparing citations',
-      });
-      this.writeEvent(response, { type: 'final', response: result });
-      this.writeEvent(response, {
-        type: 'progress',
-        stage: 'completed',
-        label: 'Completed',
-      });
-      this.writeEvent(response, { type: 'done' });
     } catch (error) {
-      if (!clientDisconnected) {
-        this.writeEvent(response, this.toStreamError(error));
-        this.writeEvent(response, { type: 'done' });
-      }
+      this.logger.warn(
+        `Chat stream relay failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
     } finally {
+      clearInterval(heartbeat);
       completed = true;
-      response.end();
+      if (!response.writableEnded) {
+        response.end();
+      }
     }
   }
 
@@ -136,62 +91,14 @@ export class ChatController {
     response.setHeader('content-type', 'text/event-stream; charset=utf-8');
     response.setHeader('cache-control', 'no-cache, no-transform');
     response.setHeader('connection', 'keep-alive');
+    response.setHeader('x-accel-buffering', 'no');
     response.flushHeaders?.();
+    response.write(': connected\n\n');
+    (response as Response & { flush?: () => void }).flush?.();
   }
 
   private writeEvent(response: Response, event: ChatStreamEventDto): void {
-    response.write(`data: ${JSON.stringify(event)}\n\n`);
-  }
-
-  private chunkAnswer(answer: string): string[] {
-    const chunkSize = 80;
-    const chunks: string[] = [];
-    for (let index = 0; index < answer.length; index += chunkSize) {
-      chunks.push(answer.slice(index, index + chunkSize));
-    }
-    return chunks.length ? chunks : [''];
-  }
-
-  private toStreamError(error: unknown): ChatStreamErrorEventDto {
-    const statusCode =
-      typeof (error as { getStatus?: () => number })?.getStatus === 'function'
-        ? (error as { getStatus: () => number }).getStatus()
-        : undefined;
-    const response =
-      typeof (error as { getResponse?: () => unknown })?.getResponse ===
-      'function'
-        ? (error as { getResponse: () => unknown }).getResponse()
-        : undefined;
-    const responseCode =
-      response && typeof response === 'object' && 'code' in response
-        ? String((response as { code: unknown }).code)
-        : undefined;
-
-    const code =
-      responseCode === 'timeout' ||
-      responseCode === 'cancelled' ||
-      responseCode === 'upstream_error'
-        ? responseCode
-        : statusCode === HttpStatus.GATEWAY_TIMEOUT
-          ? 'timeout'
-          : 'internal_error';
-
-    const message =
-      response && typeof response === 'object' && 'message' in response
-        ? String((response as { message: unknown }).message)
-        : error instanceof Error
-          ? error.message
-          : 'Chat stream failed';
-
-    this.logger.warn(`Chat stream failed: ${message}`);
-
-    return {
-      type: 'error',
-      error: {
-        code,
-        message,
-        statusCode,
-      },
-    };
+    response.write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
+    (response as Response & { flush?: () => void }).flush?.();
   }
 }

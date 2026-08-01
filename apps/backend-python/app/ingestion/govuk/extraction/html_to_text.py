@@ -289,7 +289,6 @@ def _clean_markdown_blocks(blocks: Iterable[str]) -> str:
 
         current_is_list = _is_list_line(line)
         current_is_table = _is_table_line(line)
-        current_is_heading = line.startswith("#")
         if cleaned_blocks and not (current_is_list or (current_is_table and previous_was_table)):
             cleaned_blocks.append("")
 
@@ -416,19 +415,23 @@ def apply_topic_override(record: dict, category_info: dict) -> dict:
     if not detected_topic:
         return clean_category_info
 
-    category_id = clean_category_info.get("category_id")
-    category_name = clean_category_info.get("category_name")
-    category_path = [detected_topic["topic_name"]]
-    category_path_ids = [detected_topic["topic_id"]]
-    if category_id != detected_topic["topic_id"]:
-        category_path.append(category_name)
-        category_path_ids.append(category_id)
+    original_path = list(clean_category_info.get("category_path") or [])
+    original_path_ids = list(clean_category_info.get("category_path_ids") or [])
+    category_path = [detected_topic["topic_name"], *original_path[1:]]
+    category_path_ids = [detected_topic["topic_id"], *original_path_ids[1:]]
+    parent_category_id = (
+        category_path_ids[-2]
+        if len(category_path_ids) > 1
+        else None
+    )
 
     return {
         **clean_category_info,
         "topic_id": detected_topic["topic_id"],
         "topic_name": detected_topic["topic_name"],
         "topic_slug": detected_topic["topic_slug"],
+        "parent_category_id": parent_category_id,
+        "category_level": len(category_path_ids),
         "category_path": [item for item in category_path if item],
         "category_path_ids": [item for item in category_path_ids if item is not None],
     }

@@ -9,8 +9,8 @@
 | 01 | `stage-01-frontend-foundation` | Completed baseline | 前端 public/workspace shell 与 assistant 基础体验 |
 | 02 | `stage-02-backend-rebuild` | Active backend quality work | Agentic RAG、检索、证据控制、评估与回答质量优化 |
 | 03 | `stage-03-ai-chat-integration` | Active frontend product definition | 概览、AI 助手、我的申请、政策导航四入口及申请流程闭环 |
-| 04 | `stage-04-bff-production-readiness` | Requirements drafted | BFF 真实认证、数据库持久化、持久审计和生产监控 |
-| 05 | `stage-05-product-operations` | Draft direction | 产品运维 dashboard、管理工作流和商业化运营能力 |
+| 04 | `stage-04-end-to-end-agentic-workflows` | Active | 真实 Agent 状态、对话记忆、申请流程生成、多签证流程与政策知识展示 |
+| 05 | `stage-05-production-foundations` | Active | PostgreSQL 申请持久化先行，随后推进认证、持久审计和生产监控 |
 | 06 | `stage-06-commercial-agentic-product-evolution` | Reserved future | 商业化 agentic 产品演进，例如 readiness、evidence hub、human review、orchestration |
 | 07 | `stage-07-production-hardening` | Draft direction | Accessibility、browser QA、evals、docs 和部署准备 |
 
@@ -20,23 +20,22 @@ Stage 03 已经完成 BFF 模块化和部分前端接入基础；当前以 `stag
 
 2026-07-19 的下一项产品集成优先级是打通“前端当前申请 -> BFF Case -> AI 对话上下文”：先让固定开发用户的当前申请在 BFF 创建、恢复和更新，再由 conversation/chat 请求携带可信 `caseId`。完成真实端到端 smoke 后，再处理真实 streaming relay 和数据库持久化。
 
-Stage 04 已开始需求文档编写，用于规划 Stage 03 之后的 BFF 生产化能力：
-
-- 真实认证与授权
-- 数据库持久化
-- 持久审计
-- 生产监控
+Stage 04 已重新定义为端到端 Agentic 产品流程联通。在继续使用固定开发用户的前提下，
+优先完成真实 Agent 执行状态、conversation memory、历史总结到申请流程、三种签证的
+schema-driven 流程，以及 GOV.UK 数据库和政策知识展示。原 Stage 04 的认证、产品长期
+持久化、持久审计和生产监控统一移动至 Stage 05。
 
 ## 分支建议
 
 - Stage 03：`stage/03-ai-chat-integration`
-- Stage 04：`stage-04-bff-production-readiness`
+- Stage 04：当前沿用 `stage/04-bff-production-readiness`，推荐后续改名为 `stage/04-end-to-end-agentic-workflows`
+- Stage 05：`stage/05-production-foundations`
 
 ## Next Active Stage
 
-- Directory: `stage-03-ai-chat-integration`
-- Branch: `stage/03-ai-chat-integration`
-- Commit message suggestion: `feat(chat): connect application context to AI`
+- Directory: `stage-05-production-foundations`
+- Branch: `stage/04-bff-production-readiness`
+- Commit message suggestion: `feat(stage-05): persist applications in postgres`
 
 ## Stage 03 Objective Accuracy Extension
 
@@ -85,3 +84,56 @@ draft. See `stage-03-ai-chat-integration/agent-workflow-evaluation/reflection-an
 - Current branch reused: `stage/03-ai-chat-integration`
 - Objective: render the Student visa application as an ordered JSON-driven
   process with fields and materials embedded in each stage.
+
+## Stage 04 Policy Knowledge Graph
+
+- Design: `apps/frontend/src/features/policy-graph/IMPLEMENTATION_SPEC.md`
+- Status: Active frontend WebGL implementation.
+- Scope: Python graph read API, BFF contract, Obsidian-style lazy frontend graph, and accessible hierarchy fallback.
+- Active slice: replace the prototype HTML/SVG renderer with Sigma.js, Graphology,
+  and a ForceAtlas2 worker; add cinematic navigation, neighborhood focus, drag,
+  reduced-motion, and performance fallbacks while preserving the hierarchy view.
+- Active UI refactor: share the policy detail request contract, safe Markdown
+  renderer, content states, and source actions across Graph and Hierarchy while
+  keeping their drawer/page layouts explicit.
+
+## Stage 04 Application Frontend Component Refactor
+
+- Design: `stage-04-end-to-end-agentic-workflows/application-frontend-component-refactor.md`
+- Status: Active implementation.
+- Current branch reused: `stage/04-bff-production-readiness`.
+- Scope: split the application page shell, header, tabs, proposals, history,
+  and export UI into explicit components while preserving the existing
+  schema-driven Student, Skilled Worker, and Family workflows.
+
+## Stage 04 Application Portfolio Management
+
+- Design: `stage-04-end-to-end-agentic-workflows/application-portfolio-management.md`
+- Status: Active implementation.
+- Current branch reused: `stage/04-bff-production-readiness`.
+- Scope: conversation-style application list, switching, create-another flow,
+  and recoverable archive-delete with per-case frontend workflow isolation.
+
+## Stage 04 Application Material Pack Export
+
+- Design: `stage-04-end-to-end-agentic-workflows/application-material-pack-export.md`
+- Status: Active implementation.
+- Current branch reused: `stage/04-bff-production-readiness`.
+- Scope: durable material upload, individual file access, PDF preparation guide,
+  ZIP handoff pack, export records, and frontend export workflow.
+
+## Stage 04 Agent Core Runtime Refactor Substage
+
+- Directory: `stage-04-end-to-end-agentic-workflows/agent-architecture-refactor`
+- Status: Planned; architecture requirements complete, implementation not started.
+- Branch: `codex/stage-04-agent-architecture-refactor`
+- Objective: consolidate the fragmented Agent V2 Core behind one public service,
+  introduce an extensible route-agent boundary, route basic policy
+  questions through a bounded ReAct retrieval loop, and expose one
+  `knowledge_base_search` tool backed by parallel dense/sparse retrieval, RRF
+  fusion, and neural reranking. A centralized Tool Catalog and Agent Harness
+  enforce constraints, authorization, validation, retry, and resumable recovery.
+  The pasted reference project's tool-call/ToolMessage loop informs the concrete
+  ReAct control flow, with deterministic evidence gating added before publish.
+  Target ownership groups model providers, Agent design, and retrieval methods
+  under `model_providers/`, `agent_core/`, and `retrieval/methods/`.

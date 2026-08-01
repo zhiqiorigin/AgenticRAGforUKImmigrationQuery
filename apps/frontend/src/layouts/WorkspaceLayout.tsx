@@ -1,13 +1,23 @@
 import { useEffect, useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { ukvisacompassLogoMark } from '../assets'
 import { Sidebar } from './Sidebar'
 import { useApplicationStore } from '../store/useApplicationStore'
+import { useTranslation } from '../i18n/useTranslation'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'ukvisacompass.workspace.sidebar-collapsed'
 
+export type WorkspaceOutletContext = {
+  isConversationDrawerOpen: boolean
+  openConversationDrawer: () => void
+  closeConversationDrawer: () => void
+}
+
 export function WorkspaceLayout() {
+  const { locale } = useTranslation()
+  const location = useLocation()
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
+  const [conversationDrawerPath, setConversationDrawerPath] = useState<string | null>(null)
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true'
@@ -23,6 +33,10 @@ export function WorkspaceLayout() {
   useEffect(() => {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(isDesktopSidebarCollapsed))
   }, [isDesktopSidebarCollapsed])
+
+  const isAssistantRoute = location.pathname.startsWith('/workspace/assistant')
+  const isConversationDrawerOpen = conversationDrawerPath === location.pathname
+  const isChinese = locale === 'zh-CN'
 
   return (
     <main className={`app-shell${isMobileSidebarOpen ? ' mobile-sidebar-open' : ''}${isDesktopSidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
@@ -41,6 +55,18 @@ export function WorkspaceLayout() {
           <img src={ukvisacompassLogoMark} alt="" aria-hidden="true" />
           <strong>UK Visa Compass</strong>
         </span>
+        {isAssistantRoute ? (
+          <button
+            className="workspace-conversations-button"
+            type="button"
+            aria-label={isChinese ? '打开最近对话' : 'Open recent conversations'}
+            aria-expanded={isConversationDrawerOpen}
+            onClick={() => setConversationDrawerPath(location.pathname)}
+          >
+            <span className="recent-panel-toggle-icon" aria-hidden="true" />
+            <span className="workspace-conversations-label">{isChinese ? '对话' : 'Conversations'}</span>
+          </button>
+        ) : <span className="workspace-mobile-bar-spacer" aria-hidden="true" />}
       </header>
       <button
         className="mobile-sidebar-overlay"
@@ -63,7 +89,11 @@ export function WorkspaceLayout() {
               </button>
             </div>
           ) : null}
-          <Outlet />
+          <Outlet context={{
+            isConversationDrawerOpen,
+            openConversationDrawer: () => setConversationDrawerPath(location.pathname),
+            closeConversationDrawer: () => setConversationDrawerPath(null),
+          } satisfies WorkspaceOutletContext} />
         </div>
       </section>
     </main>

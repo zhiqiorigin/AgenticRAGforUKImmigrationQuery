@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -10,6 +10,13 @@ class LLMProvider(Protocol):
     model_name: str
 
     async def generate(self, prompt: str, system_prompt: str | None = None) -> str:
+        ...
+
+    def astream_generate(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+    ) -> AsyncIterator[str]:
         ...
 
     async def ainvoke(

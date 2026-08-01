@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -16,12 +17,17 @@ import { ImportRunsModule } from './import-runs/import-runs.module';
 import { MonitoringModule } from './monitoring/monitoring.module';
 import { PolicyModule } from './policy/policy.module';
 import { UsersModule } from './users/users.module';
+import { nestDatabaseOptions } from './database/typeorm.options';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
+    }),
+    TypeOrmModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: nestDatabaseOptions,
     }),
     AuditModule,
     AuthModule,

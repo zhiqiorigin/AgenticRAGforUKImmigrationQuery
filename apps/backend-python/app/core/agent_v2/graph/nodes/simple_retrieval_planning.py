@@ -10,6 +10,7 @@ from app.core.agent_v2.contracts import AgentIORecord, QueryPlan, RetrievalPlan,
 from app.core.agent_v2.agents import QueryPlanningAgent
 from app.core.agent_v2.graph.state import AgentV2GraphState
 from app.core.agent_v2.policies.answer_points import build_answer_points
+from app.core.agent_v2.policies.memory_context import contextualize_follow_up_question
 from app.core.agent_v2.policies.retrieval_profile import RetrievalProfilePolicy
 from app.core.agent_v2.policies.retrieval_query import retrieval_question_text
 from app.core.agent_v2.prompts.query_rewrite import QUERY_REWRITE_SYSTEM_PROMPT, build_query_rewrite_prompt
@@ -52,18 +53,23 @@ class SimpleRetrievalPlanningNode:
     async def __call__(self, state: AgentV2GraphState) -> dict:
         original_question = state["question"]
         retrieval_question = retrieval_question_text(original_question)
-        query_plan = self._build_query_plan(retrieval_question)
+        contextualization = contextualize_follow_up_question(
+            retrieval_question,
+            state.get("conversation_memory"),
+        )
+        planning_question = contextualization.question
+        query_plan = self._build_query_plan(planning_question)
         reflection = state.get("retrieval_reflection_decision")
         is_route_retry = state.get("route_retry_count", 0) > 0 and reflection is not None
         diagnostic_evidence = self._diagnostic_evidence(state) if is_route_retry else []
         planning = await self.query_planning_agent.plan(
-            question=retrieval_question,
+            question=planning_question,
             previous_route=state.get("previous_route") if is_route_retry else None,
             reflection_feedback=state.get("retrieval_reflection_feedback") if is_route_retry else None,
             validated_suggested_route=(reflection.suggested_route if is_route_retry else None),
             diagnostic_evidence=diagnostic_evidence,
         )
-        retrieval_override = self._policy_retrieval_override(retrieval_question)
+        retrieval_override = self._policy_retrieval_override(planning_question)
         rewrite = {
             "rewritten_queries": [
                 retrieval_override["query"]
@@ -113,7 +119,7 @@ class SimpleRetrievalPlanningNode:
             rewrite_source=rewrite["source"],
         )
         retrieval_plan = self._build_retrieval_plan(
-            question=retrieval_question,
+            question=planning_question,
             query_plan=query_plan,
             retry=False,
         )
@@ -140,7 +146,9 @@ class SimpleRetrievalPlanningNode:
                     input={
                         "phase": "simple_retrieval_planning",
                         "original_query": original_question,
-                        "retrieval_query": retrieval_question,
+                        "retrieval_query": planning_question,
+                        "memory_context_applied": contextualization.applied,
+                        "memory_source_message_id": contextualization.source_message_id,
                         "allowed_routes": sorted(GOVUK_TOPICS),
                         "rewrite_mode": planning.rewrite_mode,
                         "rewrite_reason": planning.rewrite_reason,

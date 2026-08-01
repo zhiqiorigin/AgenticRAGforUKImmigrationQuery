@@ -21,10 +21,11 @@ app/
     import_runs.py                GOV.UK import run read APIs
     health.py                     Health endpoint
   core/
-    agent_v2/                     LangGraph agents, tools, policies, prompts,
-                                   contracts, runtime context, and tracing
+    agent_core/                   Route Agent, bounded ReAct loop, Harness,
+                                   tools, context, checkpoints, and events
+    model_providers/              Chat, embedding, and reranker capabilities
     rag/                          Retrieval-augmented answer generation
-    retrieval/                    Vector retrieval service
+    retrieval/                    Dense/sparse retrieval, RRF, neural rerank
     embedding/                    OpenAI/Ollama embedding providers
     llm/                          OpenAI/Ollama/DeepSeek LLM providers
     vectorization/                Text cleaning, chunking, token counting
@@ -38,61 +39,32 @@ app/
 Agentic requests flow through:
 
 1. `app.api.chat.agentic_query`
-2. `AgentV2Service`
-3. `ConversationMemoryService`
-4. LangGraph query understanding and typed tool planning
-5. One of:
-   - clarification response when required facts are missing;
-   - deterministic fee/rule lookup via `FeeRuleService`;
-   - vector retrieval and answer generation via `RAGService`;
-6. Evidence Answer and Critic nodes
-7. persisted conversation state and a `RAGQueryResponse`.
-
-The current agentic workflow is not a simple two-node
-generator/evaluator loop. It uses the evaluator-optimizer pattern inside a
-larger evidence-controlled RAG workflow: evidence is reviewed before answer
-generation, weak evidence can trigger one targeted retrieval retry, and the
-critic can trigger one answer revision before the final response.
+2. `AgentCoreService`
+3. deterministic `RouteAgent`
+4. bounded `BasicQAReActHandler`
+5. `AgentHarness` validation and authorization
+6. `knowledge_base_search`
+7. parallel dense and sparse retrieval
+8. RRF fusion
+9. dedicated Qwen Cross-Encoder reranking
+10. evidence selection and evidence gate
+11. streaming answer and persisted final response.
 
 ```mermaid
 flowchart LR
-    U[User Query] --> API[FastAPI<br/>/api/chat/agentic]
-    API --> MEM[Conversation Memory]
-    MEM --> SCOPE[Scope Decision]
-
-    SCOPE -->|out of scope / clarify| FINAL[Final Response]
-    SCOPE -->|continue| PLAN[Query Understanding<br/>intent / route / facts]
-
-    PLAN --> DISPATCH[Tool Planning + Dispatch]
-    DISPATCH --> TOOLS[Tools<br/>Fee Rule / GOV.UK Retrieval]
-    TOOLS --> BUNDLE[Retrieval Bundle<br/>evidence + citations]
-
-    BUNDLE --> REVIEW{Evidence Review Gate}
-    REVIEW -->|missing user facts| FINAL
-    REVIEW -->|no evidence / refuse| FINAL
-    REVIEW -->|insufficient evidence| RETRY[Prepare Retrieval Retry]
-    RETRY --> PLAN
-
-    REVIEW -->|accepted evidence| ANSWER[Evidence Answer Agent<br/>draft answer]
-    ANSWER --> CRITIC{Critic / Reflection Agent}
-    CRITIC -->|revise once| REVISION[Prepare Answer Revision]
-    REVISION --> ANSWER
-    CRITIC -->|approve / partial / refuse| FINAL
-
-    FINAL --> RESP[Response<br/>answer + citations + agent_state]
+    U["User query"] --> ROUTE["Route Agent"]
+    ROUTE --> REACT["Bounded ReAct Agent"]
+    REACT --> HARNESS["Agent Harness"]
+    HARNESS --> SEARCH["knowledge_base_search"]
+    SEARCH --> DENSE["Dense Top-K"]
+    SEARCH --> SPARSE["Sparse Top-K"]
+    DENSE --> RRF["RRF fusion"]
+    SPARSE --> RRF
+    RRF --> RERANK["Qwen3 Reranker Top-N"]
+    RERANK --> GATE{"Evidence sufficient?"}
+    GATE -->|No| REACT
+    GATE -->|Yes| ANSWER["Streaming answer"]
 ```
-
-Evaluator-optimizer mapping:
-
-| Pattern concept | UKImmigrationCompass implementation |
-| --- | --- |
-| Query | `POST /api/chat/agentic` user question |
-| Generator | `EvidenceAnswerNode` |
-| Evaluator | `CriticNode` |
-| Feedback | `CriticDecision.revision_instruction` |
-| Retry generation | `prepare_answer_revision -> evidence_answer` |
-| Extra retrieval loop | `evidence_review -> prepare_retrieval_retry -> query_understanding` |
-| Accepted response | `FinalResponseNode` |
 
 Policy-answer behavior should stay in `apps/backend-python`. The NestJS BFF
 should proxy or normalize this service instead of duplicating RAG logic.
@@ -108,6 +80,8 @@ should proxy or normalize this service instead of duplicating RAG logic.
 - One supported embedding provider:
   - Ollama;
   - OpenAI.
+- The dedicated `Qwen/Qwen3-Reranker-0.6B` Cross-Encoder. Its weights are
+  downloaded from Hugging Face and cached on the first retrieval.
 
 ## Setup
 
@@ -157,6 +131,11 @@ Useful URLs:
 | `EMBEDDING_BASE_URL` | Embedding provider base URL. |
 | `EMBEDDING_API_KEY` | API key for hosted embedding providers. |
 | `EMBEDDING_DIMENSIONS` | Vector dimension expected by storage and embedding output. |
+| `RERANK_PROVIDER` | Dedicated reranker adapter. Currently `qwen_cross_encoder`. |
+| `RERANK_MODEL` | Hugging Face reranker model, default `Qwen/Qwen3-Reranker-0.6B`. |
+| `RERANK_DEVICE` | `auto`, `cpu`, `cuda`, or another PyTorch device. |
+| `RERANK_MAX_LENGTH` | Maximum token length for each query-document pair. |
+| `RERANK_BATCH_SIZE` | Number of query-document pairs scored per inference batch. |
 | `DEFAULT_TOP_K` | Default retrieval count. |
 | `DEFAULT_CHUNK_SIZE` | Default chunk size for vectorization. |
 | `DEFAULT_CHUNK_OVERLAP` | Default chunk overlap for vectorization. |
@@ -218,6 +197,7 @@ Other current endpoints:
 - `GET /health`
 - `GET /api/documents`
 - `GET /api/documents/{document_id}`
+- `GET /api/policy-graph/bootstrap`
 - `GET /api/knowledge-base`
 - `POST /api/knowledge-base`
 - `POST /api/knowledge-base/default`

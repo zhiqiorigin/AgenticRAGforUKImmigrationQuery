@@ -5,8 +5,11 @@ export interface PolicyPage {
   category?: string | null;
   subcategory?: string | null;
   pageType?: string | null;
+  content?: string;
   contentHash?: string;
   createdAt?: string;
+  lastCrawledAt?: string;
+  lastUpdatedAt?: string;
 }
 
 export interface PolicyPageListResponse {

@@ -1,7 +1,8 @@
 import type { ApiError } from '../axiosClient'
-import type { AgentProgressStage, QueryResponse } from '../../types/api'
+import type { AgentProgressStage, PublicAgentEvent, QueryResponse } from '../../types/api'
 
 export type ChatStreamEvent =
+  | PublicAgentEvent
   | { type: 'progress'; stage: AgentProgressStage; label: string; detail?: string }
   | { type: 'message_delta'; delta: string }
   | { type: 'final'; response: QueryResponse }
@@ -14,6 +15,32 @@ export function parseChatStreamEvent(eventName: string, rawData: string): ChatSt
   try {
     const payload = JSON.parse(rawData) as Record<string, unknown>
     const type = String(payload.type ?? eventName)
+    const isPublicAgentEvent = payload.schemaVersion === 'agent-event.v1'
+
+    if (
+      isPublicAgentEvent
+      && [
+        'run_started',
+        'activity',
+        'agent.status',
+        'thinking.started',
+        'thinking.delta',
+        'thinking.completed',
+        'retrieval.stage',
+        'evidence.updated',
+        'verification.started',
+        'verification.retrying',
+        'verification.completed',
+        'answer.started',
+        'answer_delta',
+        'answer.completed',
+        'citations.updated',
+        'final',
+        'error',
+      ].includes(type)
+    ) {
+      return payload as PublicAgentEvent
+    }
 
     if (type === 'progress') {
       return {

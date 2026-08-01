@@ -8,8 +8,8 @@ describe('CasesService', () => {
     service = new CasesService();
   });
 
-  it('creates, lists, updates, and reads user-owned cases', () => {
-    const visaCase = service.create('user-1', {
+  it('creates, lists, updates, and reads user-owned cases', async () => {
+    const visaCase = await service.create('user-1', {
       route: 'Skilled Worker',
       nationality: 'China',
     });
@@ -20,10 +20,10 @@ describe('CasesService', () => {
         nationality: 'China',
       }),
     );
-    expect(service.list('user-1').items).toHaveLength(1);
-    expect(service.list('user-2').items).toHaveLength(0);
+    expect((await service.list('user-1')).items).toHaveLength(1);
+    expect((await service.list('user-2')).items).toHaveLength(0);
 
-    const updated = service.update('user-1', visaCase.id, {
+    const updated = await service.update('user-1', visaCase.id, {
       stage: 'submitted',
       knownFacts: { sponsor: 'licensed' },
     });
@@ -37,16 +37,18 @@ describe('CasesService', () => {
     );
   });
 
-  it('does not allow reading another user case', () => {
-    const visaCase = service.create('user-1', {});
+  it('does not allow reading another user case', async () => {
+    const visaCase = await service.create('user-1', {});
 
-    expect(() => service.getForUser('user-2', visaCase.id)).toThrow(NotFoundException);
+    await expect(service.getForUser('user-2', visaCase.id)).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
-  it('syncs agent facts and missing facts', () => {
-    const visaCase = service.create('user-1', { route: 'Student' });
+  it('syncs agent facts and missing facts', async () => {
+    const visaCase = await service.create('user-1', { route: 'Student' });
 
-    const updated = service.mergeAgentState('user-1', visaCase.id, {
+    const updated = await service.mergeAgentState('user-1', visaCase.id, {
       knownFacts: { stage: 'switching' },
       missingFacts: ['expiry date'],
     });
@@ -57,13 +59,13 @@ describe('CasesService', () => {
     expect(updated.missingFacts).toEqual(['expiry date']);
   });
 
-  it('replaces submitted application facts while retaining canonical case fields', () => {
-    const visaCase = service.create('user-1', {
+  it('replaces submitted application facts while retaining canonical case fields', async () => {
+    const visaCase = await service.create('user-1', {
       route: 'Student',
       knownFacts: { sponsor: 'Old sponsor', nationality: 'India' },
     });
 
-    const updated = service.update('user-1', visaCase.id, {
+    const updated = await service.update('user-1', visaCase.id, {
       knownFacts: { nationality: 'Canada' },
     });
 

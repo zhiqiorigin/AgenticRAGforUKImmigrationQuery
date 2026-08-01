@@ -5,15 +5,13 @@ function toAgenticChatPayload(input: {
   question: string
   context: ConversationContext
   caseId?: string
+  runId?: string
 }) {
   return {
     question: input.question,
-    top_k: 5,
     conversationId: input.context.conversationId,
     caseId: input.caseId,
-    category: input.context.category,
-    known_facts: input.context.knownFacts,
-    prior_intent: input.context.priorIntent,
+    runId: input.runId,
   }
 }
 
@@ -22,6 +20,7 @@ export function queryVisaAssistant(input: {
   question: string
   context: ConversationContext
   caseId?: string
+  runId?: string
   signal?: AbortSignal
 }) {
   return axiosClient.post<QueryResponse, QueryResponse>(

@@ -10,6 +10,164 @@ export type AgentProgressStage =
   | 'preparing_citations'
   | 'completed'
 
+export type PublicAgentStage =
+  | 'scope_check'
+  | 'understanding_question'
+  | 'planning_response'
+  | 'retrieving_evidence'
+  | 'reviewing_evidence'
+  | 'generating_answer'
+  | 'checking_answer'
+  | 'preparing_citations'
+  | 'routing'
+  | 'planning'
+  | 'searching'
+  | 'observing'
+  | 'evaluating'
+  | 'drafting'
+  | 'verifying'
+  | 'streaming'
+  | 'completed'
+
+export type PublicAgentTool =
+  | 'route_search'
+  | 'section_lookup'
+  | 'fee_rule_lookup'
+  | 'knowledge_base_search'
+
+export type PublicActivityStatus = 'started' | 'completed' | 'failed' | 'skipped'
+
+export type AgentRunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out'
+
+export type AgentActivity = {
+  id: string
+  kind: 'stage' | 'tool'
+  name: PublicAgentStage | PublicAgentTool
+  status: PublicActivityStatus
+  label: string
+  detail?: string
+  firstSequence: number
+  lastSequence: number
+  startedAt: string
+  updatedAt: string
+}
+
+export type AgentRun = {
+  runId: string
+  status: AgentRunStatus
+  label: string
+  startedAt: string
+  updatedAt: string
+  lastSequence: number
+  activities: AgentActivity[]
+  phase?: PublicAgentStage
+  thinkingSteps: AgentThinkingStep[]
+  retrievalStages: AgentRetrievalStage[]
+  evidenceSourceCount: number
+  verificationStatus: 'idle' | 'running' | 'retrying' | 'accepted'
+  answerId?: string
+}
+
+export type AgentRetrievalStage = {
+  stage: 'dense' | 'sparse' | 'fusion' | 'neural_rerank' | 'selection'
+  status: 'completed' | 'degraded'
+  candidateCount: number
+}
+
+export type AgentThinkingStep = {
+  id: string
+  iteration: number
+  kind: 'goal' | 'action_reason' | 'evidence_gap' | 'observation' | 'next_step'
+  text: string
+  completed: boolean
+}
+
+type PublicAgentEventBase = {
+  schemaVersion: 'agent-event.v1'
+  runId: string
+  sequence: number
+  timestamp: string
+}
+
+export type PublicAgentEvent =
+  | (PublicAgentEventBase & { type: 'run_started'; label: string })
+  | (PublicAgentEventBase & {
+      type: 'activity'
+      activityId: string
+      kind: 'stage'
+      name: PublicAgentStage
+      status: PublicActivityStatus
+      label: string
+      detail?: string
+    })
+  | (PublicAgentEventBase & {
+      type: 'activity'
+      activityId: string
+      kind: 'tool'
+      name: PublicAgentTool
+      status: PublicActivityStatus
+      label: string
+      detail?: string
+    })
+  | (PublicAgentEventBase & {
+      type: 'answer_delta'
+      delta: string
+      answerId?: string | null
+      offset?: number | null
+    })
+  | (PublicAgentEventBase & {
+      type: 'agent.status'
+      phase: PublicAgentStage
+      label: string
+    })
+  | (PublicAgentEventBase & {
+      type: 'thinking.started' | 'thinking.delta' | 'thinking.completed'
+      stepId: string
+      iteration: number
+      summaryKind: AgentThinkingStep['kind']
+      delta: string
+      isFinal: boolean
+    })
+  | (PublicAgentEventBase & {
+      type: 'retrieval.stage'
+      stage: 'dense' | 'sparse' | 'fusion' | 'neural_rerank' | 'selection'
+      status: 'completed' | 'degraded'
+      candidateCount: number
+    })
+  | (PublicAgentEventBase & {
+      type: 'evidence.updated'
+      acceptedSourceCount: number
+      remainingGapCount: number
+    })
+  | (PublicAgentEventBase & {
+      type: 'verification.started' | 'verification.retrying' | 'verification.completed'
+    })
+  | (PublicAgentEventBase & {
+      type: 'answer.started'
+      answerId: string
+      draftVersion: number
+    })
+  | (PublicAgentEventBase & {
+      type: 'answer.completed'
+      answerId: string
+      answerHash: string
+      characterCount: number
+    })
+  | (PublicAgentEventBase & {
+      type: 'citations.updated'
+      sourceIds: string[]
+    })
+  | (PublicAgentEventBase & { type: 'final'; response: QueryResponse })
+  | (PublicAgentEventBase & {
+      type: 'error'
+      error: {
+        status: 'failed' | 'cancelled' | 'timed_out'
+        code: 'timeout' | 'cancelled' | 'upstream_error' | 'internal_error'
+        message: string
+        retryable: boolean
+      }
+    })
+
 export type ChatProgress = {
   stage: AgentProgressStage
   label: string
@@ -116,6 +274,8 @@ export type VisaCase = {
   dependants?: number
   knownFacts: Record<string, unknown>
   missingFacts: string[]
+  workflow?: Record<string, unknown>
+  workflowVersion?: number
   createdAt: string
   updatedAt: string
   archivedAt?: string | null
@@ -129,6 +289,7 @@ export type VisaCaseInput = {
   stage?: string
   dependants?: number
   knownFacts?: Record<string, unknown>
+  workflow?: Record<string, unknown>
 }
 
 export type VisaCaseListResponse = {
@@ -145,8 +306,11 @@ export type PolicyPage = {
   category?: string | null
   subcategory?: string | null
   pageType?: string | null
+  content?: string
   contentHash?: string
   createdAt?: string
+  lastCrawledAt?: string
+  lastUpdatedAt?: string
 }
 
 export type PolicyPageListResponse = {
@@ -164,12 +328,20 @@ export type PolicyPageRelations = {
 }
 
 export type PolicyGraph = {
+  corpus: {
+    knowledgeBaseId?: string | null
+    versionLabel?: string | null
+    totalDocuments: number
+  }
   nodes: Array<{
     id: string
     label: string
     type: 'category' | 'page'
+    parentId?: string | null
     category?: string | null
     url?: string
+    childCount: number
+    depth: number
   }>
   edges: Array<{
     id: string
@@ -265,9 +437,11 @@ export type Message = {
   id: string
   role: 'user' | 'assistant'
   text: string
+  createdAt?: string
   response?: QueryResponse
   status?: 'sending' | 'streaming' | 'completed' | 'failed' | 'cancelled'
   progress?: ChatProgress
+  agentRun?: AgentRun
   error?: string
 }
 

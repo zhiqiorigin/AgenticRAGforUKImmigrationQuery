@@ -27,6 +27,8 @@ describe('PolicyService', () => {
           subcategory: 'sponsored work',
           page_type: 'guide',
           content_hash: 'abc',
+          last_crawled_at: '2026-01-02T00:00:00Z',
+          last_updated_at: '2026-01-03T00:00:00Z',
           created_at: '2026-01-01T00:00:00Z',
         },
       ],
@@ -46,6 +48,8 @@ describe('PolicyService', () => {
           pageType: 'guide',
           contentHash: 'abc',
           createdAt: '2026-01-01T00:00:00Z',
+          lastCrawledAt: '2026-01-02T00:00:00Z',
+          lastUpdatedAt: '2026-01-03T00:00:00Z',
         },
       ],
     });
@@ -56,31 +60,94 @@ describe('PolicyService', () => {
     });
   });
 
-  it('builds a category-to-page graph from policy pages', async () => {
+  it('preserves GOV.UK content on a single policy page detail', async () => {
     pythonBackend.get.mockResolvedValue({
-      total: 2,
-      items: [
-        { id: 'a', title: 'A', url: 'https://www.gov.uk/a', category: 'work' },
-        { id: 'b', title: 'B', url: 'https://www.gov.uk/b', category: 'study' },
+      id: 'page-1',
+      title: 'Student visa documents',
+      url: 'https://www.gov.uk/student-visa/documents-you-must-provide',
+      category: 'student-visas',
+      page_type: 'guide',
+      content: '## What you need\\n\\nYou must provide a passport and your CAS.',
+      content_hash: 'detail-hash',
+    });
+
+    await expect(service.getPage('page-1')).resolves.toMatchObject({
+      id: 'page-1',
+      content: '## What you need\\n\\nYou must provide a passport and your CAS.',
+    });
+    expect(pythonBackend.get).toHaveBeenCalledWith('/api/documents/page-1');
+  });
+
+  it('proxies the complete Python policy graph and preserves hierarchy', async () => {
+    pythonBackend.get.mockResolvedValue({
+      corpus: {
+        knowledge_base_id: 'kb-1',
+        version_label: 'v1',
+        total_documents: 479,
+      },
+      nodes: [
+        {
+          id: 'category:work-visas',
+          label: 'Work in the UK',
+          type: 'category',
+          category: 'work-visas',
+          child_count: 1,
+          depth: 1,
+        },
+        {
+          id: 'a',
+          label: 'Skilled Worker visa',
+          type: 'page',
+          parent_id: 'category:work-visas',
+          category: 'work-visas',
+          url: 'https://www.gov.uk/skilled-worker-visa',
+          child_count: 1,
+          depth: 2,
+        },
+        {
+          id: 'b',
+          label: 'Documents',
+          type: 'page',
+          parent_id: 'a',
+          category: 'work-visas',
+          url: 'https://www.gov.uk/skilled-worker-visa/documents-you-must-provide',
+          child_count: 0,
+          depth: 3,
+        },
+      ],
+      edges: [
+        {
+          id: 'category:work-visas->a',
+          source: 'category:work-visas',
+          target: 'a',
+          relationship_type: 'contains',
+        },
+        {
+          id: 'a->b',
+          source: 'a',
+          target: 'b',
+          relationship_type: 'contains',
+        },
       ],
     });
 
     const graph = await service.getGraph();
 
-    expect(graph.nodes).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'category:work', type: 'category' }),
-        expect.objectContaining({ id: 'a', type: 'page' }),
-      ]),
+    expect(graph.corpus.totalDocuments).toBe(479);
+    expect(graph.nodes).toContainEqual(
+      expect.objectContaining({ id: 'b', parentId: 'a', depth: 3 }),
     );
     expect(graph.edges).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          source: 'category:work',
+          source: 'category:work-visas',
           target: 'a',
           relationshipType: 'contains',
         }),
       ]),
+    );
+    expect(pythonBackend.get).toHaveBeenCalledWith(
+      '/api/policy-graph/bootstrap',
     );
   });
 

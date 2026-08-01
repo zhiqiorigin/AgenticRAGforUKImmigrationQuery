@@ -43,4 +43,8 @@ export class CreateCaseDto {
   @IsObject()
   @IsOptional()
   knownFacts?: Record<string, unknown>;
+
+  @IsObject()
+  @IsOptional()
+  workflow?: Record<string, unknown>;
 }

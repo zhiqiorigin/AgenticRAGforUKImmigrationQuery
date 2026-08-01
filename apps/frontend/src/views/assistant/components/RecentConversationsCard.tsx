@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import type { Conversation } from '../../../store/useConversationStore'
 import { useTranslation } from '../../../i18n/useTranslation'
 
-function formatConversationTime(value: string) {
+function formatConversationTime(value: string, locale: 'en' | 'zh-CN') {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return date.toLocaleDateString(locale === 'zh-CN' ? 'zh-CN' : 'en-GB', { month: 'short', day: 'numeric' })
 }
 
 export function RecentConversationsCard({
@@ -25,8 +25,7 @@ export function RecentConversationsCard({
   onOpenConversation: (id: string) => void
   onCloseMobile: () => void
 }) {
-  const { locale } = useTranslation()
-  const isChinese = locale === 'zh-CN'
+  const { locale, t } = useTranslation()
   const [search, setSearch] = useState('')
   const recentConversations = useMemo(() => {
     const normalized = search.trim().toLowerCase()
@@ -36,11 +35,11 @@ export function RecentConversationsCard({
   return (
     <section className="assistant-rail-card recent-card">
       <div className="rail-card-header">
-        <div className="recent-panel-title" aria-label="最近对话">
+        <div className="recent-panel-title" aria-label={t('conversations.recentAria')}>
           <span className="recent-panel-title-icon" aria-hidden="true" />
           <div>
-            <h2>Recent</h2>
-            <p>Conversations</p>
+            <h2>{t('conversations.recentTitle')}</h2>
+            <p>{t('conversations.recentSubtitle')}</p>
           </div>
         </div>
         <div className="recent-header-actions">
@@ -48,7 +47,7 @@ export function RecentConversationsCard({
           <button
             className="recent-panel-mobile-close"
             type="button"
-            aria-label={isChinese ? '关闭最近对话' : 'Close recent conversations'}
+            aria-label={t('conversations.close')}
             onClick={onCloseMobile}
           >
             <span aria-hidden="true">×</span>
@@ -56,11 +55,13 @@ export function RecentConversationsCard({
         </div>
       </div>
       <label className="recent-search">
-        <span className="sr-only">Search conversations</span>
-        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" />
+        <span className="sr-only">{t('conversations.search')}</span>
+        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('conversations.search')} />
       </label>
       <div className="recent-list">
-        {recentConversations.length ? recentConversations.map((conversation) => (
+        {recentConversations.length ? recentConversations.map((conversation) => {
+          const messageCount = conversation.messageCount ?? conversation.messages.length
+          return (
               <button
                 type="button"
                 data-active={conversation.id === activeConversationId}
@@ -72,21 +73,28 @@ export function RecentConversationsCard({
                 </span>
                 <span className="recent-copy">
                   <strong>{conversation.title}</strong>
-                  <em>{conversation.messages.length} messages</em>
+                  {messageCount > 0 ? (
+                    <em>
+                      {messageCount} {messageCount === 1
+                        ? t('conversations.messageSingular')
+                        : t('conversations.messagePlural')}
+                    </em>
+                  ) : null}
                 </span>
-                <time>{formatConversationTime(conversation.updatedAt)}</time>
+                <time>{formatConversationTime(conversation.updatedAt, locale)}</time>
               </button>
-            )) : <div className="recent-empty"><strong>{search ? 'No matching conversations' : 'No conversation history yet'}</strong><p>{search ? 'Try a different search term.' : 'Start a new conversation to see it here.'}</p></div>}
+            )
+        }) : <div className="recent-empty"><strong>{search ? t('conversations.noMatch') : t('conversations.noHistory')}</strong><p>{search ? t('conversations.trySearch') : t('conversations.startPrompt')}</p></div>}
       </div>
       <button
         className="new-chat-button"
         type="button"
         disabled={isNewConversationDisabled}
-        title={isNewConversationDisabled && !isCreatingConversation ? 'This conversation is already empty' : undefined}
+        title={isNewConversationDisabled && !isCreatingConversation ? t('conversations.alreadyEmpty') : undefined}
         onClick={onCreateConversation}
       >
         <span aria-hidden="true" />
-        <strong>{isCreatingConversation ? '创建中…' : '新建对话'}</strong>
+        <strong>{isCreatingConversation ? t('conversations.creating') : t('conversations.new')}</strong>
       </button>
     </section>
   )

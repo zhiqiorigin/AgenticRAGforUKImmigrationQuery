@@ -1,13 +1,13 @@
+import { Link } from 'react-router-dom'
 import type { Citation, QueryResponse } from '../../types/api'
+import { useTranslation } from '../../i18n/useTranslation'
 
 function citationHref(citation: Citation) {
-  return citation.policyPageId
-    ? `/workspace/policy-library?pageId=${encodeURIComponent(citation.policyPageId)}`
-    : citation.url
+  return `/workspace/policies?pageId=${encodeURIComponent(citation.policyPageId ?? '')}`
 }
 
-function citationHost(citation: Citation) {
-  if (citation.policyPageId) return 'UK Visa Compass policy library'
+function citationHost(citation: Citation, policyLibraryLabel: string) {
+  if (citation.policyPageId) return policyLibraryLabel
   try {
     return new URL(citation.url).hostname.replace(/^www\./, '')
   } catch {
@@ -15,38 +15,45 @@ function citationHost(citation: Citation) {
   }
 }
 
-function reliabilityCopy(response: QueryResponse) {
+function reliabilityCopy(response: QueryResponse, t: (key: string) => string) {
   const level = response.agentState.evidenceSufficiency ?? response.agentState.verificationStatus
   if (level === 'supported') {
     return {
       level: 'supported',
-      title: 'Supported by relevant sources',
-      detail: 'GOV.UK evidence is attached to this answer.',
+      title: t('chat.evidence.supportedTitle'),
+      detail: t('chat.evidence.supportedDetail'),
     }
   }
   if (level === 'partially_supported') {
     return {
       level: 'partial',
-      title: 'Partially supported',
-      detail: 'Some details may need additional evidence or context.',
+      title: t('chat.evidence.partialTitle'),
+      detail: t('chat.evidence.partialDetail'),
     }
   }
   return {
     level: response.citations.length ? 'review' : 'insufficient',
-    title: response.citations.length ? 'Sources available for review' : 'No supporting sources attached',
+    title: response.citations.length
+      ? t('chat.evidence.reviewTitle')
+      : t('chat.evidence.insufficientTitle'),
     detail: response.citations.length
-      ? 'Check the cited pages before relying on policy-sensitive details.'
-      : 'Treat this answer as general guidance until evidence is available.',
+      ? t('chat.evidence.reviewDetail')
+      : t('chat.evidence.insufficientDetail'),
   }
 }
 
 export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
-  const reliability = reliabilityCopy(response)
-  const citations = response.citations.slice(0, 3)
+  const { t } = useTranslation()
+  const reliability = reliabilityCopy(response, t)
+  const citations = response.citations
+  const policyLibraryLabel = t('chat.evidence.policyLibrary')
+  const sourceCountLabel = citations.length === 1
+    ? t('chat.evidence.sourceSingular')
+    : t('chat.evidence.sourcePlural')
 
   if (!citations.length) {
     return (
-      <section className="chat-evidence-summary-only" data-level={reliability.level} aria-label="Answer evidence status">
+      <section className="chat-evidence-summary-only" data-level={reliability.level} aria-label={t('chat.evidence.aria')}>
         <span className="evidence-status-icon" aria-hidden="true">!</span>
         <span><strong>{reliability.title}</strong><small>{reliability.detail}</small></span>
       </section>
@@ -54,40 +61,39 @@ export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
   }
 
   return (
-    <details className="chat-evidence" data-level={reliability.level} open>
+    <details className="chat-evidence" data-level={reliability.level}>
       <summary>
         <span className="evidence-status-icon" aria-hidden="true">✓</span>
         <span className="evidence-summary-copy">
           <strong>{reliability.title}</strong>
-          <small>{response.citations.length} GOV.UK source{response.citations.length === 1 ? '' : 's'}</small>
+          <small>{response.citations.length} {sourceCountLabel}</small>
         </span>
-        <span className="evidence-expand-label">Sources</span>
+        <span className="evidence-expand-label">{t('chat.evidence.expand')}</span>
         <span className="evidence-chevron" aria-hidden="true" />
       </summary>
       <div className="evidence-disclosure-body">
         <header>
-          <div><span>Evidence</span><h3>GOV.UK sources</h3></div>
+          <div><span>{t('chat.evidence.eyebrow')}</span><h3>{t('chat.evidence.heading')}</h3></div>
           <p>{reliability.detail}</p>
         </header>
         <ol>
           {citations.map((citation, index) => (
             <li key={citation.id ?? citation.sourceId}>
               <span className="evidence-source-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-              <a
-                href={citationHref(citation)}
-                target={citation.policyPageId ? undefined : '_blank'}
-                rel={citation.policyPageId ? undefined : 'noreferrer'}
-              >
-                <strong>{citation.title}</strong>
-                <span>{citation.sectionTitle ?? citation.category ?? citationHost(citation)} · {citationHost(citation)}</span>
-                {citation.snippet ? <p>{citation.snippet}</p> : null}
-              </a>
+              <article className="evidence-source-card">
+                <div className="evidence-source-copy">
+                  <strong>{citation.title}</strong>
+                  <span>{citation.sectionTitle ?? citation.category ?? citationHost(citation, policyLibraryLabel)} · {citationHost(citation, policyLibraryLabel)}</span>
+                  {citation.snippet ? <p>{citation.snippet}</p> : null}
+                </div>
+                <div className="evidence-source-actions">
+                  {citation.policyPageId ? <Link to={citationHref(citation)}>{t('chat.evidence.viewPolicy')}</Link> : null}
+                  {citation.url ? <a href={citation.url} target="_blank" rel="noreferrer">{t('chat.evidence.openOriginal')} <span aria-hidden="true">↗</span></a> : null}
+                </div>
+              </article>
             </li>
           ))}
         </ol>
-        {response.citations.length > citations.length ? (
-          <p className="evidence-more-count">+{response.citations.length - citations.length} additional source{response.citations.length - citations.length === 1 ? '' : 's'}</p>
-        ) : null}
       </div>
     </details>
   )

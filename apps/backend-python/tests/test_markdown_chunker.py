@@ -81,3 +81,6 @@ def test_vectorization_service_uses_markdown_sections_and_category_path():
     assert metadata["topic_name"] == "Work in the UK"
     assert metadata["category_path"] == ["Work in the UK", "Skilled Worker visa"]
     assert metadata["section_path"] == ["Eligibility"]
+    assert metadata["chunker_version"] == "markdown-heading-recursive.v1"
+    assert metadata["sparse_analyzer_version"] == "bm25-tokenizer.v1"
+    assert metadata["index_generation"].startswith("markdown-heading-recursive.v1:")

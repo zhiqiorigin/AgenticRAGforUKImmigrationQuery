@@ -1,0 +1,662 @@
+{
+  "$schema": "../../../features/application/workflow-schema.json",
+  "schemaVersion": 2,
+  "id": "student-visa-application-flow",
+  "route": "Student visa",
+  "locale": "zh-CN",
+  "version": 3,
+  "title": "学生签证申请准备流程",
+  "description": "根据申请地点、CAS、课程和个人情况，生成需要提交、条件适用和建议留存的材料清单。",
+  "policySources": [
+    {
+      "id": "student-documents",
+      "title": "学生签证：申请所需材料",
+      "url": "https://www.gov.uk/student-visa/documents-you-must-provide",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "student-rules",
+      "title": "《移民规则》学生类别附录",
+      "url": "https://www.gov.uk/guidance/immigration-rules/immigration-rules-appendix-student",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "student-finance",
+      "title": "学生签证申请人资金证明指南",
+      "url": "https://www.gov.uk/guidance/financial-evidence-for-student-and-child-student-route-applicants",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "student-english",
+      "title": "学生签证：英语能力要求",
+      "url": "https://www.gov.uk/student-visa/knowledge-of-english",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "student-family",
+      "title": "学生签证：伴侣和子女",
+      "url": "https://www.gov.uk/student-visa/family-members",
+      "publisher": "GOV.UK"
+    },
+    {
+      "id": "student-tb",
+      "title": "签证申请人肺结核检测指南",
+      "url": "https://www.gov.uk/tb-test-visa",
+      "publisher": "GOV.UK"
+    }
+  ],
+  "steps": [
+    {
+      "id": "application-context",
+      "workflowStepId": "confirm-route",
+      "title": "确认申请背景",
+      "description": "先确认申请地点、身份和当前在英情况，这些信息会影响后续材料要求。",
+      "fields": [
+        {
+          "fieldId": "application_goal",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "本次学生签证申请的目标是什么？",
+          "placeholder": "例如：申请九月开始的硕士课程 Student 签证。",
+          "required": true,
+          "validation": { "minLength": 10, "maxLength": 800 }
+        },
+        {
+          "fieldId": "application_location",
+          "component": "radio",
+          "dataType": "text",
+          "label": "你将从哪里提交申请？",
+          "required": true,
+          "options": [
+            { "value": "Inside the UK", "label": "英国境内" },
+            { "value": "Outside the UK", "label": "英国境外" }
+          ],
+          "sourceIds": ["student-rules"]
+        },
+        {
+          "fieldId": "planned_date",
+          "component": "input",
+          "dataType": "date",
+          "label": "计划提交日期",
+          "required": false,
+          "help": "用于安排材料有效期；实际可申请时间仍以 GOV.UK 规则为准。"
+        },
+        {
+          "fieldId": "nationality",
+          "component": "input",
+          "dataType": "country",
+          "label": "国籍",
+          "required": true
+        },
+        {
+          "fieldId": "passport_status",
+          "component": "radio",
+          "dataType": "text",
+          "label": "你是否持有有效护照或旅行证件？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "是" },
+            { "value": "No", "label": "否" }
+          ],
+          "sourceIds": ["student-documents"]
+        },
+        {
+          "fieldId": "email",
+          "component": "input",
+          "dataType": "email",
+          "label": "电子邮箱",
+          "required": true,
+          "validation": { "maxLength": 254 }
+        },
+        {
+          "fieldId": "current_uk_permission_12_months",
+          "component": "radio",
+          "dataType": "text",
+          "label": "申请日之前，你是否已持有效英国签证连续居住至少 12 个月？",
+          "required": false,
+          "requiredWhen": [
+            { "fieldId": "application_location", "operator": "equals", "value": "Inside the UK" }
+          ],
+          "visibleWhen": [
+            { "fieldId": "application_location", "operator": "equals", "value": "Inside the UK" }
+          ],
+          "options": [
+            { "value": "Yes", "label": "是，已满 12 个月" },
+            { "value": "No", "label": "否或不确定" }
+          ],
+          "help": "该信息可能影响资金证明要求，但不代表所有境内转换条件均已满足。",
+          "sourceIds": ["student-finance", "student-rules"]
+        },
+        {
+          "fieldId": "dependants",
+          "component": "select",
+          "dataType": "number",
+          "label": "是否有伴侣或子女同时申请？",
+          "required": true,
+          "options": [
+            { "value": "0", "label": "没有" },
+            { "value": "1", "label": "1 人" },
+            { "value": "2", "label": "2 人" },
+            { "value": "3", "label": "3 人" },
+            { "value": "4", "label": "4 人或以上" }
+          ],
+          "help": "每位家属都需单独申请，并且只有符合当前 Student dependant 规则时才能随行。",
+          "sourceIds": ["student-family"]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "passport",
+          "component": "file",
+          "uploadLabel": "上传有效护照或旅行证件",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": true,
+          "sourceIds": ["student-documents"]
+        }
+      ],
+      "sourceIds": ["student-documents", "student-rules"]
+    },
+    {
+      "id": "course-and-cas",
+      "workflowStepId": "complete-profile",
+      "title": "填写课程与 CAS 信息",
+      "description": "录入正式申请会使用的 CAS 编号，并确认课程、学历和英语证明方式。",
+      "dependsOn": ["application-context"],
+      "fields": [
+        {
+          "fieldId": "has_cas",
+          "component": "radio",
+          "dataType": "text",
+          "label": "你是否已经收到有效 CAS？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "是，已经收到" },
+            { "value": "No", "label": "还没有" }
+          ],
+          "help": "没有 CAS reference number 不能完成正式 Student 签证申请。",
+          "sourceIds": ["student-documents", "student-rules"]
+        },
+        {
+          "fieldId": "cas_reference",
+          "component": "input",
+          "dataType": "text",
+          "label": "CAS 参考编号",
+          "placeholder": "填写 CAS 上的参考编号",
+          "required": true,
+          "validation": {
+            "minLength": 8,
+            "maxLength": 40,
+            "message": "请填写 CAS reference number。"
+          },
+          "help": "正式申请需要的是 CAS 参考编号；CAS statement 文件仅用于核对和留档。",
+          "sourceIds": ["student-documents", "student-rules"]
+        },
+        {
+          "fieldId": "course",
+          "component": "input",
+          "dataType": "text",
+          "label": "课程名称与教育机构",
+          "placeholder": "例如：MSc Data Science，Example University",
+          "required": true,
+          "validation": { "maxLength": 300 }
+        },
+        {
+          "fieldId": "course_level",
+          "component": "select",
+          "dataType": "text",
+          "label": "课程级别",
+          "required": true,
+          "options": [
+            { "value": "Below degree level", "label": "学位以下" },
+            { "value": "Degree level", "label": "本科或同等级别" },
+            { "value": "Postgraduate taught", "label": "授课型硕士" },
+            { "value": "Research or doctorate", "label": "研究型学位或博士" }
+          ],
+          "sourceIds": ["student-rules", "student-english"]
+        },
+        {
+          "fieldId": "academic_evidence_requirement",
+          "component": "radio",
+          "dataType": "text",
+          "label": "CAS 是否列出了获得录取时使用的学历或其他证明？",
+          "required": true,
+          "options": [
+            {
+              "value": "Evidence required",
+              "label": "是，需要准备对应证明",
+              "description": "准备 CAS 所列的证书、成绩单、在线成绩或推荐材料。"
+            },
+            {
+              "value": "Keep available",
+              "label": "适用免交，但保留备查",
+              "description": "当前可能无需随申请提交，但 UKVI 仍可要求补充。"
+            },
+            {
+              "value": "Not required",
+              "label": "CAS/学校确认不需要",
+              "description": "确认适用高等教育机构或其他规则例外。"
+            }
+          ],
+          "help": "应以 CAS、学校说明和当前证据规则共同判断。",
+          "sourceIds": ["student-rules"]
+        },
+        {
+          "fieldId": "english_evidence_method",
+          "component": "select",
+          "dataType": "text",
+          "label": "你将通过哪种方式满足英语要求？",
+          "required": true,
+          "options": [
+            { "value": "CAS sponsor assessment", "label": "学校已评估并记录在 CAS" },
+            { "value": "SELT", "label": "认可的英语语言考试（SELT）" },
+            { "value": "UK qualification", "label": "英国学校学历或资格" },
+            { "value": "Overseas degree and Ecctis", "label": "海外英语授课学位及 Ecctis" },
+            { "value": "Exempt", "label": "根据国籍或其他规则豁免" }
+          ],
+          "help": "请选择能够由 CAS 或正式证据支持的方式。",
+          "sourceIds": ["student-english", "student-rules"]
+        },
+        {
+          "fieldId": "needs_atas",
+          "component": "radio",
+          "dataType": "text",
+          "label": "CAS 或学校是否确认该课程需要 ATAS？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "需要" },
+            { "value": "No", "label": "不需要" }
+          ],
+          "help": "ATAS 取决于国籍、课程级别和专业领域；不确定时应先向学校核对。",
+          "sourceIds": ["student-rules"]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "cas",
+          "component": "file",
+          "uploadLabel": "上传 CAS statement（可选留档）",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "has_cas", "operator": "equals", "value": "Yes" }
+          ],
+          "sourceIds": ["student-documents"]
+        },
+        {
+          "materialId": "academic-evidence",
+          "component": "file",
+          "uploadLabel": "上传 CAS 所列学历、成绩或录取依据",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            {
+              "fieldId": "academic_evidence_requirement",
+              "operator": "in",
+              "value": ["Evidence required", "Keep available"]
+            }
+          ],
+          "requiredWhen": [
+            {
+              "fieldId": "academic_evidence_requirement",
+              "operator": "equals",
+              "value": "Evidence required"
+            }
+          ],
+          "sourceIds": ["student-rules"]
+        },
+        {
+          "materialId": "english-evidence",
+          "component": "file",
+          "uploadLabel": "上传英语能力证明",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            {
+              "fieldId": "english_evidence_method",
+              "operator": "in",
+              "value": ["SELT", "UK qualification", "Overseas degree and Ecctis"]
+            }
+          ],
+          "requiredWhen": [
+            {
+              "fieldId": "english_evidence_method",
+              "operator": "in",
+              "value": ["SELT", "UK qualification", "Overseas degree and Ecctis"]
+            }
+          ],
+          "sourceIds": ["student-english", "student-rules"]
+        },
+        {
+          "materialId": "atas",
+          "component": "file",
+          "uploadLabel": "上传有效 ATAS 证书",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "needs_atas", "operator": "equals", "value": "Yes" }
+          ],
+          "requiredWhen": [
+            { "fieldId": "needs_atas", "operator": "equals", "value": "Yes" }
+          ],
+          "sourceIds": ["student-rules"]
+        }
+      ],
+      "sourceIds": ["student-documents", "student-rules", "student-english"]
+    },
+    {
+      "id": "financial-requirement",
+      "workflowStepId": "prepare-materials",
+      "title": "确认资金要求",
+      "description": "先确认适用情形，再准备对应资金证明；可能免于初次提交的材料仍建议保留备查。",
+      "dependsOn": ["course-and-cas"],
+      "fields": [
+        {
+          "fieldId": "financial_evidence_requirement",
+          "component": "radio",
+          "dataType": "text",
+          "label": "根据你的申请情况，资金证明属于哪种情形？",
+          "required": true,
+          "options": [
+            {
+              "value": "Evidence required",
+              "label": "需要随申请准备",
+              "description": "不适用连续在英 12 个月或差别证据安排等例外。"
+            },
+            {
+              "value": "Keep available",
+              "label": "可能免于初次提交，但保留备查",
+              "description": "适用差别证据安排时，UKVI 仍可要求补充。"
+            },
+            {
+              "value": "Not required after 12 months",
+              "label": "因连续在英满 12 个月通常无需提供",
+              "description": "仅适用于符合当前境内资金证据例外的申请人。"
+            }
+          ],
+          "help": "不要只依据国籍判断；申请地点、当前签证和连续居住时间也会影响结果。",
+          "sourceIds": ["student-finance", "student-rules"]
+        },
+        {
+          "fieldId": "study_location",
+          "component": "radio",
+          "dataType": "text",
+          "label": "课程学习地点",
+          "required": false,
+          "requiredWhen": [
+            {
+              "fieldId": "financial_evidence_requirement",
+              "operator": "in",
+              "value": ["Evidence required", "Keep available"]
+            }
+          ],
+          "visibleWhen": [
+            {
+              "fieldId": "financial_evidence_requirement",
+              "operator": "in",
+              "value": ["Evidence required", "Keep available"]
+            }
+          ],
+          "options": [
+            { "value": "London", "label": "伦敦" },
+            { "value": "Outside London", "label": "伦敦以外" }
+          ],
+          "sourceIds": ["student-finance"]
+        },
+        {
+          "fieldId": "funds_source",
+          "component": "select",
+          "dataType": "text",
+          "label": "主要资金来源",
+          "required": false,
+          "requiredWhen": [
+            {
+              "fieldId": "financial_evidence_requirement",
+              "operator": "in",
+              "value": ["Evidence required", "Keep available"]
+            }
+          ],
+          "visibleWhen": [
+            {
+              "fieldId": "financial_evidence_requirement",
+              "operator": "in",
+              "value": ["Evidence required", "Keep available"]
+            }
+          ],
+          "options": [
+            { "value": "Own money", "label": "本人资金" },
+            { "value": "Parent or partner money", "label": "父母或伴侣资金" },
+            { "value": "Student loan", "label": "学生贷款" },
+            { "value": "Official financial sponsorship", "label": "官方资助" },
+            { "value": "Mixed sources", "label": "多种资金来源" }
+          ],
+          "sourceIds": ["student-finance"]
+        },
+        {
+          "fieldId": "funds",
+          "component": "textarea",
+          "dataType": "money",
+          "label": "资金计算与持有情况",
+          "placeholder": "记录未付课程费、所需生活费、可用余额、连续持有日期和证明文件日期。",
+          "required": false,
+          "requiredWhen": [
+            {
+              "fieldId": "financial_evidence_requirement",
+              "operator": "in",
+              "value": ["Evidence required", "Keep available"]
+            }
+          ],
+          "visibleWhen": [
+            {
+              "fieldId": "financial_evidence_requirement",
+              "operator": "in",
+              "value": ["Evidence required", "Keep available"]
+            }
+          ],
+          "validation": { "minLength": 10, "maxLength": 1000 },
+          "help": "核对 CAS 所列已支付金额、28 天持有期和证明出具日期。",
+          "sourceIds": ["student-finance"]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "financial-evidence",
+          "component": "file",
+          "uploadLabel": "上传资金证明、贷款信或官方资助信",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            {
+              "fieldId": "financial_evidence_requirement",
+              "operator": "in",
+              "value": ["Evidence required", "Keep available"]
+            }
+          ],
+          "requiredWhen": [
+            {
+              "fieldId": "financial_evidence_requirement",
+              "operator": "equals",
+              "value": "Evidence required"
+            }
+          ],
+          "sourceIds": ["student-finance", "student-rules"]
+        }
+      ],
+      "sourceIds": ["student-finance", "student-rules"]
+    },
+    {
+      "id": "conditional-evidence",
+      "workflowStepId": "prepare-materials",
+      "title": "处理个人条件材料",
+      "description": "只显示与你的年龄、资助、居住史、翻译和随行家属相关的材料。",
+      "dependsOn": ["financial-requirement"],
+      "fields": [
+        {
+          "fieldId": "under_18",
+          "component": "radio",
+          "dataType": "text",
+          "label": "提交申请时是否未满 18 岁？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "是" },
+            { "value": "No", "label": "否" }
+          ],
+          "sourceIds": ["student-rules"]
+        },
+        {
+          "fieldId": "recent_financial_sponsorship",
+          "component": "radio",
+          "dataType": "text",
+          "label": "过去 12 个月是否由政府或国际奖学金机构同时资助课程费和生活费？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "是" },
+            { "value": "No", "label": "否" }
+          ],
+          "help": "只有课程费或只有生活费，不等同于此处所指的完整官方资助。",
+          "sourceIds": ["student-rules"]
+        },
+        {
+          "fieldId": "needs_translation",
+          "component": "radio",
+          "dataType": "text",
+          "label": "是否有非英文或威尔士文文件需要合规翻译？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "有" },
+            { "value": "No", "label": "没有" }
+          ],
+          "sourceIds": ["student-documents"]
+        },
+        {
+          "fieldId": "needs_tb_test",
+          "component": "radio",
+          "dataType": "text",
+          "label": "根据申请地点和最近居住史，是否需要肺结核检测证明？",
+          "required": true,
+          "options": [
+            { "value": "Yes", "label": "需要" },
+            { "value": "No", "label": "不需要" }
+          ],
+          "help": "通常需结合是否申请超过 6 个月、指定国家居住史及最近 6 个月情况判断。",
+          "sourceIds": ["student-tb"]
+        },
+        {
+          "fieldId": "dependant_eligibility_basis",
+          "component": "textarea",
+          "dataType": "text",
+          "label": "随行家属资格依据",
+          "placeholder": "记录课程类型、时长、资助情况，以及伴侣或子女的关系。",
+          "required": false,
+          "requiredWhen": [
+            { "fieldId": "dependants", "operator": "in", "value": ["1", "2", "3", "4"] }
+          ],
+          "visibleWhen": [
+            { "fieldId": "dependants", "operator": "in", "value": ["1", "2", "3", "4"] }
+          ],
+          "validation": { "minLength": 10, "maxLength": 1000 },
+          "help": "每位家属需要单独申请；此处只记录资格判断依据。",
+          "sourceIds": ["student-family"]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "parental-consent",
+          "component": "file",
+          "uploadLabel": "上传父母或监护人同意书及关系证明",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "under_18", "operator": "equals", "value": "Yes" }
+          ],
+          "requiredWhen": [
+            { "fieldId": "under_18", "operator": "equals", "value": "Yes" }
+          ],
+          "sourceIds": ["student-documents", "student-rules"]
+        },
+        {
+          "materialId": "financial-sponsor-consent",
+          "component": "file",
+          "uploadLabel": "上传官方资助方书面同意",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "recent_financial_sponsorship", "operator": "equals", "value": "Yes" }
+          ],
+          "requiredWhen": [
+            { "fieldId": "recent_financial_sponsorship", "operator": "equals", "value": "Yes" }
+          ],
+          "sourceIds": ["student-documents", "student-rules"]
+        },
+        {
+          "materialId": "translations",
+          "component": "file",
+          "uploadLabel": "上传原文件及合规翻译件",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "needs_translation", "operator": "equals", "value": "Yes" }
+          ],
+          "requiredWhen": [
+            { "fieldId": "needs_translation", "operator": "equals", "value": "Yes" }
+          ],
+          "sourceIds": ["student-documents", "student-rules"]
+        },
+        {
+          "materialId": "tb-test",
+          "component": "file",
+          "uploadLabel": "上传认可诊所签发的肺结核检测证明",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "needs_tb_test", "operator": "equals", "value": "Yes" }
+          ],
+          "requiredWhen": [
+            { "fieldId": "needs_tb_test", "operator": "equals", "value": "Yes" }
+          ],
+          "sourceIds": ["student-tb"]
+        },
+        {
+          "materialId": "dependant-evidence",
+          "component": "file",
+          "uploadLabel": "上传家属身份与关系材料（按申请人整理）",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [
+            { "fieldId": "dependants", "operator": "in", "value": ["1", "2", "3", "4"] }
+          ],
+          "requiredWhen": [
+            { "fieldId": "dependants", "operator": "in", "value": ["1", "2", "3", "4"] }
+          ],
+          "sourceIds": ["student-family"]
+        }
+      ],
+      "sourceIds": ["student-documents", "student-rules", "student-family", "student-tb"]
+    },
+    {
+      "id": "review",
+      "workflowStepId": "review-application",
+      "title": "申请准备结果",
+      "description": "集中查看缺失信息、未就绪材料和待确认变更，并生成本次申请的准备结果。",
+      "dependsOn": ["conditional-evidence"],
+      "fields": [],
+      "materials": [],
+      "action": {
+        "type": "review",
+        "label": "学生签证申请准备结果",
+        "description": "以下结果用于确认信息和材料准备状态，不代表已经向 UKVI 提交申请，也不保证不会被要求补充证据。",
+        "sourceIds": ["student-documents", "student-rules"]
+      }
+    }
+  ]
+}

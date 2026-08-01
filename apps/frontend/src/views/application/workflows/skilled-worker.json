@@ -1,0 +1,261 @@
+{
+  "$schema": "../../../features/application/workflow-schema.json",
+  "schemaVersion": 2,
+  "id": "skilled-worker-visa-application-flow",
+  "route": "Skilled Worker visa",
+  "locale": "zh-CN",
+  "version": 2,
+  "title": "技术工人签证申请准备流程",
+  "description": "确认担保工作、填写申请信息并准备所需及条件性材料。",
+  "policySources": [
+    {
+      "id": "skilled-worker-documents",
+      "title": "Skilled Worker visa: Documents you'll need to apply",
+      "url": "https://www.gov.uk/skilled-worker-visa/documents-you-must-provide",
+      "publisher": "GOV.UK"
+    }
+  ],
+  "steps": [
+    {
+      "id": "application-plan",
+      "workflowStepId": "confirm-route",
+      "title": "确认申请背景",
+      "description": "确认申请目标、地点和计划日期。",
+      "fields": [
+        { "fieldId": "application_goal", "component": "textarea", "dataType": "text", "label": "你的签证申请目标是什么？", "required": true, "validation": { "minLength": 10, "maxLength": 800 } },
+        {
+          "fieldId": "application_location",
+          "component": "radio",
+          "dataType": "text",
+          "label": "你计划从哪里提交申请？",
+          "required": true,
+          "options": [{ "value": "Inside the UK", "label": "英国境内" }, { "value": "Outside the UK", "label": "英国境外" }]
+        },
+        { "fieldId": "planned_date", "component": "input", "dataType": "date", "label": "计划申请日期", "required": false }
+      ],
+      "materials": []
+    },
+    {
+      "id": "identity",
+      "workflowStepId": "complete-profile",
+      "title": "填写身份与联系信息",
+      "description": "补充身份、护照、联系方式和一同申请的家属情况。",
+      "dependsOn": ["application-plan"],
+      "fields": [
+        { "fieldId": "nationality", "component": "input", "dataType": "country", "label": "国籍", "required": true },
+        {
+          "fieldId": "passport_status",
+          "component": "radio",
+          "dataType": "text",
+          "label": "你是否持有有效护照？",
+          "required": true,
+          "options": [{ "value": "Yes", "label": "是" }, { "value": "No", "label": "否" }],
+          "sourceIds": ["skilled-worker-documents"]
+        },
+        { "fieldId": "email", "component": "input", "dataType": "email", "label": "电子邮箱", "required": true, "validation": { "maxLength": 254 } },
+        {
+          "fieldId": "dependants",
+          "component": "select",
+          "dataType": "number",
+          "label": "一同申请的家属人数",
+          "placeholder": "请选择",
+          "required": false,
+          "options": [
+            { "value": "0", "label": "没有随行家属" },
+            { "value": "1", "label": "1 人" },
+            { "value": "2", "label": "2 人" },
+            { "value": "3", "label": "3 人" },
+            { "value": "4", "label": "4 人或以上" }
+          ]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "passport",
+          "component": "file",
+          "uploadLabel": "选择护照或旅行证件",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": true,
+          "sourceIds": ["skilled-worker-documents"]
+        }
+      ]
+    },
+    {
+      "id": "sponsorship",
+      "workflowStepId": "complete-profile",
+      "title": "填写担保工作信息",
+      "description": "记录工作邀请、雇主担保、CoS、薪资、职业代码和英语证明方式。",
+      "dependsOn": ["identity"],
+      "fields": [
+        {
+          "fieldId": "job_offer",
+          "component": "radio",
+          "dataType": "text",
+          "label": "你是否已有确认的工作邀请？",
+          "required": true,
+          "options": [{ "value": "Yes", "label": "是" }, { "value": "No", "label": "否" }]
+        },
+        { "fieldId": "sponsor", "component": "input", "dataType": "text", "label": "雇主名称和 sponsor licence number", "required": true },
+        { "fieldId": "cos", "component": "input", "dataType": "text", "label": "Certificate of Sponsorship reference", "required": true },
+        { "fieldId": "salary", "component": "input", "dataType": "money", "label": "年薪", "required": true },
+        { "fieldId": "occupation_code", "component": "input", "dataType": "text", "label": "职位名称和 occupation code", "required": true },
+        { "fieldId": "english", "component": "textarea", "dataType": "text", "label": "你将如何证明英语能力？", "required": true }
+      ],
+      "materials": [
+        {
+          "materialId": "cos-document",
+          "component": "file",
+          "uploadLabel": "选择 CoS 相关文件",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": true,
+          "sourceIds": ["skilled-worker-documents"]
+        },
+        {
+          "materialId": "english-evidence",
+          "component": "file",
+          "uploadLabel": "选择英语能力证明",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": true,
+          "sourceIds": ["skilled-worker-documents"]
+        }
+      ],
+      "sourceIds": ["skilled-worker-documents"]
+    },
+    {
+      "id": "supporting-evidence",
+      "workflowStepId": "prepare-materials",
+      "title": "确认条件性材料",
+      "description": "根据个人情况确认资金、无犯罪记录、ATAS、翻译和肺结核检测材料。",
+      "dependsOn": ["sponsorship"],
+      "fields": [
+        {
+          "fieldId": "needs_maintenance_evidence",
+          "component": "radio",
+          "dataType": "text",
+          "label": "是否需要提供个人资金证明？",
+          "help": "如果 CoS 表明雇主可提供支持，可能不需要；请核对官方要求。",
+          "required": false,
+          "options": [{ "value": "Yes", "label": "需要" }, { "value": "No", "label": "不需要或尚不确定" }]
+        },
+        {
+          "fieldId": "needs_criminal_record",
+          "component": "radio",
+          "dataType": "text",
+          "label": "你的职位是否需要无犯罪记录证明？",
+          "required": false,
+          "options": [{ "value": "Yes", "label": "需要" }, { "value": "No", "label": "不需要或尚不确定" }]
+        },
+        {
+          "fieldId": "needs_atas",
+          "component": "radio",
+          "dataType": "text",
+          "label": "雇主是否告知你需要 ATAS？",
+          "required": false,
+          "options": [{ "value": "Yes", "label": "需要" }, { "value": "No", "label": "不需要或不适用" }]
+        },
+        {
+          "fieldId": "needs_translation",
+          "component": "radio",
+          "dataType": "text",
+          "label": "是否有文件需要认证翻译？",
+          "required": false,
+          "options": [{ "value": "Yes", "label": "有" }, { "value": "No", "label": "没有" }]
+        },
+        {
+          "fieldId": "needs_tb_test",
+          "component": "radio",
+          "dataType": "text",
+          "label": "是否需要提供肺结核检测结果？",
+          "required": false,
+          "options": [{ "value": "Yes", "label": "需要" }, { "value": "No", "label": "不需要或不确定" }]
+        }
+      ],
+      "materials": [
+        {
+          "materialId": "maintenance-evidence",
+          "component": "file",
+          "uploadLabel": "选择资金证明",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [{ "fieldId": "needs_maintenance_evidence", "operator": "equals", "value": "Yes" }],
+          "requiredWhen": [{ "fieldId": "needs_maintenance_evidence", "operator": "equals", "value": "Yes" }],
+          "sourceIds": ["skilled-worker-documents"]
+        },
+        {
+          "materialId": "criminal-record",
+          "component": "file",
+          "uploadLabel": "选择无犯罪记录证明",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [{ "fieldId": "needs_criminal_record", "operator": "equals", "value": "Yes" }],
+          "requiredWhen": [{ "fieldId": "needs_criminal_record", "operator": "equals", "value": "Yes" }],
+          "sourceIds": ["skilled-worker-documents"]
+        },
+        {
+          "materialId": "atas",
+          "component": "file",
+          "uploadLabel": "选择 ATAS 证书",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": false,
+          "visibleWhen": [{ "fieldId": "needs_atas", "operator": "equals", "value": "Yes" }],
+          "requiredWhen": [{ "fieldId": "needs_atas", "operator": "equals", "value": "Yes" }],
+          "sourceIds": ["skilled-worker-documents"]
+        },
+        {
+          "materialId": "translations",
+          "component": "file",
+          "uploadLabel": "选择认证翻译件",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": true,
+          "required": false,
+          "visibleWhen": [{ "fieldId": "needs_translation", "operator": "equals", "value": "Yes" }],
+          "requiredWhen": [{ "fieldId": "needs_translation", "operator": "equals", "value": "Yes" }],
+          "sourceIds": ["skilled-worker-documents"]
+        },
+        {
+          "materialId": "tb-test",
+          "component": "file",
+          "uploadLabel": "选择肺结核检测结果",
+          "accept": [".pdf", ".jpg", ".jpeg", ".png"],
+          "multiple": false,
+          "required": false,
+          "visibleWhen": [{ "fieldId": "needs_tb_test", "operator": "equals", "value": "Yes" }],
+          "requiredWhen": [{ "fieldId": "needs_tb_test", "operator": "equals", "value": "Yes" }],
+          "sourceIds": ["skilled-worker-documents"]
+        }
+      ],
+      "sourceIds": ["skilled-worker-documents"]
+    },
+    {
+      "id": "review",
+      "workflowStepId": "review-application",
+      "title": "检查申请准备情况",
+      "description": "检查必填信息、适用材料和待确认的 AI 建议。",
+      "dependsOn": ["supporting-evidence"],
+      "fields": [],
+      "materials": [],
+      "action": { "type": "review", "label": "检查申请完整度", "description": "确认适用信息和材料已经准备。" }
+    },
+    {
+      "id": "official-submit",
+      "workflowStepId": "submit-application",
+      "title": "前往官方渠道提交",
+      "description": "准备完成后，通过 GOV.UK 官方服务继续正式申请。",
+      "dependsOn": ["review"],
+      "fields": [],
+      "materials": [],
+      "action": {
+        "type": "official-guidance",
+        "label": "查看官方提交指引",
+        "description": "本产品帮助准备信息和材料，不会代替你向 GOV.UK 提交申请。",
+        "sourceIds": ["skilled-worker-documents"]
+      }
+    }
+  ]
+}

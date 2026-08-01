@@ -1,7 +1,7 @@
 from app.config import settings
 from app.core.embedding.interfaces import EmbeddingProvider
-from app.core.embedding.providers.ollama_embedder import OllamaEmbedder
-from app.core.embedding.providers.openai_embedder import OpenAIEmbedder
+from app.core.model_providers.adapters.ollama_embedding import OllamaEmbedder
+from app.core.model_providers.adapters.openai_embedding import OpenAIEmbedder
 
 
 class EmbeddingFactory:
@@ -21,4 +21,3 @@ class EmbeddingFactory:
                 dimensions=settings.embedding_dimensions,
             )
         raise ValueError(f"Unsupported embedding provider: {settings.embedding_provider}")
-

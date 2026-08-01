@@ -1,0 +1,218 @@
+.policy-graph-webgl {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: #f8fbff;
+}
+
+.policy-graph-surface,
+.policy-graph-sigma,
+.policy-graph-trails,
+.policy-graph-edge-fade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.policy-graph-surface {
+  z-index: 0;
+  background:
+    radial-gradient(circle at 52% 46%, rgba(205, 230, 255, 0.72), transparent 29%),
+    radial-gradient(circle at 16% 22%, rgba(230, 240, 253, 0.72), transparent 25%),
+    radial-gradient(circle at 82% 76%, rgba(222, 238, 255, 0.64), transparent 26%),
+    radial-gradient(circle, rgba(139, 177, 220, 0.3) 1px, transparent 1.2px);
+  background-size: auto, auto, auto, 32px 32px;
+  opacity: 0;
+  transition: opacity 300ms ease;
+  pointer-events: none;
+}
+
+.policy-graph-sigma {
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.policy-graph-sigma canvas {
+  background: transparent !important;
+}
+
+.policy-graph-trails {
+  z-index: 3;
+  pointer-events: none;
+}
+
+.policy-graph-edge-fade {
+  z-index: 4;
+  border: 1px solid rgba(143, 173, 207, 0.25);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24), transparent 12%, transparent 86%, rgba(235, 243, 252, 0.36)),
+    radial-gradient(circle, transparent 66%, rgba(225, 236, 248, 0.36) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  pointer-events: none;
+}
+
+.policy-graph-webgl[data-ready='true'] .policy-graph-surface,
+.policy-graph-webgl[data-ready='true'] .policy-graph-sigma {
+  opacity: 1;
+}
+
+.policy-graph-webgl-controls {
+  position: absolute;
+  z-index: 7;
+  bottom: 16px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 36px);
+  padding: 5px;
+  overflow-x: auto;
+  border: 1px solid #c9d9eb;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 12px 32px rgba(31, 71, 113, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  scrollbar-width: none;
+  backdrop-filter: blur(16px) saturate(1.1);
+}
+
+.policy-graph-webgl-controls::-webkit-scrollbar {
+  display: none;
+}
+
+.policy-graph-webgl-controls button {
+  flex: 0 0 auto;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid #d2dfed;
+  border-radius: 8px;
+  background: #f7faff;
+  color: #17365d;
+  font-size: 12px;
+  font-weight: 760;
+  white-space: nowrap;
+}
+
+.policy-graph-webgl-controls button:hover,
+.policy-graph-webgl-controls button:focus-visible,
+.policy-graph-webgl-controls button[data-active='true'] {
+  border-color: #75aaf0;
+  outline: none;
+  background: #eaf3ff;
+  color: #075bbb;
+  box-shadow: 0 5px 16px rgba(21, 95, 177, 0.12);
+}
+
+.policy-graph-webgl-controls button:focus-visible {
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.16);
+}
+
+.policy-graph-webgl-controls button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.policy-graph-webgl-controls output {
+  flex: 0 0 auto;
+  width: 46px;
+  color: #60748c;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.policy-graph-webgl-status {
+  position: absolute;
+  z-index: 6;
+  top: 18px;
+  left: 20px;
+  display: grid;
+  gap: 3px;
+  max-width: min(340px, calc(100% - 40px));
+  padding: 9px 12px;
+  border: 1px solid rgba(188, 208, 231, 0.8);
+  border-left: 3px solid #2779d7;
+  border-radius: 0 10px 10px 0;
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: 0 8px 24px rgba(46, 83, 122, 0.08);
+  color: #15345a;
+  pointer-events: none;
+  backdrop-filter: blur(12px);
+}
+
+.policy-graph-webgl-status span {
+  color: #1768c2;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.policy-graph-webgl-status strong {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 720;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.policy-graph-webgl-hint {
+  position: absolute;
+  z-index: 6;
+  right: 18px;
+  bottom: 18px;
+  margin: 0;
+  color: #71859d;
+  font-size: 10px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+@media (max-width: 820px) {
+  .policy-home-view--graph .policy-graph-webgl {
+    height: min(64vh, 600px);
+    min-height: 480px;
+  }
+
+  .policy-graph-webgl-controls {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    max-width: none;
+  }
+
+  .policy-graph-webgl-status {
+    top: 12px;
+    left: 12px;
+  }
+
+  .policy-graph-webgl-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .policy-home-view--graph .policy-graph-webgl {
+    height: 520px;
+  }
+
+  .policy-graph-webgl-controls button {
+    min-height: 32px;
+    padding-inline: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .policy-graph-surface,
+  .policy-graph-sigma {
+    transition: none;
+  }
+}

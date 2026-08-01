@@ -11,6 +11,9 @@ from app.models.document_chunk import DocumentChunk
 from app.models.knowledge_base import KnowledgeBase
 from app.models.source_document import SourceDocument
 
+CHUNKER_VERSION = "markdown-heading-recursive.v1"
+SPARSE_ANALYZER_VERSION = "bm25-tokenizer.v1"
+
 
 class VectorizationService:
     def __init__(self):
@@ -47,6 +50,10 @@ class VectorizationService:
             for chunk in chunks
         ]
         embeddings = await self.embedding_service.embed_documents(embedding_texts)
+        if len(embeddings) != len(chunks):
+            raise RuntimeError(
+                "Embedding provider returned an incomplete index generation"
+            )
         for index, (markdown_chunk, embedding) in enumerate(zip(chunks, embeddings)):
             chunk = DocumentChunk(
                 knowledge_base_id=knowledge_base.id,
@@ -107,6 +114,9 @@ class VectorizationService:
 
     def _build_chunk_metadata(self, document: SourceDocument, chunk: MarkdownChunk) -> dict:
         document_metadata = document.metadata_json or {}
+        embedding_service = getattr(self, "embedding_service", None)
+        embedding_provider = getattr(embedding_service, "provider", "unknown")
+        embedding_model = getattr(embedding_service, "model_name", "unknown")
         return {
             "title": document.title,
             "source": "GOV.UK",
@@ -121,6 +131,14 @@ class VectorizationService:
             "section_path": chunk.section_path,
             "section_level": chunk.section_level,
             "section_split_index": chunk.split_index,
+            "chunker_version": CHUNKER_VERSION,
+            "sparse_analyzer_version": SPARSE_ANALYZER_VERSION,
+            "embedding_provider": embedding_provider,
+            "embedding_model": embedding_model,
+            "index_generation": (
+                f"{CHUNKER_VERSION}:{SPARSE_ANALYZER_VERSION}:"
+                f"{embedding_provider}:{embedding_model}"
+            ),
         }
 
     def _format_section_path(self, chunk: MarkdownChunk) -> str:

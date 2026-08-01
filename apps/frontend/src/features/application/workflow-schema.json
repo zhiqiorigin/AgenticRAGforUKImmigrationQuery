@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ukvisacompass.local/schemas/application-flow.json",
+  "title": "UK Visa Compass application flow",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "route", "locale", "version", "title", "description", "policySources", "steps"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 2 },
+    "id": { "type": "string", "minLength": 1 },
+    "route": { "type": "string", "minLength": 1 },
+    "locale": { "type": "string", "minLength": 2 },
+    "version": { "type": "integer", "minimum": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "policySources": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/policySource" }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "$defs": {
+    "policySource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "url", "publisher"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri" },
+        "publisher": { "const": "GOV.UK" },
+        "updatedAt": { "type": "string", "format": "date" }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fieldId", "operator"],
+      "properties": {
+        "fieldId": { "type": "string", "minLength": 1 },
+        "operator": { "enum": ["equals", "notEquals", "in", "notEmpty"] },
+        "value": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "minItems": 1, "items": { "type": "string" } }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "operator": { "const": "notEmpty" } } },
+          "then": { "not": { "required": ["value"] } },
+          "else": { "required": ["value"] }
+        }
+      ]
+    },
+    "conditions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/condition" }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "description", "fields", "materials"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "workflowStepId": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+        "materials": { "type": "array", "items": { "$ref": "#/$defs/material" } },
+        "action": { "$ref": "#/$defs/action" },
+        "dependsOn": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "visibleWhen": { "$ref": "#/$defs/conditions" },
+        "sourceIds": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fieldId", "component", "dataType", "label", "required"],
+      "properties": {
+        "fieldId": { "type": "string", "minLength": 1 },
+        "component": { "enum": ["input", "textarea", "select", "radio"] },
+        "dataType": { "enum": ["text", "date", "number", "money", "country", "email", "tel"] },
+        "label": { "type": "string", "minLength": 1 },
+        "placeholder": { "type": "string" },
+        "help": { "type": "string" },
+        "required": { "type": "boolean" },
+        "options": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/option" },
+          "minItems": 1
+        },
+        "validation": { "$ref": "#/$defs/validation" },
+        "visibleWhen": { "$ref": "#/$defs/conditions" },
+        "requiredWhen": { "$ref": "#/$defs/conditions" },
+        "sourceIds": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "component": { "enum": ["select", "radio"] } } },
+          "then": { "required": ["options"] }
+        }
+      ]
+    },
+    "option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "label"],
+      "properties": {
+        "value": { "type": "string" },
+        "label": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" }
+      }
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "minLength": { "type": "integer", "minimum": 0 },
+        "maxLength": { "type": "integer", "minimum": 1 },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "pattern": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["materialId", "component", "uploadLabel", "accept", "multiple", "required"],
+      "properties": {
+        "materialId": { "type": "string", "minLength": 1 },
+        "component": { "const": "file" },
+        "uploadLabel": { "type": "string", "minLength": 1 },
+        "accept": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "multiple": { "type": "boolean" },
+        "required": { "type": "boolean" },
+        "visibleWhen": { "$ref": "#/$defs/conditions" },
+        "requiredWhen": { "$ref": "#/$defs/conditions" },
+        "sourceIds": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "label", "description"],
+      "properties": {
+        "type": { "enum": ["review", "official-guidance"] },
+        "label": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "sourceIds": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.citation import Citation
 
@@ -21,10 +21,23 @@ class RAGQueryRequest(BaseModel):
     knowledge_base_id: str | None = None
     conversation_id: str | None = None
     user_id: str | None = None
+    case_id: str | None = None
     category: str | None = None
     known_facts: dict[str, Any] = Field(default_factory=dict)
     prior_intent: str | None = None
     system_prompt: str | None = None
+    run_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class AgenticQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(..., min_length=1, max_length=5000)
+    knowledge_base_id: str | None = None
+    conversation_id: str | None = None
+    user_id: str | None = None
+    case_id: str | None = None
+    run_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class AgentState(BaseModel):
