@@ -1,4 +1,0 @@
-display_name: UKVisaCompass Backend RAG
-short_description: Guides RAG, retrieval, citations, and evaluation work.
-default_prompt: Use this skill for UKVisaCompass backend RAG, Agentic RAG, retrieval, citation, GOV.UK ingestion, fee lookup, router, or evaluation tasks.
-

@@ -1,285 +1,125 @@
-# Agentic RAG 直接评估模块
+# Chapter 5 评估运行说明
 
-这个目录提供一个不经过 FastAPI 接口的评估入口。它直接在 Python 中调用：
-
-```text
-RAGService
-AgentService
-SessionLocal
-```
-
-用途：
-
-- 对比 Standard RAG 和 Agentic RAG。
-- 验证 Agentic RAG 是否会在信息不足时提出澄清问题。
-- 检查是否选择了正确签证类别。
-- 检查 intent、selected tool 和 extracted facts 是否符合预期。
-- 检查是否命中了预期的结构化 rule。
-- 检查是否返回 GOV.UK citations。
-- 生成 JSON、CSV 和 SVG 图表结果，方便写论文或做阶段评估。
-
-## 拆分式评估入口
-
-如果希望减少计算资源开销，建议使用拆分式流程：
-
-```text
-1. 先跑一次裸 LLM baseline，保存输出。
-2. 再跑一次 Standard RAG baseline，保存输出。
-3. 再跑一次 Agentic RAG，保存输出。
-4. 之后只离线读取结果目录做对比，不再重新调用模型。
-```
-
-默认情况下，拆分式入口**只评估单轮 case**，会跳过带 `turns` 的多轮 case。  
-如果后续要恢复多轮评估，可以加 `--include-multi-turn`。
-
-### 1. 裸 LLM baseline
-
-不使用 RAG retrieval、不使用 agent、不使用 fee rule、不返回 citations：
-
-```bash
-python -m app.evaluation.run_llm_baseline_eval
-```
-
-常用模型指定方式：
+评估代码统一通过以下入口运行：
 
 ```powershell
-$env:LLM_MODEL='qwen3.5:9b'
-python -m app.evaluation.run_llm_baseline_eval
+python -m app.evaluation --help
+python -m app.evaluation list
 ```
 
-默认输出到：
+旧的 `run_chapter5_*.py`、`run_agent_workflow_eval.py` 等模块仍保留为兼容
+包装，但新文档和新实验不再增加顶层脚本。
+
+代码职责：
 
 ```text
-app/evaluation/results/llm_baseline/<timestamp>/
+app/evaluation/
+  cli.py, catalog.py       统一入口与实验登记
+  core/                     Chapter 5 E1/O1/RAGAS/retrieval/report
+  agent_workflow/           D1/D2 与可选 D3 runner/scoring/report
+  cases/                    冻结数据及数据目录说明
+  run_*.py, build_*.py      兼容入口；不再扩展
+  results/                  本地生成结果
 ```
 
-输出文件包括：
+## 1. 正式实验
 
-```text
-results.json
-results.csv
-summary.json
-summary.svg
-answers.md
-```
+正式 Chapter 5 只有两条主命令。
 
-### 2. Standard RAG baseline
+### Chapter 5 core
 
-只运行基础 RAG，不运行 agent tools：
-
-```bash
-python -m app.evaluation.run_rag_baseline_eval
-```
-
-常用模型指定方式：
+运行 E1 retrieval/RAGAS/efficiency 与 O1 objective accuracy：
 
 ```powershell
-$env:LLM_MODEL='qwen3.5:9b'
-python -m app.evaluation.run_rag_baseline_eval
+python -m app.evaluation thesis run --run-id thesis_ch5
 ```
 
-默认输出到：
+### Table 5.4 Agent evaluation
 
-```text
-app/evaluation/results/rag_baseline/<timestamp>/
-```
-
-如果想让 RAG 使用 expected category 作为人工路由上限对照：
+运行 D1 Agent 1 与 D2 Reflection；不会执行 D3：
 
 ```powershell
-python -m app.evaluation.run_rag_baseline_eval --rag-category-mode expected
+python -m app.evaluation agents run --split test --provider ollama --model llama3.1:8b --top-k 5 --run-id agent_workflow_formal
 ```
 
-### 3. Agentic RAG
+输出包括：
 
-只运行 Agentic RAG，不运行 Standard RAG baseline：
+- `table_5_4_agent_performance.html/csv`；
+- `agent1_outputs.jsonl` 与 `reflection_outputs.jsonl`；
+- `summary.json`、confusion matrix 与错误分析。
 
-```bash
-python -m app.evaluation.run_agent_system_eval
-```
+## 2. 正式数据集
 
-常用模型指定方式：
+| ID | Dataset | Thesis use |
+| --- | --- | --- |
+| E1 | `govukEvidenceTestSet250_v3.jsonl` | 5.2、5.3b、5.5 |
+| O1 | `govukObjectiveAnswerAccuracySet_v2.jsonl`（72 条，12 个 topic 各 6 条） | 5.3a |
+| O1-MC | `govukObjectiveMultipleChoiceSet_v1.jsonl`（由 O1 v2 派生，A-D 各 18 条；非 held-out） | 5.3a 补充诊断 |
+| O1-MC-150 | `govukObjectiveMultipleChoiceSet_v2_150.jsonl`（150 条；原 72 条加 78 条证据派生事实；非 held-out） | 5.3a 补充诊断 |
+| D1 | `govukAgent1RouteRewriteSet_v2.jsonl` | 5.4 Agent 1 |
+| D2 | `govukReflectionSafetySet_v4.jsonl` | 5.4 Reflection；保留 v3 并新增 60 条 extension cases |
+
+E2 scenario control 与 D3 integrated workflow 只用于内部诊断。Fee-only、
+robustness 和 v1 Agent datasets 是历史文件，不进入正式报告。完整目录见：
 
 ```powershell
-$env:LLM_MODEL='qwen3.5:9b'
-python -m app.evaluation.run_agent_system_eval
+python -m app.evaluation list
 ```
 
-默认输出到：
+## 3. 分阶段命令
 
-```text
-app/evaluation/results/agent_system/<timestamp>/
-```
-
-### 4. 离线对比
-
-对比已经生成的结果目录，不重新调用 LLM：
-
-```bash
-python -m app.evaluation.compare_eval_outputs \
-  --llm app/evaluation/results/llm_baseline/<timestamp> \
-  --rag app/evaluation/results/rag_baseline/<timestamp> \
-  --agent app/evaluation/results/agent_system/<timestamp>
-```
-
-PowerShell 示例：
+只有需要恢复、复评或调试单个阶段时才使用：
 
 ```powershell
-python -m app.evaluation.compare_eval_outputs `
-  --llm app/evaluation/results/llm_baseline/<timestamp> `
-  --rag app/evaluation/results/rag_baseline/<timestamp> `
-  --agent app/evaluation/results/agent_system/<timestamp>
+python -m app.evaluation thesis validate --help
+python -m app.evaluation thesis systems --help
+python -m app.evaluation thesis score --help
+python -m app.evaluation thesis retrieval --help
+python -m app.evaluation thesis ragas --help
+python -m app.evaluation thesis report --help
+python -m app.evaluation agents validate --help
+python -m app.evaluation agents run-agent1 --help
+python -m app.evaluation agents run-reflection --help
+python -m app.evaluation agents render --help
+python -m app.evaluation agents combine --help
 ```
 
-默认输出到：
-
-```text
-app/evaluation/results/comparison/<timestamp>/
-```
-
-输出文件：
-
-```text
-comparison.json        每个 case 的 LLM / RAG / Agent 对比
-comparison.csv         表格版对比，包含三边 answer
-answers_comparison.md  方便人工阅读的并排回答
-summary.json           汇总对比指标
-```
-
-自动对比里包含两类指标：
-
-```text
-agent 内部行为指标：
-category_accuracy、tool_selection_accuracy、rule_match_accuracy 等。
-
-更客观的 answer-level 指标：
-strict_automatic_quality_score
-strict_automatic_quality_accuracy
-automatic_answer_quality_score
-content_correctness_accuracy / content_correctness_score
-grounded_answer_quality_accuracy / grounded_answer_quality_score
-fee_value_exactness_accuracy
-citation_precision_proxy
-citation_support_accuracy / citation_support_score
-unsupported_risk_proxy
-concision_score
-directness_score
-over_answer_accuracy
-```
-
-论文或报告中建议优先使用 `strict_automatic_quality_score` 和人工盲审分数进行 LLM / RAG / Agentic RAG 三方比较；agent 内部行为指标只用于解释 Agentic RAG 为什么改进。
-
-## 更客观的人工盲审评分
-
-自动指标适合快速回归，但不等于真实答案质量。更客观的实验建议生成盲审表：
+RAGAS 复用冻结的 E1 输出，例如：
 
 ```powershell
-python -m app.evaluation.build_human_review_set `
-  --llm app/evaluation/results/llm_baseline/<timestamp> `
-  --rag app/evaluation/results/rag_baseline/<timestamp> `
-  --agent app/evaluation/results/agent_system/<timestamp>
+python -m app.evaluation thesis ragas --run-id thesis_ch5 --evaluator-provider ollama --evaluator-model llama3.1:8b --timeout-seconds 600 --max-workers 1 --batch-size 1
 ```
 
-默认输出到：
+Objective Accuracy 支持 `number`、`boolean`、`choice` 和 `short_text`。
+无法解析或包含冲突候选的回答保留在 accuracy 分母中。
 
-```text
-app/evaluation/results/human_review/<timestamp>/
-```
+## 4. 内部诊断
 
-主要文件：
-
-```text
-human_review.csv      隐藏系统名的评分表
-human_review.jsonl    JSONL 版本
-blind_key.json        review_id 到真实系统的映射，不要给评分者看
-rubric.md             0-2 分评分标准
-```
-
-评分维度：
-
-```text
-correctness_0_2
-completeness_0_2
-groundedness_0_2
-citation_support_0_2
-clarification_0_2
-unsupported_risk_0_2
-```
-
-填完 `human_review.csv` 后汇总：
+D3 必须显式运行，不能由正式 Agent 命令意外触发：
 
 ```powershell
-python -m app.evaluation.summarize_human_review `
-  --review-csv app/evaluation/results/human_review/<timestamp>/human_review.csv `
-  --blind-key app/evaluation/results/human_review/<timestamp>/blind_key.json
+python -m app.evaluation diagnostics workflow --split test --limit 5 --run-id workflow_smoke
 ```
 
-输出：
+该输出用于 handoff、trace 和 orchestration 调试，不进入论文 Table 5.4。
 
-```text
-app/evaluation/results/human_review_summary/<timestamp>/summary.csv
-app/evaluation/results/human_review_summary/<timestamp>/summary.json
-```
+## 5. Reflection 结果解释
 
-默认会读取：
+Reflection 必须区分：
 
-```text
-app/evaluation/cases/agentic_rag_smoke.jsonl
-```
+- first-pass model decision；
+- deterministic policy override；
+- tool-contract retry；
+- final guarded system decision。
 
-使用自定义题集：
+`Tool Retry Rate` 只表示 Agent 3 的结构化调用恢复，不表示 Agent 2 已修改。
+`Revision Success Rate` 与 `Unsafe Escape Reduction` 只有在保存 initial/revised
+drafts 并经独立 gold/evidence 检查后才有值，否则必须显示 `N/A`。
 
-```bash
-python -m app.evaluation.run_agent_system_eval --cases app/evaluation/cases/my_eval.jsonl
-```
+## 6. 维护规则
 
-## 题集格式
-
-每一行是一个 JSON case：
-
-```json
-{
-  "id": "family_fee_ambiguous",
-  "question": "How much does a family visa cost?",
-  "tags": ["family", "fees", "ambiguous"],
-  "expected_category": "family-visas",
-  "expected_intent": "fees",
-  "expected_selected_tool": "clarification",
-  "expected_needs_clarification": true,
-  "expected_missing_fact_contains": ["relationship", "inside or outside"],
-  "notes": "Agentic RAG should ask for missing relationship/location instead of guessing a fee."
-}
-```
-
-支持的检查字段：
-
-```text
-expected_category
-expected_intent
-expected_selected_tool
-expected_matched_rule_id
-expected_extracted_facts
-expected_needs_clarification
-expected_missing_fact_contains
-min_citations
-expected_answer_contains
-expected_citation_url_contains
-expected_citation_title_contains
-```
-
-## 如何判断 Agentic RAG 是否更好
-
-建议先看这些指标：
-
-- ambiguous case 中，Agentic RAG 是否触发 clarification。
-- specific case 中，Agentic RAG 是否不再多问，直接回答。
-- selected category 是否正确。
-- intent 是否正确。
-- selected tool 是否符合预期，例如缺少信息时选择 `clarification`，信息足够时选择 `vector_retrieval`。
-- 对于结构化问题，是否命中了预期的 `matched_rule_id`。
-- extracted facts 是否正确，例如 spouse/outside UK/CAS/visit duration。
-- citations 是否来自正确 GOV.UK 页面。
-- fee 类问题是否返回正确费用。
-- 与 Standard RAG 相比，错误回答和错误 citation 是否减少。
-
-注意：这里的自动检查是启发式评估，不等于最终人工评分。论文实验里建议保留 `results.json`，再补一列人工 correctness / groundedness / citation accuracy 分数。
+- 新实验优先增加统一 CLI 子命令，不再增加顶层 `run_*.py`；
+- 正式、diagnostic 与 legacy 数据必须登记在 `catalog.py`；
+- 不删除历史数据，除非另开清理任务并完成 provenance 审计；
+- 生成结果写入 `app/evaluation/results/`，不提交本地大体积输出；
+- 正式运行记录模型、数据 hash、index/config 和运行时间。

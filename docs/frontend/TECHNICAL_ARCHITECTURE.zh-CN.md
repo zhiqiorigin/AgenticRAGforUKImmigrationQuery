@@ -1,6 +1,6 @@
 # UK VISA COMPOSS 前端技术架构
 
-本文只描述 UK VISA COMPOSS 前端的工程架构、模块边界和技术实现约束。页面功能、页面结构和视觉方向请见 [PAGE_SPECIFICATION.zh-CN.md](./PAGE_SPECIFICATION.zh-CN.md)。
+本文只描述 UK VISA COMPOSS 前端的工程架构、模块边界和技术实现约束。页面功能、页面结构和视觉方向请见 [INTERVIEW_FRONTEND_PLAN.zh-CN.md](./INTERVIEW_FRONTEND_PLAN.zh-CN.md)。Stage 03 与 BFF 的接口契约请见 [STAGE03_BFF_ALIGNMENT.zh-CN.md](./STAGE03_BFF_ALIGNMENT.zh-CN.md)。
 
 ## 1. 架构定位
 
@@ -181,7 +181,10 @@ api/
 |-- visaAssistantApi.ts
 |-- endpoints/
 |   |-- chat.api.ts
-|   `-- metrics.api.ts
+|   |-- conversations.api.ts
+|   |-- health.api.ts
+|   |-- monitoring.api.ts
+|   `-- policy.api.ts
 `-- sse/
     |-- chatStreamClient.ts
     `-- streamParser.ts
@@ -210,28 +213,28 @@ type ApiError = {
 
 ## 8. SSE 流式回答架构
 
-AI 回答使用 SSE。原因是签证政策问答需要持续输出 token、引用和工具调用状态，SSE 比普通 HTTP 更适合服务端单向推送。
+AI 回答使用 SSE。原因是签证政策问答需要持续输出正文 token 和公开进度状态，SSE 比普通 HTTP 更适合服务端单向推送。引用不单独流式输出，而是在最终 `final.response.citations` 中统一返回。
 
 推荐事件模型：
 
 ```ts
 type ChatStreamEvent =
-  | { type: 'message_start'; messageId: string }
+  | { type: 'progress'; stage: AgentProgressStage; label: string; detail?: string }
   | { type: 'message_delta'; delta: string }
-  | { type: 'citation_delta'; citation: Citation }
-  | { type: 'tool_call'; toolCall: ToolCall }
-  | { type: 'reasoning_delta'; delta: string }
-  | { type: 'final'; response: QueryResponse }
+  | { type: 'reliability_delta'; reliability: AssistantResponse['reliability'] }
+  | { type: 'final'; response: AssistantResponse }
   | { type: 'error'; error: ApiError }
   | { type: 'done' }
 ```
+
+`progress` 只展示公开执行阶段，例如理解问题、检索证据、审查证据、生成回答、检查回答、准备引用。前端不展示 chain-of-thought、prompt 原文、raw tool arguments、raw retrieval trace 或 provider 原始 token log。
 
 流式渲染规范：
 
 - 不要每个 token 都触发 React state 更新。
 - delta 先进入内存 buffer。
 - 使用 `requestAnimationFrame` 或短 interval 批量 flush。
-- final 到达后用完整 response 覆盖最终消息。
+- final 到达后用完整 response 覆盖最终消息，并统一渲染 citations、reliability 和 conversation 状态。
 - 用户取消时标记为 `cancelled`，不要当成 `failed`。
 - 网络失败时保留 partial answer，并提供重试入口。
 

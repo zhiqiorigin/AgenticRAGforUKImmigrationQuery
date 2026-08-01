@@ -3,8 +3,8 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.agent.conversation_memory import InvalidConversationIdError, ConversationNotFoundError
-from app.core.agent.service import get_agent_service
+from app.core.memory.conversation_memory import InvalidConversationIdError, ConversationNotFoundError
+from app.core.agent_v2.service import get_agent_v2_service
 from app.core.llm.service import get_llm_service
 from app.core.rag.service import get_rag_service
 from app.database import get_db
@@ -50,13 +50,14 @@ async def rag_query(request: RAGQueryRequest, db: Session = Depends(get_db)):
 @router.post("/agentic", response_model=RAGQueryResponse)
 async def agentic_query(request: RAGQueryRequest, db: Session = Depends(get_db)):
     try:
-        agent_service = get_agent_service()
+        agent_service = get_agent_v2_service()
         response = await agent_service.query(
             db=db,
             question=request.question,
             top_k=request.top_k,
             knowledge_base_id=request.knowledge_base_id,
             conversation_id=request.conversation_id,
+            user_id=request.user_id,
             category=request.category,
             known_facts=request.known_facts,
             prior_intent=request.prior_intent,

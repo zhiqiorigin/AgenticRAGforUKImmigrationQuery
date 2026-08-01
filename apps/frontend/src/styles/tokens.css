@@ -1,20 +1,39 @@
 :root {
-  --bg-canvas: #f4f0e8;
-  --bg-panel: #fffdf9;
-  --bg-soft: #f8f4ec;
-  --ink: #191816;
-  --muted: #746d62;
-  --line: #ddd5c8;
-  --primary: #4f3442;
-  --primary-2: #6f4958;
-  --accent: #b08a4a;
-  --danger: #a94735;
-  --source: #315f7d;
-  --success: #3f6f5a;
-  --shadow: 0 22px 54px rgba(35, 30, 25, 0.1);
-  --font-display: Georgia, "Times New Roman", serif;
-  --font-ui: "Aptos", "Segoe UI", system-ui, sans-serif;
+  --color-brand-900: #0b2e59;
+  --color-brand-700: #174a7e;
+  --color-action-600: #0b63ce;
+  --color-action-700: #084fad;
+  --color-canvas: #f5f7fa;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f0f4f8;
+  --color-text: #172033;
+  --color-text-muted: #5c6878;
+  --color-border: #d6dee8;
+  --color-success: #087a4b;
+  --color-warning: #a15c00;
+  --color-danger: #b42318;
+  --color-focus: #ffdd00;
+  --bg-canvas: var(--color-canvas);
+  --bg-panel: var(--color-surface);
+  --bg-soft: var(--color-surface-muted);
+  --ink: var(--color-text);
+  --muted: var(--color-text-muted);
+  --line: var(--color-border);
+  --primary: var(--color-action-600);
+  --primary-2: var(--color-brand-700);
+  --accent: #7db3e8;
+  --danger: var(--color-danger);
+  --source: var(--color-brand-700);
+  --success: var(--color-success);
+  --navy: var(--color-brand-900);
+  --shadow: 0 1px 2px rgba(15, 35, 60, 0.05);
+  --shadow-floating: 0 12px 32px rgba(15, 35, 60, 0.14);
+  --font-display: "Aptos", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --font-ui: "Aptos", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
 }
 
 button,
@@ -55,7 +74,7 @@ h2 {
 
 .eyebrow {
   margin: 0 0 7px;
-  color: var(--primary);
+  color: var(--source);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 900;
@@ -79,10 +98,21 @@ h2 {
   padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: rgba(255, 253, 249, 0.82);
+  background: rgba(251, 253, 255, 0.92);
   color: var(--ink);
   font-size: 14px;
   font-weight: 750;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+
+.select-button:hover,
+.ghost-button:hover {
+  border-color: rgba(15, 98, 254, 0.34);
+  box-shadow: 0 10px 22px rgba(16, 43, 102, 0.08);
+  transform: translateY(-1px);
 }
 
 .ghost-button {

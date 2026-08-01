@@ -1,8 +1,8 @@
-# UKVisaCompass 前端面试向项目规划
+# UKImmigrationCompass 前端面试向项目规划
 
 ## 1. 项目定位
 
-UKVisaCompass 前端不应该只被包装成一个“聊天页面”，而应该定位为一个面向英国签证场景的 **AI 政策证据工作台**：
+UKImmigrationCompass 前端不应该只被包装成一个“聊天页面”，而应该定位为一个面向英国签证场景的 **AI 政策证据工作台**：
 
 - 用户可以围绕签证政策提问，并得到带 GOV.UK 证据来源的回答。
 - 用户可以管理申请材料、查看政策知识库、追踪回答可信度。
@@ -13,9 +13,9 @@ UKVisaCompass 前端不应该只被包装成一个“聊天页面”，而应该
 - `Overview`：案件概览、入口卡片、关键指标。
 - `Assistant`：基于 Agentic RAG / RAG 的政策问答。
 - `Materials`：材料规划占位视图。
-- `Policy`：政策知识库占位视图。
+- `Policy`：政策页面、政策结构关系和引用来源视图。
 - `Review`：回答可靠性检查视图。
-- `Operations`：BFF 请求量、错误率、路由延迟视图。
+- `Operations`：BFF 监控、健康检查、错误率和路由延迟视图。
 - `InsightPanel`：常驻证据面板，展示 Agent 状态、校验结果和引用来源。
 
 面试向升级的核心目标是：把这些视图从“静态展示”推进成可演示、可解释、可扩展的业务闭环。
@@ -32,7 +32,7 @@ UKVisaCompass 前端不应该只被包装成一个“聊天页面”，而应该
 | 工程质量 | 类型安全、错误处理、测试、构建质量 | TypeScript、ESLint、单测、E2E、CI |
 | 用户体验 | 加载、空状态、错误态、响应式和可访问性 | skeleton、toast、移动端布局、键盘操作 |
 | 性能意识 | 避免无效渲染，合理缓存和懒加载 | TanStack Query、memo、路由级 code splitting |
-| 可观测性 | 能解释线上问题如何发现和定位 | BFF metrics、请求耗时、错误率、trace id |
+| 可观测性 | 能解释线上问题如何发现和定位 | BFF monitoring、请求耗时、错误率、trace id |
 
 ## 3. 核心功能闭环
 
@@ -86,28 +86,30 @@ UKVisaCompass 前端不应该只被包装成一个“聊天页面”，而应该
 - 展示复杂表单/任务状态建模能力。
 - 展示“AI 生成建议 + 用户确认”的产品边界意识。
 
-### 3.3 政策知识库闭环
+### 3.3 政策查看闭环
 
-政策库是 RAG 产品可信度的根基，前端需要能展示“模型到底依赖了哪些资料”。
+政策页面和引用来源是 RAG 产品可信度的根基，前端需要能展示“模型到底依赖了哪些 GOV.UK 政策资料”，但普通用户不管理知识库或索引任务。
 
 用户流程：
 
-1. 用户进入政策库页面。
-2. 查看不同 namespace/category 的索引状态。
-3. 查看每个政策源的更新时间、文档数量、chunk 数量。
-4. 对失效或过期政策触发重新导入。
+1. 用户进入政策页面。
+2. 查看 GOV.UK 政策页面列表、分类和搜索结果。
+3. 查看单个政策页面的父级、子级、相关页面和 GOV.UK 原文链接。
+4. 从 AI 回答的 citation 跳转到对应政策页面。
+5. 在图谱视图中查看政策页面之间的结构关系。
 
 建议功能：
 
-- namespace 列表：签证类别、文档数量、更新时间、健康状态。
-- 文档列表：标题、来源 URL、导入时间、chunk 数、索引状态。
-- 导入任务状态：queued、running、completed、failed。
-- 搜索与过滤：按政策类别、状态、关键词过滤。
+- 政策页面列表：标题、来源 URL、分类、更新时间。
+- 页面关系：父级页面、子级页面、相关页面。
+- 知识图谱：nodes、edges、category、relationshipType。
+- 来源状态：只读显示 GOV.UK 数据最后同步时间和索引可用性。
+- 搜索与过滤：按政策类别、关键词过滤。
 
 面试亮点：
 
-- 可以解释 RAG 系统为什么需要知识库可视化。
-- 可以解释如何让非技术用户判断回答来源是否可靠。
+- 可以解释 RAG 系统为什么需要政策来源可视化。
+- 可以解释如何让非技术用户判断回答来源是否可靠，同时不让用户管理内部知识库。
 
 ### 3.4 回答可靠性闭环
 
@@ -159,7 +161,7 @@ UKVisaCompass 前端不应该只被包装成一个“聊天页面”，而应该
 - 原生 `fetch` 封装 API client
 - 轻量自定义状态 hook
 - CSS modules 风格的普通 CSS 文件组织
-- Monorepo：`apps/frontend`、`apps/backend`、`apps/backend-python`、`packages/*`
+- Monorepo：`apps/frontend`、`apps/backend-bff`、`apps/backend-python`、`packages/*`
 
 当前策略是合理的：先用轻量架构跑通产品闭环，再按复杂度引入更重的库。
 
@@ -176,7 +178,7 @@ UKVisaCompass 前端不应该只被包装成一个“聊天页面”，而应该
 | API 类型 | OpenAPI codegen | 与 BFF DTO 保持类型同步 |
 | 测试 | Vitest + Testing Library + Playwright | 覆盖单元、组件、关键 E2E 流程 |
 | UI 基建 | 设计 token + 通用组件层 | 保证视觉一致性和可维护性 |
-| 可观测性 | metrics + trace id + error boundary | 让问题可发现、可定位 |
+| 可观测性 | monitoring + trace id + error boundary | 让问题可发现、可定位 |
 
 不要一次性为了“看起来高级”引入所有库。面试时更好的表达是：当前项目刻意保持轻量，当以下问题出现时再引入对应工具。
 
@@ -184,7 +186,7 @@ UKVisaCompass 前端不应该只被包装成一个“聊天页面”，而应该
 
 建议按三类状态设计：
 
-- Server State：从 BFF 获取的数据，如 metrics、policy documents、conversation history。适合 TanStack Query。
+- Server State：从 BFF 获取的数据，如 monitoring、policy pages、conversation history。适合 TanStack Query。
 - Client UI State：当前视图、侧栏展开、选中的 citation、用户偏好。适合 Zustand 或局部 state。
 - URL State：当前 case id、conversation id、active tab、filter。适合 React Router search params。
 
@@ -213,7 +215,7 @@ src/
 |-- features/
 |   |-- visa-assistant/   # 政策问答
 |   |-- materials/        # 材料准备
-|   |-- policy-library/   # 政策库
+|   |-- policy-library/   # 政策页面与政策结构
 |   |-- review/           # 可靠性审查
 |   `-- operations/       # BFF 观测
 |-- store/                # 客户端状态
@@ -232,7 +234,7 @@ src/
 
 面试项目很容易只重功能，忽略体验。建议至少完成：
 
-- 空状态：无会话、无引用、无 metrics 时有明确提示。
+- 空状态：无会话、无引用、无 monitoring 数据时有明确提示。
 - 加载态：按钮禁用、局部 skeleton、消息发送中状态。
 - 错误态：网络错误、后端错误、无引用风险。
 - 响应式：桌面三栏、平板两栏、手机单栏。
@@ -287,7 +289,7 @@ src/
 - 能从一个签证问题开始，展示回答、证据、校验、下一步澄清。
 - 能解释 Agentic RAG 和普通 RAG 在 UI 状态上的差异。
 
-### Phase 2：材料准备与政策库管理
+### Phase 2：材料准备与政策查看
 
 目标：让工作台从“问答工具”变成“签证申请辅助系统”。
 
@@ -295,8 +297,9 @@ src/
 
 - 材料 checklist 数据模型与 UI。
 - 文件上传和状态追踪。
-- 政策 namespace、文档、导入任务列表。
+- 政策页面列表、页面关系和图谱视图。
 - 搜索、过滤、排序。
+- 只读来源状态，不开放知识库管理操作。
 
 验收标准：
 
@@ -310,7 +313,7 @@ src/
 任务：
 
 - Review 页面展示回答风险等级。
-- Operations 页面支持自动刷新和路由级耗时排序。
+- Operations 页面支持自动刷新、健康检查和路由级耗时排序。
 - ErrorBoundary 捕获页面级异常。
 - API 错误展示 trace id。
 - 添加 Playwright E2E。
@@ -335,7 +338,7 @@ src/
 验收标准：
 
 - AI 回答体验接近真实产品。
-- 大量消息、长引用、复杂 metrics 下页面仍然流畅。
+- 大量消息、长引用、复杂 monitoring 数据下页面仍然流畅。
 
 ## 6. 面试讲述路线
 
@@ -346,15 +349,15 @@ src/
 3. 架构：前端采用工作台结构，左侧导航、中间业务区、右侧证据面板。
 4. 状态：把 server state、UI state、URL state 分层，避免复杂页面失控。
 5. 可靠性：回答不仅生成，还会经过 citation 和 unsupported claims 检查。
-6. 工程化：通过 BFF metrics、类型契约、测试和错误边界保证可维护性。
+6. 工程化：通过 BFF monitoring、类型契约、测试和错误边界保证可维护性。
 7. 取舍：当前先保持轻量，等数据缓存、路由和复杂表单成为真实痛点后再引入 TanStack Query、Router、Zod 等工具。
 
 ## 7. 简历可写亮点
 
 - 基于 React、TypeScript、Vite 构建 AI 签证政策工作台，支持 Agentic RAG 与普通 RAG 两种问答模式。
 - 设计三栏式 Evidence Desk 交互，将 AI 回答、Agent 状态、政策引用和可靠性校验同时呈现。
-- 封装 BFF API client 和领域类型，统一处理问答请求、metrics 获取和错误反馈。
-- 设计材料准备、政策知识库、可靠性审查、BFF 运维观测等模块，形成完整业务闭环。
+- 封装 BFF API client 和领域类型，统一处理问答请求、monitoring 获取和错误反馈。
+- 设计材料准备、政策查看、可靠性审查、BFF 运维观测等模块，形成完整业务闭环。
 - 引入状态分层思路，区分服务端数据、客户端 UI 状态和 URL 状态，降低复杂页面耦合。
 - 规划测试与可观测体系，覆盖核心问答链路、引用展示、错误处理和关键 E2E 场景。
 
@@ -370,7 +373,7 @@ src/
 第二优先级：
 
 - 材料 checklist。
-- 政策库列表。
+- 政策页面列表和图谱视图。
 - Operations 自动刷新。
 - 会话历史持久化。
 

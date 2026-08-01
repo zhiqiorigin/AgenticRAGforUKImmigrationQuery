@@ -6,18 +6,19 @@ export function queryVisaAssistant(input: {
   question: string
   context: ConversationContext
 }) {
-  return apiRequest<QueryResponse>(`/chat/${input.mode}`, {
+  return apiRequest<QueryResponse>('/chat/agentic', {
     method: 'POST',
     body: {
       question: input.question,
       top_k: 5,
+      conversationId: input.context.conversationId,
       category: input.context.category,
-      known_facts: input.context.known_facts,
-      prior_intent: input.context.prior_intent,
+      known_facts: input.context.knownFacts,
+      prior_intent: input.context.priorIntent,
     },
   })
 }
 
 export function getBffMetrics() {
-  return apiRequest<MetricsSnapshot>('/bff/metrics')
+  return apiRequest<MetricsSnapshot>('/bff/monitoring')
 }

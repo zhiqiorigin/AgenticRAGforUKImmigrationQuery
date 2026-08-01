@@ -1,4 +1,4 @@
-# UKVisaCompass 参考图生成清单
+# UKImmigrationCompass 参考图生成清单
 
 本文用于说明需要生成哪些前端页面参考图，以及每张图大概需要包含哪些元素。生成后的图片统一放在 `docs/frontend/design/`，文件名使用小写 kebab-case。
 

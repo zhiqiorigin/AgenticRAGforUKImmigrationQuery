@@ -1,6 +1,6 @@
-# UKVisaCompass
+# UKImmigrationCompass
 
-UKVisaCompass is an AI assistant for understanding UK visa and immigration
+UKImmigrationCompass is an AI assistant for understanding UK visa and immigration
 policy. It helps users interpret GOV.UK guidance, fees, document requirements,
 eligibility factors, and application workflows. It does not replace professional
 legal advice.
@@ -22,7 +22,7 @@ instead of guessing.
 ## Repository Structure
 
 ```text
-UKVisaCompass/
+UKImmigrationCompass/
 |-- apps/
 |   |-- backend-python/      # FastAPI RAG / Agentic RAG backend
 |   |-- backend/             # NestJS BFF layer

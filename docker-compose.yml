@@ -3,7 +3,7 @@ version: '3.8'
 services:
   db:
     image: pgvector/pgvector:pg16
-    container_name: memora_db
+    container_name: ukimmigrationcompass_db
     ports:
       - "5432:5432"
     environment:

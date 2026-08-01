@@ -1,0 +1,4 @@
+interface:
+  display_name: 'UKVisaCompass AI Expert'
+  short_description: 'Engineers safe, testable Agent and RAG systems'
+  default_prompt: 'Use $ukvisacompass-ai-expert to design, implement, or review this Agent and RAG backend change with explicit contracts, modular code, evaluation, and safety controls.'

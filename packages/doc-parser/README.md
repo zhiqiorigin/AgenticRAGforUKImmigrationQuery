@@ -1,4 +1,4 @@
-# @ukvisacompass/doc-parser
+# @ukimmigrationcompass/doc-parser
 
 Advanced document parser tailored for RAG (Retrieval-Augmented Generation) pipelines, featuring intelligent layout analysis for academic papers and complex PDF documents.
 
@@ -34,7 +34,7 @@ See [REFACTOR_NOTES.md](./REFACTOR_NOTES.md) for detailed changes.
 ## 📦 Installation
 
 ```bash
-pnpm add @ukvisacompass/doc-parser
+pnpm add @ukimmigrationcompass/doc-parser
 ```
 
 ## 🚀 Quick Start
@@ -42,7 +42,7 @@ pnpm add @ukvisacompass/doc-parser
 ### Basic Usage
 
 ```typescript
-import { DocumentProcessor } from '@ukvisacompass/doc-parser';
+import { DocumentProcessor } from '@ukimmigrationcompass/doc-parser';
 import { readFileSync } from 'fs';
 
 const processor = new DocumentProcessor();
@@ -56,7 +56,7 @@ console.log(markdown);
 ### Advanced Usage
 
 ```typescript
-import { PdfParser } from '@ukvisacompass/doc-parser';
+import { PdfParser } from '@ukimmigrationcompass/doc-parser';
 
 const parser = new PdfParser();
 const buffer = readFileSync('paper.pdf');
@@ -91,7 +91,7 @@ See [examples/usage-examples.ts](./examples/usage-examples.ts) for more examples
 
 ## 🏗️ Architecture
 
-This package is designed to be the document parsing layer of UKVisaCompass. It converts raw PDF binary streams into structured, semantically meaningful text blocks (`TextBlock`), which are then consumed by the vectorization pipeline.
+This package is designed to be the document parsing layer of UKImmigrationCompass. It converts raw PDF binary streams into structured, semantically meaningful text blocks (`TextBlock`), which are then consumed by the vectorization pipeline.
 
 ### Core Components
 

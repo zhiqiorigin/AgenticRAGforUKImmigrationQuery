@@ -1,6 +1,6 @@
-# UKVisaCompass Frontend
+# UKImmigrationCompass Frontend
 
-React + Vite frontend for UKVisaCompass.
+React + Vite frontend for UKImmigrationCompass.
 
 ## Structure
 

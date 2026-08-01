@@ -1,4 +1,10 @@
-from app.core.agent.citation_verifier import APPROVED, NEEDS_CITATION, NOT_APPLICABLE, UNSUPPORTED, CitationVerifier
+from app.core.verification.citation_verifier import (
+    APPROVED,
+    NEEDS_CITATION,
+    NOT_APPLICABLE,
+    UNSUPPORTED,
+    CitationVerifier,
+)
 from app.schemas.citation import Citation
 
 
@@ -46,7 +52,7 @@ def test_verifier_marks_vector_answer_without_citations_as_needing_citation():
     result = CitationVerifier().verify(
         answer="You may need documents.",
         citations=[],
-        selected_tool="vector_retrieval",
+        selected_tool="hybrid_retrieval",
     )
 
     assert result.status == NEEDS_CITATION

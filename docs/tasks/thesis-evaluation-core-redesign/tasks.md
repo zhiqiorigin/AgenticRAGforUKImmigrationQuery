@@ -1,0 +1,22 @@
+# Thesis Evaluation Core Redesign Tasks
+
+- [x] Define overall replacement task and acceptance criteria.
+- [x] Inspect current evaluation files and identify reusable components.
+- [x] Perform initial dataset shape audit for E1 and E3.
+- [x] Implement `evaluation/core/schemas.py`.
+- [x] Implement `evaluation/core/datasets.py` and dataset validation CLI.
+- [ ] Decide whether to use `govukEvidenceTestSet.jsonl` or `govukEvidenceTestSet250.jsonl` as the main E1 run.
+- [ ] Build or import E2 scenario-control dataset.
+- [x] Normalize or rebuild E3 robustness set as paraphrase-only. Output: `app/evaluation/cases/govukEvidenceRobustnessParaphraseSet.jsonl`.
+- [x] Implement four-system frozen output normalization.
+- [x] Implement deterministic scoring for 5.2, 5.4, 5.5, 5.6, and 5.7.
+- [x] Wrap RAGAS for 5.3 under the new core flow.
+- [x] Add optional LLM-as-judge scoring with visible progress.
+- [x] Implement Chapter 5 aggregation and CSV tables.
+- [x] Implement final HTML report.
+- [x] Add CLI scripts and README commands.
+- [x] Move reusable system, RAGAS, judge, model-runtime, and artifact helpers into `app/evaluation/core`.
+- [x] Delete the old legacy thesis evaluation scripts and `pipelines` package that were superseded by Chapter 5 core.
+- [x] Update evaluation tests to import `app.evaluation.core` modules.
+- [x] Run full backend test suite after cleanup.
+- [ ] Run compile/tests and report remaining evaluation risks.

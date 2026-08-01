@@ -1,0 +1,4 @@
+interface:
+  display_name: "UKVisaCompass Stage Kickoff"
+  short_description: "Start stages with requirements, analysis, plan, and tasks"
+  default_prompt: "Use $ukvisacompass-stage-kickoff to start this UKVisaCompass task: prepare the stage branch, clarify scope, inspect current progress, create docs/tasks records, and produce an implementation checklist."

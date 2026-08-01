@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import chat as chat_api
-from app.core.agent.conversation_memory import ConversationNotFoundError, InvalidConversationIdError
+from app.core.memory.conversation_memory import ConversationNotFoundError, InvalidConversationIdError
 from app.database import get_db
 from app.main import app
 from app.schemas.chat import AgentState, RAGQueryResponse
@@ -10,7 +10,7 @@ from app.schemas.chat import AgentState, RAGQueryResponse
 
 @pytest.fixture
 def client(monkeypatch):
-    class FakeAgentService:
+    class FakeAgentV2Service:
         def __init__(self):
             self.calls = []
 
@@ -58,7 +58,7 @@ def client(monkeypatch):
                 ),
             )
 
-    fake_agent_service = FakeAgentService()
+    fake_agent_service = FakeAgentV2Service()
 
     class FakeDb:
         def __init__(self):
@@ -77,7 +77,7 @@ def client(monkeypatch):
         yield fake_db
 
     app.dependency_overrides[get_db] = fake_get_db
-    monkeypatch.setattr(chat_api, "get_agent_service", lambda: fake_agent_service)
+    monkeypatch.setattr(chat_api, "get_agent_v2_service", lambda: fake_agent_service)
 
     yield TestClient(app), fake_agent_service, fake_db
 
@@ -124,6 +124,7 @@ def test_agentic_endpoint_passes_explicit_multi_turn_context(client):
             "category": "family-visas",
             "prior_intent": "fees",
             "known_facts": {"relationship": "spouse"},
+            "user_id": "00000000-0000-4000-8000-000000000001",
         },
     )
 
@@ -133,16 +134,17 @@ def test_agentic_endpoint_passes_explicit_multi_turn_context(client):
     assert call["category"] == "family-visas"
     assert call["prior_intent"] == "fees"
     assert call["known_facts"] == {"relationship": "spouse"}
+    assert call["user_id"] == "00000000-0000-4000-8000-000000000001"
 
 
 def test_agentic_endpoint_returns_400_for_invalid_conversation_id(client, monkeypatch):
     test_client, _fake_agent_service, fake_db = client
 
-    class ErrorAgentService:
+    class ErrorAgentV2Service:
         async def query(self, **kwargs):
             raise InvalidConversationIdError("not-a-uuid")
 
-    monkeypatch.setattr(chat_api, "get_agent_service", lambda: ErrorAgentService())
+    monkeypatch.setattr(chat_api, "get_agent_v2_service", lambda: ErrorAgentV2Service())
 
     response = test_client.post(
         "/api/chat/agentic",
@@ -157,11 +159,11 @@ def test_agentic_endpoint_returns_400_for_invalid_conversation_id(client, monkey
 def test_agentic_endpoint_returns_404_for_missing_conversation_id(client, monkeypatch):
     test_client, _fake_agent_service, fake_db = client
 
-    class ErrorAgentService:
+    class ErrorAgentV2Service:
         async def query(self, **kwargs):
             raise ConversationNotFoundError("00000000-0000-0000-0000-000000000000")
 
-    monkeypatch.setattr(chat_api, "get_agent_service", lambda: ErrorAgentService())
+    monkeypatch.setattr(chat_api, "get_agent_v2_service", lambda: ErrorAgentV2Service())
 
     response = test_client.post(
         "/api/chat/agentic",

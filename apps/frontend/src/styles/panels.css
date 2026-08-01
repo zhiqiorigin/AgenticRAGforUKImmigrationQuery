@@ -5,7 +5,7 @@
   height: 100vh;
   padding: 28px 20px;
   overflow-y: auto;
-  background: rgba(255, 253, 249, 0.86);
+  background: rgba(251, 253, 255, 0.86);
   backdrop-filter: blur(14px);
 }
 
@@ -21,8 +21,8 @@
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: rgba(255, 253, 249, 0.9);
-  box-shadow: 0 14px 30px rgba(35, 30, 25, 0.06);
+  background: rgba(251, 253, 255, 0.94);
+  box-shadow: var(--shadow);
 }
 
 .evidence-header {
@@ -92,7 +92,7 @@
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #f7f1e7;
+  background: #f1f6ff;
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -105,7 +105,7 @@
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: #f0e9df;
+  background: #eef5ff;
   color: var(--muted);
   font-size: 12px;
   font-weight: 900;
@@ -113,7 +113,7 @@
 
 .status-pill.approved {
   border-color: rgba(63, 111, 90, 0.24);
-  background: #e7f0ea;
+  background: #e8f5ef;
   color: var(--success);
 }
 
@@ -149,7 +149,7 @@
 }
 
 .citation-card:hover {
-  border-color: rgba(49, 95, 125, 0.36);
+  border-color: rgba(15, 98, 254, 0.34);
 }
 
 .citation-card strong,
@@ -185,6 +185,6 @@
   margin-top: 8px;
   padding: 12px 14px;
   border-radius: 8px;
-  background: #fff8e8;
-  color: #654a16;
+  background: #fff7e8;
+  color: #684b12;
 }

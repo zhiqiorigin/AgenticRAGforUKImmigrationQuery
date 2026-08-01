@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { getBffMetrics, queryVisaAssistant, streamVisaAssistant, type ApiError } from '../api'
 import type { ChatMode, ConversationContext, Message, MetricsSnapshot, QueryResponse } from '../types/api'
 import { useConversationStore } from './useConversationStore'
+import { useApplicationStore } from './useApplicationStore'
 
 type ChatState = {
   mode: ChatMode
@@ -13,17 +14,27 @@ type ChatState = {
   setMode: (mode: ChatMode) => void
   setInput: (input: string) => void
   refreshMetrics: () => Promise<void>
-  submitQuestion: (input: { conversationId: string; question: string; context: ConversationContext }) => Promise<void>
+  submitQuestion: (input: { conversationId: string; caseId?: string; question: string; context: ConversationContext }) => Promise<void>
   stopStreaming: () => void
   clearError: () => void
 }
 
 function getAgentContext(response: QueryResponse): ConversationContext {
   return {
-    category: response.agent_state.selected_categories[0],
-    prior_intent: response.agent_state.intent ?? undefined,
-    known_facts: response.agent_state.extracted_facts ?? {},
+    category: response.agentState.selectedCategories[0],
+    priorIntent: response.agentState.intent ?? undefined,
+    knownFacts: response.agentState.extractedFacts ?? {},
+    conversationId: response.conversationId ?? undefined,
   }
+}
+
+function proposeApplicationChanges(response: QueryResponse, conversationId: string, messageId: string) {
+  useApplicationStore.getState().proposeAssistantFacts({
+    sourceConversationId: conversationId,
+    sourceMessageId: messageId,
+    facts: response.agentState.extractedFacts ?? {},
+    citations: response.citations,
+  })
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -47,7 +58,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     get().abortController?.abort()
     set({ isStreaming: false, abortController: undefined })
   },
-  submitQuestion: async ({ conversationId, question, context }) => {
+  submitQuestion: async ({ conversationId, caseId, question, context }) => {
     const trimmed = question.trim()
     if (!trimmed || get().isStreaming) return
 
@@ -74,47 +85,51 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ input: '', isStreaming: true, error: null, abortController: controller })
 
     let streamedText = ''
+    let finalResponseReceived = false
+    let streamError: ApiError | null = null
 
     try {
       await streamVisaAssistant({
         mode,
         question: trimmed,
         context,
+        caseId,
         signal: controller.signal,
         onEvent: (event) => {
+          if (controller.signal.aborted) return
+
+          if (event.type === 'progress') {
+            conversationStore.updateMessage(conversationId, assistantMessageId, {
+              progress: {
+                stage: event.stage,
+                label: event.label,
+                detail: event.detail,
+              },
+            })
+          }
+
           if (event.type === 'message_delta') {
             streamedText += event.delta
             conversationStore.updateMessage(conversationId, assistantMessageId, { text: streamedText })
           }
 
-          if (event.type === 'citation_delta') {
-            const current = useConversationStore
-              .getState()
-              .conversations.find((conversation) => conversation.id === conversationId)
-              ?.messages.find((message) => message.id === assistantMessageId)
-
-            if (current?.response) {
-              conversationStore.updateMessage(conversationId, assistantMessageId, {
-                response: {
-                  ...current.response,
-                  citations: [...current.response.citations, event.citation],
-                },
-              })
-            }
-          }
-
           if (event.type === 'final') {
+            finalResponseReceived = true
             conversationStore.updateMessage(conversationId, assistantMessageId, {
               text: event.response.answer,
               response: event.response,
               status: 'completed',
+              progress: {
+                stage: 'completed',
+                label: 'Completed',
+              },
             })
-            if (mode === 'agentic') {
-              conversationStore.updateContext(conversationId, getAgentContext(event.response))
-            }
+            conversationStore.updateContext(conversationId, getAgentContext(event.response))
+            proposeApplicationChanges(event.response, conversationId, assistantMessageId)
           }
 
           if (event.type === 'error') {
+            streamError = event.error
             conversationStore.updateMessage(conversationId, assistantMessageId, {
               status: 'failed',
               error: event.error.message,
@@ -124,41 +139,53 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
       })
 
-      if (!streamedText) {
+      if (streamError) {
+        throw streamError
+      }
+
+      if (!finalResponseReceived && !streamedText) {
         const response = await queryVisaAssistant({
           mode,
           question: trimmed,
           context,
+          caseId,
           signal: controller.signal,
         })
         conversationStore.updateMessage(conversationId, assistantMessageId, {
           text: response.answer,
           response,
           status: 'completed',
+          progress: {
+            stage: 'completed',
+            label: 'Completed',
+          },
         })
-        if (mode === 'agentic') {
-          conversationStore.updateContext(conversationId, getAgentContext(response))
-        }
-      } else {
+        conversationStore.updateContext(conversationId, getAgentContext(response))
+        proposeApplicationChanges(response, conversationId, assistantMessageId)
+      } else if (!finalResponseReceived) {
         conversationStore.updateMessage(conversationId, assistantMessageId, { status: 'completed' })
       }
     } catch (cause) {
-      if (!controller.signal.aborted && !streamedText) {
+      if (!controller.signal.aborted && !streamedText && !streamError) {
         try {
           const response = await queryVisaAssistant({
             mode,
             question: trimmed,
             context,
+            caseId,
             signal: controller.signal,
           })
           conversationStore.updateMessage(conversationId, assistantMessageId, {
             text: response.answer,
             response,
             status: 'completed',
+            progress: {
+              stage: 'completed',
+              label: 'Completed',
+            },
           })
-          if (mode === 'agentic') {
-            conversationStore.updateContext(conversationId, getAgentContext(response))
-          }
+          conversationStore.updateContext(conversationId, getAgentContext(response))
+          proposeApplicationChanges(response, conversationId, assistantMessageId)
           return
         } catch (fallbackCause) {
           const message = (fallbackCause as ApiError).message ?? 'Request failed'

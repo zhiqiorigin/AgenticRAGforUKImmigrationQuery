@@ -1,0 +1,3 @@
+display_name: UKVisaCompass BFF Expert
+short_description: Implements and reviews NestJS backend-for-frontend work.
+default_prompt: Use this BFF expert for UKVisaCompass NestJS API contracts, proxying Python backend responses, DTOs, controllers, services, error mapping, metrics, and BFF tests.

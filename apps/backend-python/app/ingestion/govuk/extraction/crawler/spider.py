@@ -10,6 +10,7 @@ from scrapy.selector import Selector
 
 from app.ingestion.govuk.extraction.crawler.config import (
     DEFAULT_START_URL,
+    DIRECT_ROUTE_SEEDS,
     SCRAPY_SETTINGS,
     TOP_CATEGORY_SLUGS,
     build_options,
@@ -94,6 +95,19 @@ class GovUkSpider(scrapy.Spider):
                 },
             )
 
+            slug = item["url"].rstrip("/").rsplit("/", 1)[-1]
+            for seed_url in DIRECT_ROUTE_SEEDS.get(slug, []):
+                yield scrapy.Request(
+                    seed_url,
+                    callback=self.parse_page,
+                    cb_kwargs={
+                        "parent": category_id,
+                        "level": 2,
+                        "top_root": item["url"],
+                        "branch_root": seed_url,
+                    },
+                )
+
     def classify_page(self, response):
         text = response.text.lower()
         has_content = bool(response.css(".govuk-govspeak"))
@@ -159,8 +173,8 @@ class GovUkSpider(scrapy.Spider):
             content_html = response.css("main").get()
 
         is_branch_overview = level == 2 and branch_root and url == branch_root
-        if content_html and page_type != "process" and (level == 3 or is_branch_overview):
-            stored_type = page_type if page_type in ["guidance", "rules"] else "content"
+        if content_html and (level == 3 or is_branch_overview):
+            stored_type = page_type if page_type in ["guidance", "rules", "process"] else "content"
             self.storage.save_guidance_or_rules_page(
                 title=title,
                 url=url,
