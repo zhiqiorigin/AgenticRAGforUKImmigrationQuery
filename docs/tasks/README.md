@@ -9,8 +9,8 @@
 | 01 | `stage-01-frontend-foundation` | Completed baseline | 前端 public/workspace shell 与 assistant 基础体验 |
 | 02 | `stage-02-backend-rebuild` | Active backend quality work | Agentic RAG、检索、证据控制、评估与回答质量优化 |
 | 03 | `stage-03-ai-chat-integration` | Active frontend product definition | 概览、AI 助手、我的申请、政策导航四入口及申请流程闭环 |
-| 04 | `stage-04-end-to-end-agentic-workflows` | Active | 真实 Agent 状态、对话记忆、申请流程生成、多签证流程与政策知识展示 |
-| 05 | `stage-05-production-foundations` | Active | PostgreSQL 申请持久化先行，随后推进认证、持久审计和生产监控 |
+| 04 | `stage-04-end-to-end-agentic-workflows` | Checkpoint complete; follow-ups remain | Agent Core、真实 SSE、对话记忆、多签证申请与政策知识展示基线 |
+| 05 | `stage-05-production-foundations` | Active next | PostgreSQL 数据基线之上推进真实认证、租户隔离、持久审计和生产监控 |
 | 06 | `stage-06-commercial-agentic-product-evolution` | Reserved future | 商业化 agentic 产品演进，例如 readiness、evidence hub、human review、orchestration |
 | 07 | `stage-07-production-hardening` | Draft direction | Accessibility、browser QA、evals、docs 和部署准备 |
 
@@ -20,22 +20,27 @@ Stage 03 已经完成 BFF 模块化和部分前端接入基础；当前以 `stag
 
 2026-07-19 的下一项产品集成优先级是打通“前端当前申请 -> BFF Case -> AI 对话上下文”：先让固定开发用户的当前申请在 BFF 创建、恢复和更新，再由 conversation/chat 请求携带可信 `caseId`。完成真实端到端 smoke 后，再处理真实 streaming relay 和数据库持久化。
 
-Stage 04 已重新定义为端到端 Agentic 产品流程联通。在继续使用固定开发用户的前提下，
-优先完成真实 Agent 执行状态、conversation memory、历史总结到申请流程、三种签证的
-schema-driven 流程，以及 GOV.UK 数据库和政策知识展示。原 Stage 04 的认证、产品长期
-持久化、持久审计和生产监控统一移动至 Stage 05。
+2026-08-01 源码复核确认：Stage 04 已形成 Agent Core、真实 SSE、混合检索、conversation/case
+持久化、多签证申请流程、材料处理和政策导航的统一 checkpoint。Stage 05 的申请与对话
+PostgreSQL 持久化也已提前落地，但真实身份认证尚未实现；登录/注册页面仍为静态 UI，
+BFF 仍依赖固定开发用户。下一项主工作因此是 Stage 05 的真实认证与租户隔离纵向切片。
+
+Stage 04 尚有一个独立产品后续：把当前前端本地生成的 AI 申请建议升级为服务端权威的
+conversation summary / workflow proposal contract。它不阻塞认证基础设施的开工，但应在
+持久审计和完整生产监控之前完成，以稳定最终产品数据与审计边界。
 
 ## 分支建议
 
 - Stage 03：`stage/03-ai-chat-integration`
 - Stage 04：当前沿用 `stage/04-bff-production-readiness`，推荐后续改名为 `stage/04-end-to-end-agentic-workflows`
-- Stage 05：`stage/05-production-foundations`
+- Stage 05：`codex/stage-05-auth-tenant-isolation`
 
 ## Next Active Stage
 
 - Directory: `stage-05-production-foundations`
-- Branch: `stage/04-bff-production-readiness`
-- Commit message suggestion: `feat(stage-05): persist applications in postgres`
+- Branch: `codex/stage-05-auth-tenant-isolation`
+- Active slice: real authentication and tenant isolation
+- Commit message suggestion: `feat(auth): enforce authenticated tenant boundaries`
 
 ## Stage 03 Objective Accuracy Extension
 
@@ -125,7 +130,7 @@ draft. See `stage-03-ai-chat-integration/agent-workflow-evaluation/reflection-an
 ## Stage 04 Agent Core Runtime Refactor Substage
 
 - Directory: `stage-04-end-to-end-agentic-workflows/agent-architecture-refactor`
-- Status: Planned; architecture requirements complete, implementation not started.
+- Status: Checkpoint complete; production runtime and verification landed, legacy baseline cleanup deferred.
 - Branch: `codex/stage-04-agent-architecture-refactor`
 - Objective: consolidate the fragmented Agent V2 Core behind one public service,
   introduce an extensible route-agent boundary, route basic policy
