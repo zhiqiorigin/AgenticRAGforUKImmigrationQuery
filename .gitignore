@@ -100,7 +100,8 @@ apps/frontend/.vite/
 apps/frontend/.cache/
 
 
-docs/research
+# Unpublished dissertation and private research drafts
+docs/research/
 
 # Local evaluation exports and scratch files
 outputs/

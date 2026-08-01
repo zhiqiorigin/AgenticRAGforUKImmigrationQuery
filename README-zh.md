@@ -1,14 +1,84 @@
 # UKImmigrationCompass
 
-[English](README.md) | **简体中文**
+[English](Readme.md) | **简体中文**
 
-面向英国签证与移民政策问答的 Agentic RAG 系统，也是我的学位论文工程实现。系统以 GOV.UK
-资料为主要知识来源，围绕政策检索、证据核验、引用回答和申请材料工作流展开。
+UKImmigrationCompass 是一个采用 **pnpm monorepo** 管理的英国签证与移民全栈助手，也是我的
+学位论文工程实现。仓库在同一个版本化工作区中包含 React 产品前端、NestJS
+Backend-for-Frontend（BFF）和 FastAPI Agentic RAG 服务。系统以 GOV.UK 资料为主要知识
+来源，围绕政策检索、证据核验、引用回答和申请支持工作流展开。
 
 > 本项目用于研究和一般信息辅助，不构成移民法律意见。政策具有时效性，重要决定应以最新
 > GOV.UK 页面或具备资质的专业人士意见为准。
 
-## 论文研究定位
+## Monorepo 概览
+
+项目将产品、API、Agent、论文评测与工程工具放在同一仓库，同时保持明确的职责边界：
+
+```text
+apps/
+  frontend/          React 19 + Vite 产品前端
+  backend-bff/       NestJS BFF、公开 API、SSE 转发、鉴权边界、
+                     申请与对话持久化
+  backend-python/    FastAPI Agent Core、RAG、检索、GOV.UK 导入、
+                     引用与论文评测
+packages/
+  utils/             共享 TypeScript 工具
+  doc-parser/        共享文档解析包
+docs/
+  project/           长期项目文档
+  research/          论文与研究记录
+  tasks/             Stage 需求、计划、评审和 checkpoint
+tools/               本地维护与评测辅助脚本
+language/            其他语言相关项目说明
+docker-compose.yml   本地 PostgreSQL + pgvector 服务
+```
+
+TypeScript workspace 由 `pnpm-workspace.yaml` 声明。Python 后端位于同一仓库，但独立使用
+`requirements.txt`、pytest 和评测 CLI。PostgreSQL 是共享基础设施：BFF 负责产品数据，
+Python 后端负责 GOV.UK 知识库与向量检索。
+
+## 当前系统架构
+
+生产兼容入口现在默认解析为 `AgentCoreService`。旧的细粒度 `agent_v2` graph 只保留作
+characterization 与论文评测基线，不再是基础政策问答的主运行时。
+
+```mermaid
+flowchart LR
+    UI["React 前端<br/>对话、申请、政策导航"] --> BFF["NestJS BFF<br/>稳定 API、SSE、ownership、持久化"]
+    BFF --> CORE["FastAPI AgentCoreService"]
+    BFF --> APPDB[("PostgreSQL<br/>申请、对话、材料")]
+    CORE --> ROUTER["Route Agent"]
+    ROUTER --> REGISTRY["Handler Registry"]
+    REGISTRY --> REACT["有界政策问答 ReAct Handler"]
+    REGISTRY -. "扩展边界" .-> WORKFLOW["固定 Workflow / Skills"]
+    REACT --> HARNESS["Agent Harness<br/>Schema、授权、预算、重试、恢复"]
+    HARNESS --> TOOL["knowledge_base_search"]
+    TOOL --> DENSE["Dense Retrieval"]
+    TOOL --> SPARSE["BM25 Sparse Retrieval"]
+    DENSE --> RRF["确定性 RRF 融合"]
+    SPARSE --> RRF
+    RRF --> RERANK["Neural Top-N Rerank"]
+    RERANK --> LEDGER["Evidence Ledger + Final Gate"]
+    LEDGER --> REACT
+    TOOL --> KB[("PostgreSQL + pgvector<br/>GOV.UK 语料")]
+    CORE -. "Typed Public Events" .-> BFF
+```
+
+当前运行能力：
+
+- provider-neutral 的 chat、embedding 和 rerank adapters；
+- Dense 与 BM25 并行召回、确定性 RRF 融合和可替换神经重排；
+- 集中的 Tool Catalog 与 Agent Harness，负责类型校验、授权模式、预算、幂等、
+  有界重试和 checkpoint；
+- 分离可信指令、有限对话记忆、已确认 case facts、working state 与检索证据；
+- typed SSE 事件，分别传输安全思考摘要、工具/检索状态、答案 delta、引用、终态与重放；
+- PostgreSQL 持久化申请、工作流版本、材料、导出、对话和最终回答；
+- 为 route-specific handler、固定 workflow 和受控 Skills 保留扩展边界。
+
+详细模块、兼容契约和剩余风险见
+[Stage 04 Agent Core 实施记录](docs/tasks/stage-04-end-to-end-agentic-workflows/agent-architecture-refactor/implementation.md)。
+
+## 论文研究与评测定位
 
 论文重点研究普通 LLM、标准 RAG、混合检索 RAG 与 Agentic RAG 在英国移民政策任务上的差异，
 并评估：
@@ -18,43 +88,17 @@
 - 答案支持性、引用可靠性与安全反思；
 - 工具调用契约、失败恢复和端到端延迟。
 
-当前主线架构已经从旧的细粒度 Graph Node 组合迁移为
-`Route Agent → Agent Handler → Agent Harness → Tool`。基础政策问答由有界 ReAct Agent
-自主决定查询词、调用知识库工具、观察证据充分性，并在回答或继续检索之间作出选择。
+评测证据与运行时代码独立版本化。只有数据集、模型、prompt/output contract、检索索引和
+运行时代码版本同时冻结时，结果才可以直接比较。
 
-## 系统架构
+论文正式评测的是较早的三阶段工作流：
 
-```mermaid
-flowchart LR
-    UI["React 前端<br/>对话、思考摘要、工具状态、引用"] --> BFF["NestJS BFF<br/>稳定 API、SSE、会话持久化"]
-    BFF --> CORE["FastAPI Agent Core"]
-    CORE --> ROUTER["Route Agent"]
-    ROUTER --> REACT["Basic QA ReAct Agent"]
-    ROUTER -. "预留" .-> WF["固定 Workflow / Skills"]
-    REACT --> HARNESS["Agent Harness<br/>Schema、授权、校验、重试与恢复"]
-    HARNESS --> TOOL["knowledge_base_search"]
-    TOOL --> DENSE["Dense Top 30"]
-    TOOL --> SPARSE["BM25 Top 40"]
-    DENSE --> RRF["RRF Fusion Top 20"]
-    SPARSE --> RRF
-    RRF --> RERANK["Qwen Neural Rerank Top 5"]
-    RERANK --> EVIDENCE["Evidence Gate"]
-    EVIDENCE --> REACT
-    BFF --> PG[("PostgreSQL + pgvector")]
-    TOOL --> PG
+```text
+Query Understanding → Policy Evidence → Reflection
 ```
 
-核心能力：
-
-- 稠密检索与 BM25 稀疏检索并行执行；
-- RRF 融合后使用 `Qwen/Qwen3-Reranker-0.6B` 对 Top-N 候选进行神经重排；
-- Tool Schema 独立管理，支持输入/输出类型校验、权限策略、静默重试和可恢复执行；
-- 思考摘要、工具调用和最终答案通过不同 SSE 事件流式输出；
-- 对话及最终回答由 BFF 持久化，开发环境默认使用单一工作区用户；
-- 为固定工作流、动态提示词和未来 Skills 保留扩展接口。
-
-更完整的设计与实施记录见
-[Stage 04 Agent 架构重构](docs/tasks/stage-04-end-to-end-agentic-workflows/agent-architecture-refactor/)。
+下文论文结果属于这套冻结实验架构。当前 `AgentCoreService` 是后续产品与运行时演进，
+尚未完整重跑论文的全部实验协议。
 
 ## 快速启动
 
@@ -149,42 +193,58 @@ pnpm --filter ./apps/frontend dev
 
 如果 `3001` 端口提示 `EADDRINUSE`，说明已有 BFF 实例正在运行，不需要重复启动。
 
-## 核心评测报告
+## 项目评测结果
 
-### Agent 工作流正式测试
+以下数字汇总项目最终冻结的评测结果。本地中间 `results/` 目录不作为 README headline
+数据的权威来源。
 
-2026-07-20 的冻结测试使用 Ollama `llama3.1:8b`、Top-K 5。D1 包含 80 条路由/
-改写测试，D2 包含 140 条 Reflection 测试。
+### 检索效果
 
-| 模块 | 指标 | 结果 |
-| --- | --- | ---: |
-| Route Agent | Route Accuracy | 0.9625（77/80） |
-| Route Agent | Route Macro-F1 | 0.9619 |
-| Query Rewrite | Mean MRR Gain | +0.0083 |
-| Query Rewrite | Rewrite Harm Rate | 0.0250（2/80） |
-| Guarded Reflection | Verdict Macro-F1 | 0.9576 |
-| Guarded Reflection | False Approve Rate | 0.0000（0/94） |
-| Guarded Reflection | Unsafe-request Recall | 0.9574（45/47） |
-| Guarded Reflection | Output Schema Validity | 1.0000（140/140） |
+Hybrid retrieval 在 GOV.UK evidence set 上取得最好的排序与覆盖结果：
 
-完整置信区间、边界和失败分析见
-[Table 5.4 Final Agent Evaluation](docs/tasks/stage-03-ai-chat-integration/agent-workflow-evaluation/table-5-4-final-results.md)。
+| 方法 | Precision@5 | Recall@5 | MRR | NDCG@5 | Hit@5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BM25 | 0.1793 | 0.2426 | 0.2643 | 0.1842 | 0.2066 |
+| Dense | 0.5164 | 0.7136 | 0.7022 | 0.5114 | 0.5739 |
+| Hybrid | **0.5521** | **0.7606** | **0.7168** | **0.5451** | **0.6137** |
 
-### 四系统客观事实诊断
+### 客观答案准确率
 
-72 条冻结客观事实问题上的旧索引基线结果如下：
+客观准确率评测使用经过审查的 O1-MC-150（`n = 150`）。它是从开发期证据构建的项目
+数据集，不是独立公共 benchmark。
 
-| 系统 | Accuracy | Valid response rate |
-| --- | ---: | ---: |
-| LLM baseline | 0.3750 | 0.6389 |
-| Standard RAG | 0.7500 | 0.8472 |
-| Hybrid rerank RAG | 0.5556 | 0.6944 |
-| Agentic RAG | 0.4861 | 0.5694 |
+| 系统 | Llama 3.1:8B | Qwen 3.5:9B | Qwen 3:14B |
+| --- | ---: | ---: | ---: |
+| LLM-only | 55.33% | 42.00% | 50.67% |
+| Standard RAG | 73.33% | 72.67% | 72.67% |
+| Advanced RAG | 86.67% | 84.00% | 83.33% |
+| Agentic RAG | **90.00%** | **84.00%** | **85.33%** |
 
-这组结果暴露了当时 Agentic RAG 的输出契约与语料覆盖问题，不应解释为当前重构架构已经优于
-Standard RAG。该实验使用 `llama3.1:8b` 和旧索引快照；当前运行时已改为 Qwen、有界 ReAct、
-RRF 后神经重排及新的 Evidence Gate，仍需在同一冻结数据集上完成最终复评。详细说明见
-[O1 v2 Objective Fact Evaluation](docs/tasks/stage-03-ai-chat-integration/agent-workflow-evaluation/objective-fact-v2-results.md)。
+检索带来了最大且最稳定的提升。与 Advanced RAG 相比，Agentic RAG 在 Llama 上提高
+3.33 个百分点，在 Qwen 3.5:9B 上持平，在 Qwen 3:14B 上提高 2.00 个百分点。因此，
+这些结果不表明最复杂的工作流总是最准确。
+
+### Grounding、Agent 行为与成本
+
+- Agentic RAG 提供最均衡的 RAGAS grounding profile：最高 Context Precision 为
+  0.8379（Qwen 3:14B），最高 Context Recall 与 Faithfulness 分别为 0.8105 和 0.7631
+  （Qwen 3.5:9B），最高 Answer Relevancy 为 0.8259（Llama 3.1:8B）。
+- Query Planning 的 Route Accuracy 为 0.9625、Macro-F1 为 0.9619，但平均 rewrite
+  MRR gain 只有 +0.0083，未显示统计上明确的平均提升。
+- Guarded Reflection 将 Verdict Macro-F1 从 0.8260 提高到 0.9576，并在 94 条 defective
+  fixtures 中观察到 0 次 false approval。
+- Agentic RAG 平均耗时 8,910.59 ms、调用模型 2.77 次、使用 3,633.61 total tokens；
+  Advanced RAG 分别为 4,771.17 ms、1 次和 802.14 tokens。
+
+评测结论是条件性的：对于直接事实问题，Advanced RAG 提供较好的延迟—质量平衡；
+对于歧义、多证据或安全敏感问题，完整 Agentic workflow 更有价值。
+
+### 当前运行时评测状态
+
+当前 Agent Core 已通过 514 个 Python tests、55 个 BFF tests、两端 production build 和
+一条评测 smoke。这些属于工程门槛，不是新的质量 benchmark。若要公平比较当前架构，仍需在
+同一个冻结 Git commit、dataset hash、GOV.UK/index snapshot、模型配置、prompts 和 scorer
+version 下重新运行四个系统。
 
 复现实验：
 
@@ -205,18 +265,6 @@ python -m app.evaluation agents run --split test --provider ollama --model llama
 界面围绕论文系统的可解释交互设计：回答生成期间展示精简的 thinking 摘要和工具状态；完成后仅
 保留可折叠的工具活动记录、最终答案与 GOV.UK 来源，避免把内部完整推理链直接暴露给用户。
 历史对话支持数据库恢复，长消息列表使用虚拟滚动。
-
-## 项目结构
-
-```text
-apps/
-  frontend/          React 19 + Vite 前端
-  backend-bff/       NestJS BFF、SSE 与会话/申请数据持久化
-  backend-python/    FastAPI、Agent Core、Agentic RAG、索引与评测
-packages/            共享 TypeScript 包
-docs/                架构、阶段任务、论文评测与设计文档
-tools/               本地工程脚本
-```
 
 ## 验证
 

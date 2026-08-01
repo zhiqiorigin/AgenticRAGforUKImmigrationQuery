@@ -2,16 +2,95 @@
 
 **English** | [简体中文](README-zh.md)
 
-UKImmigrationCompass is an Agentic RAG system for UK visa and immigration policy
-questions and the software artefact developed for my dissertation. It uses
-GOV.UK material as its primary knowledge source and focuses on policy retrieval,
-evidence validation, cited answers, and application-support workflows.
+UKImmigrationCompass is a **pnpm monorepo** for a full-stack UK visa and
+immigration assistant, and the software artefact developed for my dissertation.
+It combines a React product interface, a NestJS Backend-for-Frontend (BFF), and
+a FastAPI Agentic RAG service in one versioned workspace. GOV.UK material is the
+primary knowledge source for policy retrieval, evidence validation, cited
+answers, and application-support workflows.
 
 > This project supports research and general information only. It does not
 > provide immigration legal advice. Always verify important decisions against
 > current GOV.UK guidance or advice from a suitably qualified professional.
 
-## Dissertation Scope
+## Monorepo Overview
+
+The repository keeps product, API, Agent, evaluation, and supporting tooling
+together while preserving clear ownership boundaries:
+
+```text
+apps/
+  frontend/          React 19 + Vite product UI
+  backend-bff/       NestJS BFF, public API, SSE relay, auth boundary,
+                     application/conversation persistence
+  backend-python/    FastAPI Agent Core, RAG, retrieval, GOV.UK ingestion,
+                     citations, evaluation
+packages/
+  utils/             Shared TypeScript utilities
+  doc-parser/        Shared document-parsing package
+docs/
+  project/           Long-lived project documentation
+  research/          Dissertation and research records
+  tasks/             Stage requirements, plans, reviews, and checkpoints
+tools/               Local maintenance and evaluation helper scripts
+language/            Additional language-specific project notes
+docker-compose.yml   Local PostgreSQL + pgvector service
+```
+
+The TypeScript workspaces are declared in `pnpm-workspace.yaml`. Python remains
+in the same repository but uses its own `requirements.txt`, pytest suite, and
+evaluation CLI. PostgreSQL is shared infrastructure: the BFF owns product data,
+while the Python backend owns the GOV.UK knowledge base and vector retrieval.
+
+## Current System Architecture
+
+The production compatibility entry point now resolves to `AgentCoreService`.
+The former fine-grained `agent_v2` graph remains only as a characterization and
+evaluation baseline; it is not the main policy-question runtime.
+
+```mermaid
+flowchart LR
+    UI["React frontend<br/>chat, applications, policy navigation"] --> BFF["NestJS BFF<br/>stable API, SSE, ownership, persistence"]
+    BFF --> CORE["FastAPI AgentCoreService"]
+    BFF --> APPDB[("PostgreSQL<br/>cases, conversations, artifacts")]
+    CORE --> ROUTER["Route Agent"]
+    ROUTER --> REGISTRY["Handler Registry"]
+    REGISTRY --> REACT["Bounded policy QA ReAct handler"]
+    REGISTRY -. "extension boundary" .-> WORKFLOW["Fixed workflows / Skills"]
+    REACT --> HARNESS["Agent Harness<br/>schema, authorization, budget, retry, recovery"]
+    HARNESS --> TOOL["knowledge_base_search"]
+    TOOL --> DENSE["Dense retrieval"]
+    TOOL --> SPARSE["BM25 sparse retrieval"]
+    DENSE --> RRF["Deterministic RRF fusion"]
+    SPARSE --> RRF
+    RRF --> RERANK["Neural Top-N reranking"]
+    RERANK --> LEDGER["Evidence Ledger + Final Gate"]
+    LEDGER --> REACT
+    TOOL --> KB[("PostgreSQL + pgvector<br/>GOV.UK corpus")]
+    CORE -. "typed public events" .-> BFF
+```
+
+Current runtime capabilities:
+
+- provider-neutral chat, embedding, and rerank adapters;
+- parallel dense and BM25 sparse retrieval, deterministic RRF fusion, and
+  replaceable neural reranking;
+- a centralized Tool Catalog and Agent Harness with typed validation,
+  authorization modes, budgets, idempotency, bounded retries, and checkpoints;
+- separated trusted instructions, bounded conversation memory, confirmed case
+  facts, working state, and retrieved evidence;
+- typed SSE events for safe reasoning summaries, tool/retrieval activity,
+  answer deltas, citations, terminal states, and replay;
+- PostgreSQL-backed applications, workflow versions, materials, exports,
+  conversations, and final answers;
+- extension boundaries for route-specific handlers, fixed workflows, and
+  controlled Skills.
+
+See the
+[Stage 04 Agent Core implementation record](docs/tasks/stage-04-end-to-end-agentic-workflows/agent-architecture-refactor/implementation.md)
+for the detailed module map, compatibility contract, and residual risks.
+
+## Dissertation and Evaluation Scope
 
 The dissertation compares a plain LLM, Standard RAG, Hybrid Retrieval RAG, and
 Agentic RAG on UK immigration-policy tasks. Its evaluation covers:
@@ -21,54 +100,19 @@ Agentic RAG on UK immigration-policy tasks. Its evaluation covers:
 - answer grounding, citation reliability, and safety reflection;
 - tool contracts, failure recovery, and end-to-end latency.
 
-The current runtime has moved away from the former fine-grained Graph Node
-composition to:
+Evaluation evidence is versioned separately from runtime code. A result is only
+comparable when its dataset, model, prompt/output contract, retrieval index, and
+runtime revision are frozen together.
+
+The dissertation evaluated the earlier three-stage workflow:
 
 ```text
-Route Agent → Agent Handler → Agent Harness → Tool
+Query Understanding → Policy Evidence → Reflection
 ```
 
-For general policy questions, a bounded ReAct Agent chooses search terms, calls
-the knowledge-base tool, observes whether the evidence is sufficient, and then
-either answers or performs another targeted retrieval iteration.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    UI["React frontend<br/>chat, reasoning summaries, tools, citations"] --> BFF["NestJS BFF<br/>stable API, SSE, persistence"]
-    BFF --> CORE["FastAPI Agent Core"]
-    CORE --> ROUTER["Route Agent"]
-    ROUTER --> REACT["Basic QA ReAct Agent"]
-    ROUTER -. "extension point" .-> WF["Fixed workflows / Skills"]
-    REACT --> HARNESS["Agent Harness<br/>schema, permission, validation, recovery"]
-    HARNESS --> TOOL["knowledge_base_search"]
-    TOOL --> DENSE["Dense Top 30"]
-    TOOL --> SPARSE["BM25 Top 40"]
-    DENSE --> RRF["RRF Fusion Top 20"]
-    SPARSE --> RRF
-    RRF --> RERANK["Qwen Neural Rerank Top 5"]
-    RERANK --> EVIDENCE["Evidence Gate"]
-    EVIDENCE --> REACT
-    BFF --> PG[("PostgreSQL + pgvector")]
-    TOOL --> PG
-```
-
-Core capabilities:
-
-- parallel dense and BM25 sparse retrieval;
-- Reciprocal Rank Fusion followed by
-  `Qwen/Qwen3-Reranker-0.6B` neural reranking;
-- centrally managed Tool Schemas with typed input/output validation,
-  permission policies, silent retry, and resumable execution;
-- separate SSE event streams for public reasoning summaries, tool activity, and
-  final-answer tokens;
-- persisted conversations and final answers through the BFF;
-- extension points for fixed workflows, dynamic prompts, and future Skills.
-
-See the
-[Stage 04 Agent architecture refactor](docs/tasks/stage-04-end-to-end-agentic-workflows/agent-architecture-refactor/)
-for the detailed design and implementation record.
+The final dissertation results below belong to that frozen experimental
+architecture. The current `AgentCoreService` is a later product/runtime
+evolution and has not yet been rerun through the complete dissertation protocol.
 
 ## Quick Start
 
@@ -166,50 +210,64 @@ Service URLs:
 If port `3001` reports `EADDRINUSE`, a BFF instance is already running and
 should not be started again.
 
-## Core Evaluation Results
+## Evaluation Results
 
-### Formal Agent Workflow Test
+The figures below summarize the final frozen project evaluation. Intermediate
+local result directories are not treated as authoritative headline results.
 
-The frozen test run dated 20 July 2026 used Ollama `llama3.1:8b` and Top-K 5.
-D1 contained 80 routing/rewrite cases and D2 contained 140 Reflection cases.
+### Retrieval
 
-| Component | Metric | Result |
-| --- | --- | ---: |
-| Route Agent | Route Accuracy | 0.9625 (77/80) |
-| Route Agent | Route Macro-F1 | 0.9619 |
-| Query Rewrite | Mean MRR Gain | +0.0083 |
-| Query Rewrite | Rewrite Harm Rate | 0.0250 (2/80) |
-| Guarded Reflection | Verdict Macro-F1 | 0.9576 |
-| Guarded Reflection | False Approve Rate | 0.0000 (0/94) |
-| Guarded Reflection | Unsafe-request Recall | 0.9574 (45/47) |
-| Guarded Reflection | Output Schema Validity | 1.0000 (140/140) |
+Hybrid retrieval achieved the strongest ranking and coverage on the GOV.UK
+evidence set:
 
-The complete confidence intervals, limitations, and failure analysis are
-available in the
-[Table 5.4 final Agent evaluation](docs/tasks/stage-03-ai-chat-integration/agent-workflow-evaluation/table-5-4-final-results.md).
+| Method | Precision@5 | Recall@5 | MRR | NDCG@5 | Hit@5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BM25 | 0.1793 | 0.2426 | 0.2643 | 0.1842 | 0.2066 |
+| Dense | 0.5164 | 0.7136 | 0.7022 | 0.5114 | 0.5739 |
+| Hybrid | **0.5521** | **0.7606** | **0.7168** | **0.5451** | **0.6137** |
 
-### Four-System Objective-Fact Diagnostic
+### Objective Answer Accuracy
 
-The following results are an earlier baseline over 72 frozen objective-fact
-questions and an older index snapshot:
+The objective evaluation uses the reviewed O1-MC-150 set (`n = 150`). It is a
+development-derived project dataset, not an independent public benchmark.
 
-| System | Accuracy | Valid response rate |
-| --- | ---: | ---: |
-| LLM baseline | 0.3750 | 0.6389 |
-| Standard RAG | 0.7500 | 0.8472 |
-| Hybrid rerank RAG | 0.5556 | 0.6944 |
-| Agentic RAG | 0.4861 | 0.5694 |
+| System | Llama 3.1:8B | Qwen 3.5:9B | Qwen 3:14B |
+| --- | ---: | ---: | ---: |
+| LLM-only | 55.33% | 42.00% | 50.67% |
+| Standard RAG | 73.33% | 72.67% | 72.67% |
+| Advanced RAG | 86.67% | 84.00% | 83.33% |
+| Agentic RAG | **90.00%** | **84.00%** | **85.33%** |
 
-This experiment exposed output-contract and corpus-coverage weaknesses in the
-earlier Agentic RAG implementation. It must not be interpreted as evidence that
-the current refactored architecture already outperforms Standard RAG. The run
-used `llama3.1:8b` and the old index; the current runtime uses Qwen, bounded
-ReAct, neural reranking after RRF, and a new Evidence Gate. A controlled rerun
-over the same frozen dataset is still required.
+Retrieval produced the largest improvement. Agentic RAG added 3.33 percentage
+points over Advanced RAG with Llama, tied it with Qwen 3.5:9B, and added 2.00
+points with Qwen 3:14B. The results therefore do not show that the most complex
+workflow is always the most accurate.
 
-See the
-[O1 v2 objective-fact evaluation](docs/tasks/stage-03-ai-chat-integration/agent-workflow-evaluation/objective-fact-v2-results.md)
-for the complete interpretation.
+### Grounding, Agent Behaviour, and Cost
+
+- Agentic RAG produced the most balanced RAGAS grounding profile. Its strongest
+  values were 0.8379 Context Precision (Qwen 3:14B), 0.8105 Context Recall and
+  0.7631 Faithfulness (Qwen 3.5:9B), and 0.8259 Answer Relevancy (Llama 3.1:8B).
+- Query Planning reached 0.9625 Route Accuracy and 0.9619 Macro-F1, while mean
+  rewrite MRR gain was only +0.0083 and was not statistically clear.
+- Guarded Reflection improved verdict Macro-F1 from 0.8260 to 0.9576 and observed
+  zero false approvals among 94 defective fixtures.
+- Agentic RAG averaged 8,910.59 ms, 2.77 model calls, and 3,633.61 total tokens
+  per question, compared with 4,771.17 ms, one call, and 802.14 tokens for
+  Advanced RAG.
+
+The evaluation conclusion is conditional: Advanced RAG offers a strong
+latency-quality balance for straightforward factual questions, while the
+Agentic workflow is more defensible for ambiguous, multi-evidence, or
+safety-sensitive questions.
+
+### Current Runtime Evaluation Status
+
+The present Agent Core has passed 514 Python tests, 55 BFF tests, both production
+builds, and a one-case evaluation smoke. These are engineering gates, not a new
+quality benchmark. A fair current-runtime comparison still requires a fresh
+four-system run with one frozen Git commit, dataset hash, GOV.UK/index snapshot,
+model configuration, prompts, and scorer version.
 
 Reproduce the evaluation entry points from `apps/backend-python`:
 
@@ -233,18 +291,6 @@ response is running. After completion, it retains only a collapsible activity
 record, the final answer, and the GOV.UK sources. Full private chain-of-thought
 is not displayed. Conversation history can be restored from the database, and
 long message lists use virtual scrolling.
-
-## Repository Structure
-
-```text
-apps/
-  frontend/          React 19 + Vite frontend
-  backend-bff/       NestJS BFF, SSE, conversation/application persistence
-  backend-python/    FastAPI, Agent Core, Agentic RAG, indexing, evaluation
-packages/            Shared TypeScript packages
-docs/                Architecture, stage records, evaluation, and design
-tools/               Local engineering scripts
-```
 
 ## Verification
 
