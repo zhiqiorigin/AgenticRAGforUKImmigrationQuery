@@ -94,9 +94,43 @@ describe('ConversationsService', () => {
     await expect(
       service.update(conversation.id, { title: 'Changed' }, 'user-2'),
     ).rejects.toThrow(NotFoundException);
+    await expect(service.delete(conversation.id, 'user-2')).rejects.toThrow(
+      NotFoundException,
+    );
     expect(
       await service.resolvePythonConversationId(conversation.id, 'user-2'),
     ).toBeUndefined();
+  });
+
+  it('persists a user-owned conversation order and permanently deletes a conversation', async () => {
+    const first = await service.create({ title: 'First' }, 'user-1');
+    const second = await service.create({ title: 'Second' }, 'user-1');
+
+    await service.reorder({ orderedIds: [second.id, first.id] }, 'user-1');
+    expect((await service.list({}, 'user-1')).items.map((item) => item.id)).toEqual([
+      second.id,
+      first.id,
+    ]);
+
+    await expect(service.delete(second.id, 'user-1')).resolves.toEqual({
+      deleted: true,
+      id: second.id,
+    });
+    await expect(service.get(second.id, 'user-1')).rejects.toThrow(
+      NotFoundException,
+    );
+    expect((await service.list({}, 'user-1')).items.map((item) => item.id)).toEqual([
+      first.id,
+    ]);
+  });
+
+  it('rejects reordering conversations outside the current user scope', async () => {
+    const owned = await service.create({ title: 'Owned' }, 'user-1');
+    const foreign = await service.create({ title: 'Foreign' }, 'user-2');
+
+    await expect(
+      service.reorder({ orderedIds: [owned.id, foreign.id] }, 'user-1'),
+    ).rejects.toThrow(NotFoundException);
   });
 
   it('rejects using a conversation with a different case context', async () => {
@@ -106,8 +140,8 @@ describe('ConversationsService', () => {
     await expect(service.assertCaseBinding(conversation.id, 'case-2', 'user-1')).rejects.toThrow(
       BadRequestException,
     );
-    await expect(service.assertCaseBinding(conversation.id, undefined, 'user-1')).rejects.toThrow(
-      BadRequestException,
-    );
+    await expect(
+      service.assertCaseBinding(conversation.id, undefined, 'user-1'),
+    ).resolves.toBeUndefined();
   });
 });

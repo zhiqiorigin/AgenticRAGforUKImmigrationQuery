@@ -13,6 +13,23 @@ export type WorkflowField = {
   updatedAt: string
 }
 
+export function hasWorkflowFieldValue(field: Pick<WorkflowField, 'value'>) {
+  return Boolean(field.value.trim())
+}
+
+export function getEffectiveWorkflowFieldStatus(
+  field: Pick<WorkflowField, 'value' | 'status'>,
+): WorkflowField['status'] {
+  if (!hasWorkflowFieldValue(field)) return 'missing'
+  return field.status === 'conflict' ? 'conflict' : 'confirmed'
+}
+
+export function isWorkflowFieldComplete(
+  field: Pick<WorkflowField, 'value' | 'status'>,
+) {
+  return getEffectiveWorkflowFieldStatus(field) === 'confirmed'
+}
+
 export type WorkflowStepStatus = 'not_started' | 'in_progress' | 'blocked' | 'completed' | 'not_applicable'
 
 export type WorkflowStep = {
@@ -64,13 +81,19 @@ export type WorkflowChange = {
 
 export type WorkflowProposal = {
   id: string
-  baseWorkflowVersion: number
+  baseApplicationRevision: number
   sourceConversationId?: string
   sourceMessageId?: string
   sourceLabel: string
-  status: 'pending_review' | 'partially_reviewed' | 'accepted' | 'rejected' | 'stale'
+  status: 'pending_review' | 'partially_reviewed' | 'ready_to_apply' | 'accepted' | 'rejected' | 'conflicted' | 'stale' | 'expired'
   changes: WorkflowChange[]
   createdAt: string
+}
+
+export function isActionableWorkflowProposal(proposal: WorkflowProposal) {
+  return proposal.status === 'pending_review'
+    || proposal.status === 'partially_reviewed'
+    || proposal.status === 'ready_to_apply'
 }
 
 export type WorkflowVersion = {
@@ -87,6 +110,12 @@ export type ApplicationActivity = {
   createdAt: string
 }
 
+export type ApplicationFlowProgressStep = {
+  id: string
+  title: string
+  status: 'not_started' | 'in_progress' | 'blocked' | 'completed'
+}
+
 export type CaseWorkflow = {
   id: string
   title: string
@@ -95,6 +124,8 @@ export type CaseWorkflow = {
   goal: string
   stage: ApplicationStage
   version: number
+  applicationRevision: number
+  applicationVersion: number
   templateId: string
   templateVersion: number
   fields: WorkflowField[]
@@ -103,6 +134,11 @@ export type CaseWorkflow = {
   proposals: WorkflowProposal[]
   versions: WorkflowVersion[]
   activities: ApplicationActivity[]
+  flowProgress?: {
+    schemaVersion: 1
+    steps: ApplicationFlowProgressStep[]
+    updatedAt: string
+  }
   updatedAt: string
 }
 

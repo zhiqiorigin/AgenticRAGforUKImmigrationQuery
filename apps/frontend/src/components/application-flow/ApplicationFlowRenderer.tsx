@@ -1,7 +1,9 @@
+import { useEffect } from 'react'
 import { ApplicationFlowNavigation } from './ApplicationFlowNavigation'
 import { ApplicationFlowStepPanel } from './ApplicationFlowStepPanel'
 import type { ApplicationFlowRendererProps } from './types'
 import { useApplicationFlow } from './useApplicationFlow'
+import './ApplicationFlowRenderer.css'
 
 export function ApplicationFlowRenderer({
   application,
@@ -12,10 +14,20 @@ export function ApplicationFlowRenderer({
   onMaterialFileSelect,
   onMaterialFilesCleared,
   onStepStatusChange,
+  onSaveProgress,
+  onFlowProgressChange,
   onOpenProposals,
   onOpenOfficialGuidance,
 }: ApplicationFlowRendererProps) {
   const flow = useApplicationFlow(application, template)
+  const progressSignature = flow?.progressSteps
+    .map((step) => `${step.id}:${step.status}`)
+    .join('|') ?? ''
+
+  useEffect(() => {
+    if (flow) onFlowProgressChange(flow.progressSteps)
+  }, [onFlowProgressChange, progressSignature])
+
   if (!flow) return null
 
   return (
@@ -54,7 +66,11 @@ export function ApplicationFlowRenderer({
         onOpenProposals={onOpenProposals}
         onOpenOfficialGuidance={onOpenOfficialGuidance}
         onPrevious={flow.goPrevious}
-        onNext={flow.goNext}
+        onNext={async () => {
+          const saved = await onSaveProgress()
+          if (saved) flow.goNext()
+          return saved
+        }}
       />
     </div>
   )

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { Citation, QueryResponse } from '../../types/api'
 import { useTranslation } from '../../i18n/useTranslation'
+import { emitTelemetry } from '../../features/telemetry'
 
 function citationHref(citation: Citation) {
   return `/workspace/policies?pageId=${encodeURIComponent(citation.policyPageId ?? '')}`
@@ -43,6 +44,16 @@ function reliabilityCopy(response: QueryResponse, t: (key: string) => string) {
 }
 
 export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
+  if (response.agentState.mode === 'vision') return null
+  const isApplicationWorkflowResponse = Boolean(
+    response.applicationTaskMode
+      || response.applicationProposal
+      || response.applicationProposalUnavailable
+      || response.applicationCaseSelection
+      || response.selectedApplicationCaseRef,
+  )
+  if (isApplicationWorkflowResponse) return null
+
   const { t } = useTranslation()
   const reliability = reliabilityCopy(response, t)
   const citations = response.citations
@@ -87,8 +98,8 @@ export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
                   {citation.snippet ? <p>{citation.snippet}</p> : null}
                 </div>
                 <div className="evidence-source-actions">
-                  {citation.policyPageId ? <Link to={citationHref(citation)}>{t('chat.evidence.viewPolicy')}</Link> : null}
-                  {citation.url ? <a href={citation.url} target="_blank" rel="noreferrer">{t('chat.evidence.openOriginal')} <span aria-hidden="true">↗</span></a> : null}
+                  {citation.policyPageId ? <Link onClick={() => emitTelemetry('citation.opened', { source: 'policy_library' })} to={citationHref(citation)}>{t('chat.evidence.viewPolicy')}</Link> : null}
+                  {citation.url ? <a onClick={() => emitTelemetry('citation.opened', { source: 'govuk' })} href={citation.url} target="_blank" rel="noreferrer">{t('chat.evidence.openOriginal')} <span aria-hidden="true">↗</span></a> : null}
                 </div>
               </article>
             </li>

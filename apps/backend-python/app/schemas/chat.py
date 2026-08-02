@@ -1,6 +1,8 @@
-from typing import Any
+import base64
+import re
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.citation import Citation
 
@@ -38,6 +40,42 @@ class AgenticQueryRequest(BaseModel):
     user_id: str | None = None
     case_id: str | None = None
     run_id: str | None = Field(default=None, min_length=1, max_length=128)
+    application_context: dict[str, Any] | None = None
+    image_attachments: list["ImageAttachmentInput"] = Field(default_factory=list, max_length=4)
+
+
+class ImageAttachmentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=160)
+    media_type: Literal["image/jpeg", "image/png", "image/webp"]
+    data_url: str = Field(min_length=32, max_length=5_600_000)
+    size: int = Field(gt=0, le=4 * 1024 * 1024)
+    width: int | None = Field(default=None, gt=0, le=20_000)
+    height: int | None = Field(default=None, gt=0, le=20_000)
+
+    @model_validator(mode="after")
+    def validate_data(self):
+        prefix = f"data:{self.media_type};base64,"
+        if not self.data_url.startswith(prefix):
+            raise ValueError("image media type does not match its data URL")
+        encoded = self.data_url[len(prefix):]
+        if not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", encoded):
+            raise ValueError("image is not valid base64 data")
+        decoded = base64.b64decode(encoded, validate=True)
+        if len(decoded) != self.size:
+            raise ValueError("image size does not match decoded data")
+        signatures = {
+            "image/png": decoded.startswith(b"\x89PNG\r\n\x1a\n"),
+            "image/jpeg": decoded.startswith(b"\xff\xd8\xff"),
+            "image/webp": len(decoded) >= 12
+            and decoded[:4] == b"RIFF"
+            and decoded[8:12] == b"WEBP",
+        }
+        if not signatures[self.media_type]:
+            raise ValueError("image bytes do not match the declared media type")
+        return self
 
 
 class AgentState(BaseModel):
@@ -92,3 +130,8 @@ class RAGQueryResponse(BaseModel):
     retrieval_count: int
     agent_state: AgentState
     conversation_id: str | None = None
+    application_proposal_draft: dict[str, Any] | None = None
+    selected_application_case_ref: str | None = None
+    application_task_mode: str | None = None
+    application_case_selection: dict[str, Any] | None = None
+    private_observability: dict[str, Any] | None = None

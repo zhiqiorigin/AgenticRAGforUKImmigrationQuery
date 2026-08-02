@@ -1,0 +1,111 @@
+.overview-glass-page {
+  --overview-font-caption: 11px;
+  --overview-font-body: 12px;
+  --overview-font-card-title: 14px;
+  --overview-font-panel-title: 14px;
+  --overview-font-section-title: 17px;
+  background:
+    radial-gradient(circle at 92% -8%, rgba(88, 143, 192, 0.055), transparent 26rem),
+    linear-gradient(180deg, #f8fafc 0, #f2f6fa 100%);
+}
+
+.overview-glass-content {
+  display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px clamp(24px, 3vw, 42px) 36px;
+}
+
+.overview-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.overview-section-heading h2 {
+  margin: 0;
+  color: #17365f;
+  font-size: var(--overview-font-section-title);
+  font-weight: 780;
+}
+
+.overview-glass-panel h2 {
+  margin: 0;
+  color: #17365f;
+  font-size: 13px;
+  font-weight: 760;
+  line-height: 1.25;
+}
+
+.overview-section-heading span {
+  color: #71849a;
+  font-size: var(--overview-font-body);
+}
+
+.overview-glass-application-row {
+  display: grid;
+  grid-auto-columns: minmax(300px, 1fr);
+  grid-auto-flow: column;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+  overflow-x: auto;
+  padding: 1px 1px 4px;
+}
+
+.overview-glass-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 11px;
+}
+
+.overview-empty-content {
+  align-self: start;
+  margin: 32px clamp(28px, 4vw, 58px);
+  padding: 32px;
+  border: 1px solid rgba(209, 221, 233, 0.9);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 7px 20px rgba(28, 52, 84, 0.045);
+}
+
+@media (max-width: 1060px) {
+  .overview-glass-application-row {
+    grid-template-columns: repeat(3, minmax(280px, 1fr));
+  }
+
+  .overview-glass-dashboard-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .overview-attention-panel {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .overview-glass-content {
+    padding: 18px 14px 30px;
+  }
+
+  .overview-section-heading {
+    align-items: flex-start;
+  }
+
+  .overview-glass-application-row {
+    grid-template-columns: repeat(3, minmax(260px, 1fr));
+  }
+
+  .overview-glass-dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .overview-attention-panel {
+    grid-column: auto;
+  }
+}

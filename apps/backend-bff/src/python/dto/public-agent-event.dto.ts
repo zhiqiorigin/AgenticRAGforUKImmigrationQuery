@@ -25,7 +25,10 @@ export type PublicAgentTool =
   | 'route_search'
   | 'section_lookup'
   | 'fee_rule_lookup'
-  | 'knowledge_base_search';
+  | 'knowledge_base_search'
+  | 'application_case_search'
+  | 'application_context_read'
+  | 'application_change_propose';
 
 export type PublicActivityStatus =
   | 'started'
@@ -52,6 +55,7 @@ export interface PublicStageActivityEvent extends PublicAgentEventBase {
   name: PublicAgentStage;
   status: PublicActivityStatus;
   label: string;
+  displayName?: string;
   detail?: string | null;
 }
 
@@ -62,6 +66,7 @@ export interface PublicToolActivityEvent extends PublicAgentEventBase {
   name: PublicAgentTool;
   status: PublicActivityStatus;
   label: string;
+  displayName?: string;
   detail?: string | null;
 }
 

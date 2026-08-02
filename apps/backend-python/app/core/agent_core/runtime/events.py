@@ -11,6 +11,7 @@ from inspect import isawaitable
 from threading import Lock
 from typing import Callable, Iterator
 from uuid import uuid4
+from pydantic import BaseModel
 
 from app.schemas.agent_events import (
     PublicActivityEvent,
@@ -65,26 +66,55 @@ _STAGE_DESCRIPTORS: dict[str, tuple[PublicAgentStage, str]] = {
     ),
 }
 
-_TOOL_LABELS: dict[PublicAgentTool, tuple[str, str, str]] = {
-    PublicAgentTool.ROUTE_SEARCH: (
-        "Searching relevant GOV.UK guidance",
-        "Relevant GOV.UK guidance was checked",
-        "The GOV.UK guidance search could not be completed",
+class PublicToolPresentation(BaseModel):
+    display_name: str
+    started_label: str
+    completed_label: str
+    failed_label: str
+
+
+_TOOL_LABELS: dict[PublicAgentTool, PublicToolPresentation] = {
+    PublicAgentTool.ROUTE_SEARCH: PublicToolPresentation(
+        display_name="Guidance search",
+        started_label="Searching relevant GOV.UK guidance",
+        completed_label="Relevant GOV.UK guidance was checked",
+        failed_label="The GOV.UK guidance search could not be completed",
     ),
-    PublicAgentTool.SECTION_LOOKUP: (
-        "Checking a relevant GOV.UK section",
-        "The relevant GOV.UK section was checked",
-        "The GOV.UK section could not be checked",
+    PublicAgentTool.SECTION_LOOKUP: PublicToolPresentation(
+        display_name="Guidance section",
+        started_label="Checking a relevant GOV.UK section",
+        completed_label="The relevant GOV.UK section was checked",
+        failed_label="The GOV.UK section could not be checked",
     ),
-    PublicAgentTool.FEE_RULE_LOOKUP: (
-        "Checking the applicable fee rule",
-        "The applicable fee rule was checked",
-        "The fee rule could not be checked",
+    PublicAgentTool.FEE_RULE_LOOKUP: PublicToolPresentation(
+        display_name="Fee checker",
+        started_label="Checking the applicable fee rule",
+        completed_label="The applicable fee rule was checked",
+        failed_label="The fee rule could not be checked",
     ),
-    PublicAgentTool.KNOWLEDGE_BASE_SEARCH: (
-        "Searching GOV.UK guidance",
-        "GOV.UK guidance was checked",
-        "The GOV.UK guidance search could not be completed",
+    PublicAgentTool.KNOWLEDGE_BASE_SEARCH: PublicToolPresentation(
+        display_name="Policy search",
+        started_label="Searching GOV.UK guidance",
+        completed_label="GOV.UK guidance was checked",
+        failed_label="The GOV.UK guidance search could not be completed",
+    ),
+    PublicAgentTool.APPLICATION_CASE_SEARCH: PublicToolPresentation(
+        display_name="Application finder",
+        started_label="Finding your application",
+        completed_label="Application context was found",
+        failed_label="An application could not be found",
+    ),
+    PublicAgentTool.APPLICATION_CONTEXT_READ: PublicToolPresentation(
+        display_name="Application review",
+        started_label="Reviewing your application",
+        completed_label="Application details were reviewed",
+        failed_label="The application could not be reviewed",
+    ),
+    PublicAgentTool.APPLICATION_CHANGE_PROPOSE: PublicToolPresentation(
+        display_name="Suggested changes",
+        started_label="Preparing suggested changes",
+        completed_label="Suggested changes were prepared",
+        failed_label="Suggested changes could not be prepared",
     ),
 }
 
@@ -394,7 +424,8 @@ class AgentRunEventEmitter:
             kind=PublicActivityKind.TOOL,
             name=public_name,
             status=PublicActivityStatus.STARTED,
-            label=_TOOL_LABELS[public_name][0],
+            label=_TOOL_LABELS[public_name].started_label,
+            display_name=_TOOL_LABELS[public_name].display_name,
         )
         return activity_id
 
@@ -412,13 +443,18 @@ class AgentRunEventEmitter:
         except ValueError:
             return
         labels = _TOOL_LABELS[public_name]
-        label = labels[2] if status == PublicActivityStatus.FAILED else labels[1]
+        label = (
+            labels.failed_label
+            if status == PublicActivityStatus.FAILED
+            else labels.completed_label
+        )
         self._emit_activity(
             activity_id=activity_id,
             kind=PublicActivityKind.TOOL,
             name=public_name,
             status=status,
             label=label,
+            display_name=labels.display_name,
         )
 
     def emit_final(self, response: RAGQueryResponse) -> None:
@@ -569,6 +605,7 @@ class AgentRunEventEmitter:
         name: PublicAgentStage | PublicAgentTool,
         status: PublicActivityStatus,
         label: str,
+        display_name: str | None = None,
     ) -> None:
         self._emit(
             PublicActivityEvent(
@@ -580,6 +617,7 @@ class AgentRunEventEmitter:
                 name=name,
                 status=status,
                 label=label,
+                display_name=display_name or label,
             )
         )
 

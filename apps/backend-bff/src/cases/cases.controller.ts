@@ -14,6 +14,7 @@ import { CasesService } from './cases.service';
 import { CaseListQueryDto } from './dto/case-list-query.dto';
 import { CreateCaseDto } from './dto/create-case.dto';
 import { UpdateCaseDto } from './dto/update-case.dto';
+import { UpdateFormDataDto } from './dto/update-form-data.dto';
 import { ApplicationFilesService } from './application-files.service';
 
 @Controller('cases')
@@ -36,6 +37,28 @@ export class CasesController {
   @Get(':id')
   get(@CurrentUserContext() user: CurrentUser, @Param('id') id: string) {
     return this.casesService.getForUser(user.id, id);
+  }
+
+  @Get(':id/form-data')
+  getFormData(
+    @CurrentUserContext() user: CurrentUser,
+    @Param('id') id: string,
+  ) {
+    return this.casesService.getFormData(user.id, id);
+  }
+
+  @Patch(':id/form-data')
+  updateFormData(
+    @CurrentUserContext() user: CurrentUser,
+    @Param('id') id: string,
+    @Body() body: UpdateFormDataDto,
+  ) {
+    return this.casesService.updateFormData(
+      user.id,
+      id,
+      body.baseApplicationRevision,
+      body.values,
+    );
   }
 
   @Patch(':id')

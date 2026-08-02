@@ -1,5 +1,8 @@
 import { WorkflowProposalReview } from '../../../components/workflow/WorkflowProposalReview'
-import type { WorkflowProposal } from '../../../features/application/types'
+import {
+  isActionableWorkflowProposal,
+  type WorkflowProposal,
+} from '../../../features/application/types'
 
 type ApplicationProposalsPanelProps = {
   proposals: WorkflowProposal[]
@@ -10,11 +13,12 @@ export function ApplicationProposalsPanel({
   proposals,
   selectedId,
 }: ApplicationProposalsPanelProps) {
+  const actionableProposals = proposals.filter(isActionableWorkflowProposal)
   const orderedProposals = selectedId
-    ? [...proposals].sort(
+    ? [...actionableProposals].sort(
         (left, right) => Number(right.id === selectedId) - Number(left.id === selectedId),
       )
-    : proposals
+    : actionableProposals
 
   return (
     <section className="tab-panel proposal-tab">
@@ -30,8 +34,8 @@ export function ApplicationProposalsPanel({
       ))}
       {!orderedProposals.length ? (
         <div className="large-empty">
-          <strong>当前没有需要确认的变更</strong>
-          <p>AI 对话发现可能影响申请的信息后，会在这里生成待确认建议。</p>
+          <strong>当前没有需要比较的 AI 建议</strong>
+          <p>只有新的 AI 修改建议需要你确认时，这里才会显示比较内容。</p>
         </div>
       ) : null}
     </section>

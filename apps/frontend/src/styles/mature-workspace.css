@@ -1,0 +1,261 @@
+/* Commercial workspace layer: quiet surfaces, crisp hierarchy, restrained glass. */
+
+:root {
+  --workspace-glass: rgba(255, 255, 255, 0.78);
+  --workspace-glass-strong: rgba(255, 255, 255, 0.9);
+  --workspace-line: rgba(198, 211, 225, 0.86);
+  --workspace-shadow: 0 8px 24px rgba(26, 53, 84, 0.055);
+  --workspace-shadow-hover: 0 14px 32px rgba(26, 53, 84, 0.1);
+}
+
+.main-content {
+  background:
+    radial-gradient(circle at 92% -8%, rgba(88, 143, 192, 0.08), transparent 26rem),
+    var(--color-canvas);
+}
+
+.workspace-page-header {
+  position: relative;
+  z-index: 2;
+  min-height: 76px;
+  padding: 16px clamp(22px, 3vw, 42px);
+  border-bottom: 1px solid var(--workspace-line);
+  background: rgba(249, 251, 253, 0.84);
+  backdrop-filter: blur(16px) saturate(1.05);
+}
+
+.workspace-page-header h1 {
+  color: #163351;
+  font-size: clamp(22px, 2vw, 29px);
+  font-weight: 760;
+  letter-spacing: -0.025em;
+}
+
+.workspace-page-header p {
+  color: #718197;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.page-kicker {
+  color: #3d719c;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.075em;
+}
+
+.primary-action,
+.secondary-action,
+.small-primary,
+.ghost-button,
+.select-button {
+  border-radius: 8px;
+  box-shadow: none;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.primary-action,
+.small-primary {
+  background: #1768a8;
+  box-shadow: 0 5px 14px rgba(23, 104, 168, 0.16);
+}
+
+.primary-action:hover,
+.small-primary:hover {
+  background: #12588f;
+  box-shadow: 0 8px 18px rgba(23, 104, 168, 0.22);
+  transform: translateY(-1px);
+}
+
+.secondary-action,
+.ghost-button,
+.select-button {
+  border-color: var(--workspace-line);
+  background: rgba(255, 255, 255, 0.72);
+  color: #315d83;
+}
+
+.secondary-action:hover,
+.ghost-button:hover,
+.select-button:hover {
+  border-color: #91b1cc;
+  background: #f4f8fb;
+  box-shadow: 0 5px 14px rgba(26, 53, 84, 0.07);
+  transform: translateY(-1px);
+}
+
+.sidebar {
+  background: #ffffff;
+  box-shadow: inset -1px 0 0 rgba(198, 211, 225, 0.34);
+}
+
+.side-nav a {
+  min-height: 50px;
+  border-radius: 8px;
+  color: #4c627a;
+}
+
+.side-nav a:hover { background: rgba(222, 234, 244, 0.72); }
+
+.side-nav a.active {
+  border-color: rgba(100, 146, 183, 0.28);
+  background: rgba(224, 237, 247, 0.9);
+  color: #173f62;
+  box-shadow: inset 3px 0 0 #2875ad;
+}
+
+.side-nav a.active .side-nav-icon {
+  background: #d4e6f3;
+  color: #236796;
+  box-shadow: none;
+}
+
+.sidebar-account-trigger {
+  min-height: 60px;
+  border-color: var(--workspace-line);
+  background: rgba(255, 255, 255, 0.65);
+  box-shadow: none;
+}
+
+.sidebar-account-trigger:hover { box-shadow: var(--workspace-shadow); }
+
+.sidebar-avatar { background: #286b9f; box-shadow: none; }
+
+.overview-page,
+.application-page,
+.application-empty-page,
+.policy-navigator-page {
+  min-height: 100%;
+  background: transparent;
+}
+
+.overview-content,
+.application-tab-content,
+.policy-navigator-content {
+  background: transparent;
+}
+
+.overview-content { padding: 22px clamp(22px, 3vw, 42px) 36px; }
+
+.overview-application-switcher,
+.overview-focus-card,
+.overview-portfolio-note,
+.overview-current-summary,
+.application-form-panel,
+.application-completeness,
+.tab-panel,
+.application-create-card {
+  border: 1px solid var(--workspace-line);
+  border-radius: var(--radius-card);
+  background: var(--workspace-glass);
+  box-shadow: var(--workspace-shadow);
+  backdrop-filter: blur(14px) saturate(1.03);
+}
+
+.overview-application-switcher,
+.overview-focus-card,
+.overview-portfolio-note,
+.overview-current-summary { padding: 18px; }
+
+.overview-application-card,
+.overview-new-application-card,
+.overview-current-attention,
+.overview-current-readiness,
+.application-step,
+.workflow-step-row,
+.material-row,
+.application-section-nav,
+.detail-stack {
+  border-color: var(--workspace-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: none;
+}
+
+.overview-application-card:hover,
+.overview-application-card.is-selected {
+  border-color: #8aaec9;
+  background: rgba(239, 247, 252, 0.94);
+  box-shadow: 0 8px 20px rgba(31, 72, 106, 0.08);
+}
+
+.overview-focus-card { background: linear-gradient(135deg, rgba(235, 245, 251, 0.92), rgba(255, 255, 255, 0.78)); }
+.overview-portfolio-note { background: rgba(249, 251, 253, 0.72); }
+
+.application-header { background: rgba(249, 251, 253, 0.86); }
+.application-tab-content { padding: 20px clamp(20px, 3vw, 42px) 36px; }
+
+.application-form-panel,
+.application-completeness,
+.tab-panel { padding: 18px; }
+
+.field-list,
+.workflow-step-list,
+.material-table,
+.version-list { gap: 8px; }
+
+.application-field,
+.application-draft-preview,
+.material-summary-strip,
+.proposal-warning,
+.draft-notice {
+  border-color: var(--workspace-line);
+  border-radius: 8px;
+  background: rgba(248, 251, 253, 0.78);
+}
+
+.search-control input,
+.tab-toolbar input,
+.policy-search-wrap input,
+.application-field input,
+.application-field select,
+.application-field textarea {
+  border-color: #c6d4e0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: inset 0 1px 2px rgba(23, 48, 77, 0.025);
+}
+
+.insight-panel,
+.panel-section,
+.evidence-header {
+  border-color: var(--workspace-line);
+  background: var(--workspace-glass-strong);
+  box-shadow: var(--workspace-shadow);
+  backdrop-filter: blur(16px) saturate(1.03);
+}
+
+.panel-section, .evidence-header { border-radius: var(--radius-card); }
+
+.policy-navigator-content { padding: 18px clamp(18px, 2.6vw, 36px) 30px; }
+.policy-home-view--hierarchy .policy-category-grid > button,
+.policy-tree-panel,
+.policy-content-panel {
+  border-color: var(--workspace-line);
+  border-radius: var(--radius-card);
+  background: var(--workspace-glass);
+  box-shadow: var(--workspace-shadow);
+  backdrop-filter: blur(14px) saturate(1.03);
+}
+
+@media (max-width: 820px) {
+  .workspace-page-header { min-height: 64px; padding: 12px 16px; }
+  .overview-content,
+  .application-tab-content,
+  .policy-navigator-content { padding: 14px 14px 24px; }
+  .overview-application-switcher,
+  .overview-focus-card,
+  .overview-portfolio-note,
+  .overview-current-summary,
+  .application-form-panel,
+  .application-completeness,
+  .tab-panel { padding: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primary-action,
+  .secondary-action,
+  .small-primary,
+  .ghost-button,
+  .select-button { transition: none; }
+}

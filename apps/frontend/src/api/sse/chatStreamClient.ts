@@ -1,6 +1,7 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 import { parseChatStreamEvent, type ChatStreamEvent } from './streamParser'
-import type { ChatMode, ConversationContext } from '../../types/api'
+import type { ChatImageAttachment, ChatMode, ConversationContext } from '../../types/api'
+import { emitTelemetry } from '../../features/telemetry'
 
 const API_BASE = import.meta.env.VITE_BFF_URL ?? 'http://localhost:3001/api'
 const MAX_INITIAL_RETRIES = 2
@@ -14,12 +15,14 @@ function toAgenticChatPayload(input: {
   context: ConversationContext
   caseId?: string
   runId?: string
+  attachments?: ChatImageAttachment[]
 }) {
   return {
     question: input.question,
     conversationId: input.context.conversationId,
     caseId: input.caseId,
     runId: input.runId,
+    attachments: input.attachments,
   }
 }
 
@@ -29,9 +32,12 @@ export function streamVisaAssistant(input: {
   context: ConversationContext
   caseId?: string
   runId?: string
+  attachments?: ChatImageAttachment[]
   signal: AbortSignal
   onEvent: (event: ChatStreamEvent) => void
 }) {
+  const requestId = crypto.randomUUID()
+  const startedAt = performance.now()
   let hasReceivedAgentEvent = false
   let terminalEventReceived = false
   let initialRetryCount = 0
@@ -43,6 +49,7 @@ export function streamVisaAssistant(input: {
     headers: {
       'content-type': 'application/json',
       accept: 'text/event-stream',
+      'x-request-id': requestId,
     },
     body: JSON.stringify(toAgenticChatPayload(input)),
     async onopen(response) {
@@ -53,6 +60,7 @@ export function streamVisaAssistant(input: {
             : `The assistant request was rejected (${response.status}).`,
         )
       }
+      emitTelemetry('sse.started', { operation: 'chat.agentic', statusCode: response.status, mode: input.mode }, { requestId, runId: input.runId })
       const contentType = response.headers.get('content-type')
       if (!contentType?.startsWith('text/event-stream')) {
         throw new NonRetryableStreamError('The assistant returned an invalid streaming response.')
@@ -64,6 +72,8 @@ export function streamVisaAssistant(input: {
 
       hasReceivedAgentEvent = true
       terminalEventReceived = parsed.type === 'final' || parsed.type === 'error'
+      if (parsed.type === 'final') emitTelemetry('sse.completed', { operation: 'chat.agentic', durationMs: Math.round(performance.now() - startedAt), mode: input.mode }, { requestId, runId: input.runId })
+      if (parsed.type === 'error') emitTelemetry('sse.failed', { operation: 'chat.agentic', errorType: parsed.error.code, mode: input.mode }, { requestId, runId: input.runId })
       input.onEvent(parsed)
     },
     onclose() {
@@ -94,6 +104,7 @@ export function streamVisaAssistant(input: {
           detail: error,
         },
       })
+      emitTelemetry(input.signal.aborted ? 'sse.cancelled' : 'sse.failed', { operation: 'chat.agentic', errorType: message, retryCount: initialRetryCount, mode: input.mode }, { requestId, runId: input.runId })
       throw new Error(message)
     },
   })

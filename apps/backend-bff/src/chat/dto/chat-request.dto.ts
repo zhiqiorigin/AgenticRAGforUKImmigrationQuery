@@ -1,9 +1,45 @@
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  IsUUID,
+  Max,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class ChatImageAttachmentDto {
+  @IsUUID()
+  id!: string;
+
+  @IsString()
+  @MaxLength(160)
+  name!: string;
+
+  @IsIn(['image/jpeg', 'image/png', 'image/webp'])
+  mediaType!: 'image/jpeg' | 'image/png' | 'image/webp';
+
+  @IsString()
+  @MaxLength(5_600_000)
+  dataUrl!: string;
+
+  @IsInt()
+  @Max(4 * 1024 * 1024)
+  size!: number;
+
+  @IsInt()
+  @IsOptional()
+  width?: number;
+
+  @IsInt()
+  @IsOptional()
+  height?: number;
+}
 
 export class AgenticChatRequestDto {
   @IsString()
@@ -30,4 +66,11 @@ export class AgenticChatRequestDto {
   @IsString()
   @IsOptional()
   runId?: string;
+
+  @IsArray()
+  @ArrayMaxSize(4)
+  @ValidateNested({ each: true })
+  @Type(() => ChatImageAttachmentDto)
+  @IsOptional()
+  attachments?: ChatImageAttachmentDto[];
 }

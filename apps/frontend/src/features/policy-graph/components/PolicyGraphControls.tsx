@@ -1,4 +1,5 @@
 import type { PolicyGraphSceneControls } from '../policyGraph.types'
+import { useTranslation } from '../../../i18n/useTranslation'
 
 type PolicyGraphControlsProps = PolicyGraphSceneControls & {
   motionEnabled: boolean
@@ -15,20 +16,21 @@ export function PolicyGraphControls({
   zoomOut,
   zoomPercent,
 }: PolicyGraphControlsProps) {
+  const { t } = useTranslation()
   return (
-    <div className="policy-graph-webgl-controls" aria-label="Graph controls">
-      <button type="button" onClick={zoomOut} aria-label="Zoom out">−</button>
-      <output aria-label="Graph zoom">{zoomPercent}%</output>
-      <button type="button" onClick={zoomIn} aria-label="Zoom in">+</button>
-      <button type="button" onClick={resetView}>Reset view</button>
+    <div className="policy-graph-webgl-controls" aria-label={t('policy.graphControls')}>
+      <button type="button" onClick={zoomOut} aria-label={t('policy.zoomOut')}>−</button>
+      <output aria-label={t('policy.zoom')}>{zoomPercent}%</output>
+      <button type="button" onClick={zoomIn} aria-label={t('policy.zoomIn')}>+</button>
+      <button type="button" onClick={resetView}>{t('policy.resetView')}</button>
       <button
         type="button"
         data-active={motionEnabled}
         onClick={toggleMotion}
         disabled={reducedMotion}
-        title={reducedMotion ? 'Motion is disabled by your system preference' : undefined}
+        title={reducedMotion ? t('policy.motionDisabled') : undefined}
       >
-        {motionEnabled ? 'Pause motion' : 'Resume motion'}
+        {motionEnabled ? t('policy.pauseMotion') : t('policy.resumeMotion')}
       </button>
     </div>
   )

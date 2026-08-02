@@ -89,7 +89,7 @@ describe('ChatService', () => {
     );
   });
 
-  it('passes only the authorized case scope and syncs extracted facts back', async () => {
+  it('passes only authorized runtime context without confirming extracted facts', async () => {
     const conversations = new ConversationsService();
     const monitoring = new TrafficMonitoringService();
     const cases = new CasesService();
@@ -142,7 +142,6 @@ describe('ChatService', () => {
     expect(pythonAgentClient.agentic).toHaveBeenCalledWith(
       expect.objectContaining({
         user_id: user.id,
-        case_id: visaCase.id,
       }),
       expect.any(Object),
     );
@@ -152,9 +151,8 @@ describe('ChatService', () => {
     expect(pythonRequest).not.toHaveProperty('known_facts');
     expect(pythonRequest).not.toHaveProperty('category');
     expect(pythonRequest).not.toHaveProperty('top_k');
-    expect((await cases.getForUser(user.id, visaCase.id)).missingFacts).toEqual([
-      'current leave expiry',
-    ]);
+    expect(pythonRequest).not.toHaveProperty('case_id');
+    expect((await cases.getForUser(user.id, visaCase.id)).missingFacts).toEqual([]);
     expect(auditLog.list()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ action: 'chat.agentic.completed' }),
@@ -403,5 +401,95 @@ describe('ChatService', () => {
         expect.objectContaining({ status: 'timeout', count: 1 }),
       ]),
     );
+  });
+
+  it('validates, forwards, and persists chat image attachments', async () => {
+    const conversations = new ConversationsService();
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const attachment = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'visa.png',
+      mediaType: 'image/png' as const,
+      dataUrl: `data:image/png;base64,${png.toString('base64')}`,
+      size: png.byteLength,
+      width: 1,
+      height: 1,
+    };
+    const pythonAgentClient = {
+      agentic: jest.fn().mockResolvedValue({
+        question: 'What is shown?',
+        answer: 'The image is readable.',
+        citations: [],
+        retrieval_count: 0,
+        conversation_id: '77777777-7777-4777-8777-777777777777',
+        agent_state: {
+          mode: 'vision',
+          needs_clarification: false,
+          selected_categories: [],
+          selected_topics: [],
+          extracted_facts: {},
+          missing_facts: [],
+          asked_missing_facts: [],
+          verification_checks: [],
+          unsupported_claims: [],
+          retry_count: 0,
+          revision_count: 0,
+        },
+      }),
+    } as unknown as PythonAgentClient;
+    const service = new ChatService(
+      pythonAgentClient,
+      new ChatResponseMapper(),
+      conversations,
+      new TrafficMonitoringService(),
+      new CasesService(),
+      new AuditLogService(),
+    );
+
+    const response = await service.agentic({
+      question: 'What is shown?',
+      attachments: [attachment],
+    });
+
+    expect(pythonAgentClient.agentic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        image_attachments: [
+          expect.objectContaining({
+            id: attachment.id,
+            media_type: 'image/png',
+            data_url: attachment.dataUrl,
+          }),
+        ],
+      }),
+      expect.any(Object),
+    );
+    const messages = await conversations.getMessages(response.conversationId!);
+    expect(messages[0].attachments).toEqual([attachment]);
+  });
+
+  it('rejects an attachment whose declared size does not match its data', async () => {
+    const service = new ChatService(
+      { agentic: jest.fn() } as unknown as PythonAgentClient,
+      new ChatResponseMapper(),
+      new ConversationsService(),
+      new TrafficMonitoringService(),
+      new CasesService(),
+      new AuditLogService(),
+    );
+    await expect(service.agentic({
+      question: 'Read this',
+      attachments: [{
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'bad.png',
+        mediaType: 'image/png',
+        dataUrl: 'data:image/png;base64,AQ==',
+        size: 2,
+      }],
+    })).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'invalid_image_attachment' }),
+    });
   });
 });

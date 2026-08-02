@@ -1,29 +1,36 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import type { Message } from '../../types/api'
+import type { ChatImageAttachment, Message } from '../../types/api'
 import { ChatComposer } from './ChatComposer'
 import { ChatMessage } from './ChatMessage'
 import { useTranslation } from '../../i18n/useTranslation'
+import { NetworkErrorToast } from '../feedback/NetworkErrorToast'
 
 const VIRTUAL_MESSAGE_THRESHOLD = 40
 
 export function ChatWindow({
   messages,
   input,
+  attachments,
   isStreaming,
   error,
   onInputChange,
+  onAttachmentsChange,
   onSubmit,
   onStop,
+  onErrorDismiss,
   emptyContent,
 }: {
   messages: Message[]
   input: string
+  attachments: ChatImageAttachment[]
   isStreaming: boolean
   error: string | null
   onInputChange: (value: string) => void
+  onAttachmentsChange: (attachments: ChatImageAttachment[]) => void
   onSubmit: () => void
   onStop: () => void
+  onErrorDismiss: () => void
   emptyContent?: ReactNode
 }) {
   const { t } = useTranslation()
@@ -31,16 +38,15 @@ export function ChatWindow({
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const shouldFollowOutputRef = useRef(true)
   const previousMessageCountRef = useRef(0)
-  const errorIsShownInMessage = Boolean(error && messages.some((message) => message.error === error))
   const shouldVirtualize = messages.length > VIRTUAL_MESSAGE_THRESHOLD
-  const retryQuestions = useMemo(() => {
-    let latestQuestion: string | undefined
+  const retryTurns = useMemo(() => {
+    let latestTurn: { question: string; attachments: ChatImageAttachment[] } | undefined
     return messages.map((message) => {
       if (message.role === 'user') {
-        latestQuestion = message.text
+        latestTurn = { question: message.text, attachments: message.attachments ?? [] }
         return undefined
       }
-      return message.status === 'failed' ? latestQuestion : undefined
+      return message.status === 'failed' ? latestTurn : undefined
     })
   }, [messages])
   const messageVirtualizer = useVirtualizer({
@@ -110,9 +116,11 @@ export function ChatWindow({
                     <ChatMessage
                       message={message}
                       onSuggestedReply={onInputChange}
-                      retryQuestion={retryQuestions[virtualRow.index]}
-                      onRetry={(question) => {
+                      retryQuestion={retryTurns[virtualRow.index]?.question}
+                      retryAttachments={retryTurns[virtualRow.index]?.attachments}
+                      onRetry={(question, retryImages) => {
                         onInputChange(question)
+                        onAttachmentsChange(retryImages)
                         window.requestAnimationFrame(() => composerRef.current?.focus())
                       }}
                     />
@@ -124,9 +132,11 @@ export function ChatWindow({
             <ChatMessage
               message={message}
               onSuggestedReply={onInputChange}
-              retryQuestion={retryQuestions[index]}
-              onRetry={(question) => {
+              retryQuestion={retryTurns[index]?.question}
+              retryAttachments={retryTurns[index]?.attachments}
+              onRetry={(question, retryImages) => {
                 onInputChange(question)
+                onAttachmentsChange(retryImages)
                 window.requestAnimationFrame(() => composerRef.current?.focus())
               }}
               key={message.id}
@@ -135,12 +145,14 @@ export function ChatWindow({
         </div>
       )}
 
-      {error && !errorIsShownInMessage ? <div className="error-banner">{error}</div> : null}
+      {error ? <NetworkErrorToast message={error} onDismiss={onErrorDismiss} /> : null}
       <ChatComposer
         ref={composerRef}
         value={input}
+        attachments={attachments}
         isLoading={isStreaming}
         onChange={onInputChange}
+        onAttachmentsChange={onAttachmentsChange}
         onSubmit={onSubmit}
         onStop={onStop}
       />

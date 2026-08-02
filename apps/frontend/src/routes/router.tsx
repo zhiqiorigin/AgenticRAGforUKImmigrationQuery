@@ -42,7 +42,13 @@ export const router = createBrowserRouter([
       { path: 'materials', element: <Navigate to="/workspace/application?tab=materials" replace /> },
       { path: 'policy-library', element: <Navigate to="/workspace/policies" replace /> },
       { path: 'review', element: <Navigate to="/workspace/assistant" replace /> },
-      { path: 'operations', element: <Navigate to="/workspace/overview" replace /> },
+      {
+        path: 'operations',
+        lazy: async () => {
+          const { OperationsView } = await import('../views/operations')
+          return { Component: OperationsView }
+        },
+      },
     ],
   },
   { path: '/overview', element: <Navigate to="/workspace/overview" replace /> },
@@ -52,5 +58,5 @@ export const router = createBrowserRouter([
   { path: '/materials', element: <Navigate to="/workspace/application?tab=materials" replace /> },
   { path: '/policy-library', element: <Navigate to="/workspace/policies" replace /> },
   { path: '/review', element: <Navigate to="/workspace/assistant" replace /> },
-  { path: '/operations', element: <Navigate to="/workspace/overview" replace /> },
+  { path: '/operations', element: <Navigate to="/workspace/operations" replace /> },
 ])

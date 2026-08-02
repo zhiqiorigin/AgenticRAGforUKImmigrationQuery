@@ -1,0 +1,210 @@
+.overview-glass-application-card {
+  position: relative;
+  display: grid;
+  grid-template-areas:
+    "icon copy state"
+    "foot foot foot"
+    "progress progress progress";
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  grid-template-rows: minmax(52px, auto) auto 6px;
+  gap: 8px 11px;
+  align-items: center;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 176px;
+  min-height: 176px;
+  padding: 18px 19px 15px;
+  border: 1px solid rgba(209, 221, 233, 0.88);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #172d50;
+  box-shadow: 0 7px 20px rgba(28, 52, 84, 0.045);
+  backdrop-filter: blur(14px) saturate(1.03);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.overview-glass-application-card.is-selected {
+  border-color: rgba(74, 143, 213, 0.48);
+  background: rgba(240, 247, 253, 0.9);
+  box-shadow: 0 7px 20px rgba(28, 89, 148, 0.07);
+}
+
+.overview-glass-application-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(107, 157, 205, 0.55);
+  box-shadow: 0 10px 24px rgba(28, 52, 84, 0.085);
+}
+
+.overview-glass-application-card:focus-visible {
+  outline: 3px solid rgba(23, 111, 229, 0.2);
+  outline-offset: 2px;
+}
+
+.overview-route-icon {
+  grid-area: icon;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 50%;
+  background: #f6fafc;
+  color: #176fe5;
+}
+
+.overview-route-icon svg {
+  width: 27px;
+  height: 27px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
+}
+
+.overview-glass-card-copy {
+  grid-area: copy;
+  min-width: 0;
+}
+
+.overview-glass-card-copy strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #142b4d;
+  font-size: var(--overview-font-card-title);
+  line-height: 1.28;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.overview-glass-card-copy span {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  overflow: hidden;
+  color: #6a7d95;
+  font-size: var(--overview-font-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-glass-card-copy span i {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2879df;
+}
+
+.overview-glass-card-copy span b {
+  font-weight: 400;
+}
+
+.overview-card-selected {
+  grid-area: state;
+  justify-self: end;
+  align-self: start;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: rgba(219, 236, 253, 0.92);
+  color: #1767b0;
+  font-size: var(--overview-font-caption);
+  font-weight: 760;
+  white-space: nowrap;
+}
+
+.overview-glass-card-foot {
+  grid-area: foot;
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.overview-glass-card-foot strong {
+  color: #176fe5;
+  font-family: var(--font-display);
+  font-size: 29px;
+  line-height: 1;
+}
+
+.overview-glass-card-foot span {
+  color: #697d94;
+  font-size: var(--overview-font-caption);
+}
+
+.overview-glass-card-foot em {
+  margin-left: auto;
+  color: #a76315;
+  font-size: var(--overview-font-caption);
+  font-style: normal;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.overview-glass-card-foot em.is-clear {
+  color: #178060;
+}
+
+.overview-card-progress {
+  grid-area: progress;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf2f6;
+}
+
+.overview-card-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #2779e4;
+}
+
+.overview-new-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #176fe5;
+  text-align: center;
+}
+
+.overview-new-card-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  transform: translateY(-1px);
+}
+
+.overview-new-card-icon {
+  display: grid;
+  width: 54px;
+  height: 54px;
+  box-sizing: border-box;
+  place-items: center;
+  border: 1px dashed rgba(74, 143, 213, 0.42);
+  border-radius: 50%;
+  font-size: 34px;
+  font-weight: 350;
+  line-height: 1;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.overview-new-card-content > strong {
+  font-size: var(--overview-font-panel-title);
+  font-weight: 800;
+}
+
+.overview-new-card:hover .overview-new-card-icon {
+  border-color: rgba(23, 111, 229, 0.72);
+  background: rgba(235, 245, 255, 0.72);
+  transform: scale(1.04);
+}

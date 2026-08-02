@@ -38,3 +38,16 @@ export function updateConversation(
 ) {
   return axiosClient.patch<ConversationSummary, ConversationSummary>(`/conversations/${id}`, input)
 }
+
+export function reorderConversations(orderedIds: string[]) {
+  return axiosClient.patch<{ orderedIds: string[] }, { orderedIds: string[] }>(
+    '/conversations/order',
+    { orderedIds },
+  )
+}
+
+export function deleteConversation(id: string) {
+  return axiosClient.delete<{ deleted: true; id: string }, { deleted: true; id: string }>(
+    `/conversations/${id}`,
+  )
+}

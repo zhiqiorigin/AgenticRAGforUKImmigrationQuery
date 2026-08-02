@@ -22,7 +22,9 @@ export function ApplicationTabs({
 }: ApplicationTabsProps) {
   return (
     <nav className="application-tabs" aria-label="申请流程导航">
-      {APPLICATION_TABS.map((item) => (
+      {APPLICATION_TABS.filter(
+        (item) => item.id !== 'proposals' || pendingProposalCount > 0,
+      ).map((item) => (
         <button
           type="button"
           data-active={activeTab === item.id}

@@ -1,4 +1,5 @@
 import { AgenticChatResponseDto } from '../../chat/dto/chat-response.dto';
+import type { ChatImageAttachmentDto } from '../../chat/dto/chat-request.dto';
 import {
   Column,
   CreateDateColumn,
@@ -11,6 +12,7 @@ import {
 export type ConversationMode = 'agentic' | 'rag';
 export type ConversationStatus = 'active' | 'archived';
 export type MessageRole = 'user' | 'assistant' | 'system';
+export type ConversationMessageKind = 'chat' | 'application_action';
 export type MessageStatus =
   | 'sending'
   | 'streaming'
@@ -32,6 +34,10 @@ export interface ConversationMessage {
   text: string;
   status: MessageStatus;
   response?: AgenticChatResponseDto;
+  kind: ConversationMessageKind;
+  applicationActionReceiptId?: string;
+  applicationAction?: Record<string, unknown>;
+  attachments?: ChatImageAttachmentDto[];
   error?: string;
   createdAt: string;
   updatedAt: string;
@@ -47,6 +53,7 @@ export interface Conversation {
   status: ConversationStatus;
   context: ConversationContext;
   messageCount: number;
+  sortOrder: number;
   createdAt: string;
   updatedAt: string;
   archivedAt?: string | null;
@@ -82,6 +89,9 @@ export class ConversationRecordEntity {
   @Column({ name: 'message_count', type: 'int', default: 0 })
   messageCount!: number;
 
+  @Column({ name: 'sort_order', type: 'int', default: 0 })
+  sortOrder!: number;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 
@@ -104,8 +114,24 @@ export class ConversationMessageRecord {
   @Column({ type: 'varchar', length: 20 })
   role!: MessageRole;
 
+  @Column({ type: 'varchar', length: 30, default: 'chat' })
+  kind!: ConversationMessageKind;
+
+  @Column({
+    name: 'application_action_receipt_id',
+    type: 'uuid',
+    nullable: true,
+  })
+  applicationActionReceiptId!: string | null;
+
+  @Column({ name: 'application_action', type: 'jsonb', nullable: true })
+  applicationAction!: Record<string, unknown> | null;
+
   @Column({ type: 'text' })
   text!: string;
+
+  @Column({ type: 'jsonb', nullable: true })
+  attachments!: ChatImageAttachmentDto[] | null;
 
   @Column({ type: 'varchar', length: 20, default: 'completed' })
   status!: MessageStatus;

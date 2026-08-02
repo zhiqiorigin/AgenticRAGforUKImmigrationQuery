@@ -5,9 +5,11 @@ import {
   HttpStatus,
   Logger,
   Post,
+  Req,
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import type { Request } from 'express';
 import { CurrentUserContext } from '../auth/decorators/current-user.decorator';
 import type { CurrentUser } from '../auth/types/current-user.type';
 import { TrafficMonitoringService } from '../monitoring/traffic-monitoring.service';
@@ -31,8 +33,9 @@ export class ChatController {
   agentic(
     @Body() body: AgenticChatRequestDto,
     @CurrentUserContext() user: CurrentUser,
+    @Req() request?: Request & { requestId?: string },
   ): Promise<AgenticChatResponseDto> {
-    return this.chatService.agentic(body, { user });
+    return this.chatService.agentic(body, { user, requestId: request?.requestId, traceparent: request?.header('traceparent'), tracestate: request?.header('tracestate') });
   }
 
   @Post('agentic/stream')
@@ -40,6 +43,7 @@ export class ChatController {
     @Body() body: AgenticChatRequestDto,
     @CurrentUserContext() user: CurrentUser,
     @Res() response: Response,
+    @Req() request?: Request & { requestId?: string },
   ): Promise<void> {
     const controller = new AbortController();
     let clientDisconnected = false;
@@ -65,6 +69,9 @@ export class ChatController {
       for await (const event of this.chatService.streamAgentic(body, {
         user,
         signal: controller.signal,
+        requestId: request?.requestId,
+        traceparent: request?.header('traceparent'),
+        tracestate: request?.header('tracestate'),
       })) {
         if (clientDisconnected) {
           break;

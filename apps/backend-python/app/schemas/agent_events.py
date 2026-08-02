@@ -39,6 +39,9 @@ class PublicAgentTool(str, Enum):
     SECTION_LOOKUP = "section_lookup"
     FEE_RULE_LOOKUP = "fee_rule_lookup"
     KNOWLEDGE_BASE_SEARCH = "knowledge_base_search"
+    APPLICATION_CASE_SEARCH = "application_case_search"
+    APPLICATION_CONTEXT_READ = "application_context_read"
+    APPLICATION_CHANGE_PROPOSE = "application_change_propose"
 
 
 class PublicActivityKind(str, Enum):
@@ -93,6 +96,11 @@ class PublicActivityEvent(PublicAgentEventBase):
     name: PublicAgentStage | PublicAgentTool
     status: PublicActivityStatus
     label: str = Field(min_length=1, max_length=120)
+    display_name: str = Field(
+        default="Assistant activity",
+        min_length=1,
+        max_length=120,
+    )
     detail: str | None = Field(default=None, max_length=240)
 
     @model_validator(mode="after")

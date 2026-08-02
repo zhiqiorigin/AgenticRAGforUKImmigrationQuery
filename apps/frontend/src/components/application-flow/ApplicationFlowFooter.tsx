@@ -5,9 +5,13 @@ type ApplicationFlowFooterProps = {
   canGoForward: boolean
   statusMessage: string
   showMissingStatus: boolean
+  isSaving: boolean
+  saveFailed: boolean
   onPrevious: () => void
   onNextAttempt: () => void
 }
+
+import './ApplicationFlowFooter.css'
 
 export function ApplicationFlowFooter({
   complete,
@@ -16,6 +20,8 @@ export function ApplicationFlowFooter({
   canGoForward,
   statusMessage,
   showMissingStatus,
+  isSaving,
+  saveFailed,
   onPrevious,
   onNextAttempt,
 }: ApplicationFlowFooterProps) {
@@ -33,18 +39,26 @@ export function ApplicationFlowFooter({
         id="guided-flow-next-status"
         role="status"
         aria-live="polite"
-        data-missing={showMissingStatus}
+        data-missing={showMissingStatus || saveFailed}
       >
         {statusMessage}
       </span>
       <button
         type="button"
         className="primary-action"
-        disabled={!hasNextStep}
+        disabled={!hasNextStep || isSaving}
         aria-describedby="guided-flow-next-status"
         onClick={onNextAttempt}
       >
-        {complete && canGoForward ? '下一步' : hasNextStep ? '下一步' : complete ? '流程已完成' : '最终结果'}
+        {isSaving
+          ? '正在保存…'
+          : complete && canGoForward
+            ? '下一步'
+            : hasNextStep
+              ? '下一步'
+              : complete
+                ? '流程已完成'
+                : '最终结果'}
       </button>
     </footer>
   )

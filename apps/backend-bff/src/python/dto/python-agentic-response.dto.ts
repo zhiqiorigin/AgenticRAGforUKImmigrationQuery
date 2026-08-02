@@ -23,4 +23,9 @@ export interface PythonAgenticResponse {
   retrieval_count?: number;
   agent_state?: PythonAgentState;
   conversation_id?: string | null;
+  application_proposal_draft?: Record<string, unknown> | null;
+  selected_application_case_ref?: string | null;
+  application_task_mode?: string | null;
+  application_case_selection?: Record<string, unknown> | null;
+  private_observability?: Record<string, unknown> | null;
 }

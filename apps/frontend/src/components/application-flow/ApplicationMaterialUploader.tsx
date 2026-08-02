@@ -58,7 +58,15 @@ export function ApplicationMaterialUploader({
     setIsLoading(true)
     setError(null)
     void listApplicationMaterialFiles(caseId, material.id, controller.signal)
-      .then(setFiles)
+      .then((storedFiles) => {
+        setFiles(storedFiles)
+        if (storedFiles.length && material.status !== 'ready') {
+          onFileSelect(
+            material.id,
+            storedFiles.map((file) => file.originalName).join('、'),
+          )
+        }
+      })
       .catch((requestError: unknown) => {
         if ((requestError as ApiError)?.code !== 'ERR_CANCELED') {
           setError(fileErrorMessage(requestError))

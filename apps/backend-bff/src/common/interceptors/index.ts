@@ -19,31 +19,31 @@ export class LoggingInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const request = context.switchToHttp().getRequest();
-    const { method, url, body } = request;
-    const requestId = request.headers['x-request-id'] || generateRequestId();
+    const { method, url } = request;
+    const requestId = request.requestId || request.headers['x-request-id'] || generateRequestId();
     const startTime = Date.now();
 
     request.requestId = requestId;
 
     this.logger.log(
-      `[${requestId}] ${method} ${url} - ${JSON.stringify(body || {})}`,
+      JSON.stringify({ event: 'http.request.started', requestId, method, path: url }),
     );
 
     return next.handle().pipe(
-      tap((data) => {
+      tap(() => {
         const duration = Date.now() - startTime;
-        this.logger.log(`[${requestId}] Response (${duration}ms)`, data);
+        this.logger.log(JSON.stringify({ event: 'http.request.completed', requestId, method, path: url, durationMs: duration }));
       }),
       catchError((error) => {
         const duration = Date.now() - startTime;
         this.logger.error(
-          `[${requestId}] Error (${duration}ms): ${error.message}`,
-          error.stack,
+          JSON.stringify({ event: 'http.request.failed', requestId, method, path: url, durationMs: duration, errorType: error?.constructor?.name ?? 'Error' }),
         );
         throw error;
       }),
     );
   }
+
 }
 
 /**

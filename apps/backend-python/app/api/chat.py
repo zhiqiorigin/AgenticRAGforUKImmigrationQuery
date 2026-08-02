@@ -18,6 +18,9 @@ from app.core.llm.service import get_llm_service
 from app.core.rag.service import get_rag_service
 from app.database import get_db
 from app.schemas.agent_events import (
+    PublicActivityEvent,
+    PublicActivityKind,
+    PublicActivityStatus,
     PublicErrorEvent,
     PublicFinalEvent,
     PublicThinkingEvent,
@@ -32,10 +35,12 @@ from app.schemas.chat import (
     RAGQueryRequest,
     RAGQueryResponse,
 )
+from app.observability import runtime_metrics
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["Chat"])
 PUBLIC_THINKING_DELTA_INTERVAL_SECONDS = 0.035
+PUBLIC_TOOL_STARTED_DISPLAY_SECONDS = 0.12
 
 
 @router.post("/simple", response_model=ChatResponse)
@@ -84,6 +89,8 @@ async def agentic_query(request: AgenticQueryRequest, db: Session = Depends(get_
             user_id=request.user_id,
             case_id=request.case_id,
             run_id=request.run_id,
+            application_context=request.application_context,
+            image_attachments=request.image_attachments,
         )
         db.commit()
         return response
@@ -159,9 +166,12 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                     user_id=request.user_id,
                     case_id=request.case_id,
                     run_id=emitter.run_id,
+                    application_context=request.application_context,
+                    image_attachments=request.image_attachments,
                 )
                 db.commit()
             except asyncio.CancelledError:
+                runtime_metrics.record_agent("cancelled")
                 db.rollback()
                 if not transport_closed:
                     emitter.emit_error(
@@ -172,6 +182,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                     )
                 raise
             except InvalidConversationIdError:
+                runtime_metrics.record_agent("failed")
                 db.rollback()
                 emitter.emit_error(
                     status=PublicRunErrorStatus.FAILED,
@@ -180,6 +191,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                     retryable=False,
                 )
             except ConversationNotFoundError:
+                runtime_metrics.record_agent("failed")
                 db.rollback()
                 emitter.emit_error(
                     status=PublicRunErrorStatus.FAILED,
@@ -188,6 +200,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                     retryable=False,
                 )
             except asyncio.TimeoutError:
+                runtime_metrics.record_agent("timeout")
                 db.rollback()
                 emitter.emit_error(
                     status=PublicRunErrorStatus.TIMED_OUT,
@@ -196,6 +209,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                     retryable=True,
                 )
             except Exception:
+                runtime_metrics.record_agent("failed")
                 db.rollback()
                 logger.exception("Agentic stream failed")
                 emitter.emit_error(
@@ -205,6 +219,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                     retryable=True,
                 )
             else:
+                runtime_metrics.record_agent("completed")
                 emitter.emit_verified_answer_stream(response)
 
     task = asyncio.create_task(run_agent())
@@ -229,6 +244,12 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                 and event.type == "thinking.delta"
             ):
                 await asyncio.sleep(PUBLIC_THINKING_DELTA_INTERVAL_SECONDS)
+            if (
+                isinstance(event, PublicActivityEvent)
+                and event.kind == PublicActivityKind.TOOL
+                and event.status == PublicActivityStatus.STARTED
+            ):
+                await asyncio.sleep(PUBLIC_TOOL_STARTED_DISPLAY_SECONDS)
             if isinstance(event, (PublicFinalEvent, PublicErrorEvent)):
                 break
     finally:

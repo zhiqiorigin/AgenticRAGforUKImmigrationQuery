@@ -3,12 +3,12 @@
   --color-brand-700: #174a7e;
   --color-action-600: #0b63ce;
   --color-action-700: #084fad;
-  --color-canvas: #f5f7fa;
+  --color-canvas: #f3f6f9;
   --color-surface: #ffffff;
   --color-surface-muted: #f0f4f8;
   --color-text: #172033;
   --color-text-muted: #5c6878;
-  --color-border: #d6dee8;
+  --color-border: #d2dce7;
   --color-success: #087a4b;
   --color-warning: #a15c00;
   --color-danger: #b42318;
@@ -26,14 +26,14 @@
   --source: var(--color-brand-700);
   --success: var(--color-success);
   --navy: var(--color-brand-900);
-  --shadow: 0 1px 2px rgba(15, 35, 60, 0.05);
-  --shadow-floating: 0 12px 32px rgba(15, 35, 60, 0.14);
+  --shadow: 0 6px 18px rgba(23, 48, 77, 0.055);
+  --shadow-floating: 0 18px 44px rgba(23, 48, 77, 0.14);
   --font-display: "Aptos", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
   --font-ui: "Aptos", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   --radius-control: 8px;
-  --radius-card: 12px;
-  --radius-panel: 16px;
+  --radius-card: 10px;
+  --radius-panel: 12px;
 }
 
 button,

@@ -3,6 +3,7 @@ import type {
   ApplicationFlowStepConfig,
 } from '../../features/application/workflow-schema'
 import { ApplicationPolicySources } from './ApplicationPolicySources'
+import './ApplicationFlowNavigation.css'
 
 type ApplicationFlowNavigationProps = {
   title: string

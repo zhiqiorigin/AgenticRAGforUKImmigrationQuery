@@ -5,4 +5,14 @@ export interface PythonAgenticRequest {
   user_id?: string;
   case_id?: string;
   run_id?: string;
+  application_context?: Record<string, unknown>;
+  image_attachments?: Array<{
+    id: string;
+    name: string;
+    media_type: 'image/jpeg' | 'image/png' | 'image/webp';
+    data_url: string;
+    size: number;
+    width?: number;
+    height?: number;
+  }>;
 }

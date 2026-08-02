@@ -56,4 +56,16 @@ export interface AgenticChatResponseDto {
   retrievalCount: number;
   conversationId?: string | null;
   agentState: PublicAgentStateDto;
+  runId?: string;
+  applicationProposal?: Record<string, unknown> | null;
+  applicationProposalDraft?: Record<string, unknown> | null;
+  applicationProposalUnavailable?: {
+    code: string;
+    message: string;
+  } | null;
+  selectedApplicationCaseRef?: string | null;
+  applicationTaskMode?: string | null;
+  applicationCaseSelection?: Record<string, unknown> | null;
+  /** Internal BFF-only data. ChatService removes it before persistence and response. */
+  privateObservability?: Record<string, unknown> | null;
 }

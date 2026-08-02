@@ -11,6 +11,10 @@ type QueryValue = string | number | boolean | null | undefined;
 export interface PythonRequestOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  requestId?: string;
+  runId?: string;
+  traceparent?: string;
+  tracestate?: string;
 }
 
 @Injectable()
@@ -98,10 +102,11 @@ export class PythonBackendClient {
         method: 'POST',
         headers:
           body instanceof FormData
-            ? undefined
+            ? this.correlationHeaders(options)
             : {
                 'content-type': 'application/json',
                 accept: 'text/event-stream, application/x-ndjson, application/json',
+                ...this.correlationHeaders(options),
               },
         body:
           body instanceof FormData
@@ -162,7 +167,7 @@ export class PythonBackendClient {
       'completed';
 
     try {
-      const headers: HeadersInit = {};
+      const headers: HeadersInit = this.correlationHeaders(options);
       let body: BodyInit | undefined;
 
       if (options.body instanceof FormData) {
@@ -227,6 +232,17 @@ export class PythonBackendClient {
       timeoutController,
       dispose: () => clearTimeout(timeout),
     };
+  }
+
+  private correlationHeaders(options: PythonRequestOptions): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries({
+        'x-request-id': options.requestId,
+        'x-agent-run-id': options.runId,
+        traceparent: options.traceparent,
+        tracestate: options.tracestate,
+      }).filter((entry): entry is [string, string] => Boolean(entry[1])),
+    );
   }
 
   private toHttpException(

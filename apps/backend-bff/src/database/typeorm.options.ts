@@ -10,6 +10,20 @@ import {
 } from '../conversations/entities/conversation.entity';
 import { CreateApplicationPersistence1785189000000 } from './migrations/1785189000000-CreateApplicationPersistence';
 import { CreateConversationPersistence1785507600000 } from './migrations/1785507600000-CreateConversationPersistence';
+import {
+  ApplicationProposalApplyResultRecord,
+  ApplicationProposalChangeRecord,
+  ApplicationProposalRecord,
+} from '../cases/entities/application-proposal.entity';
+import {
+  ApplicationActionReceiptRecord,
+  ApplicationAuditOutboxRecord,
+} from '../cases/entities/application-action-receipt.entity';
+import { CreateApplicationProposalWorkflow1785594000000 } from './migrations/1785594000000-CreateApplicationProposalWorkflow';
+import { AddConversationManagement1785680400000 } from './migrations/1785680400000-AddConversationManagement';
+import { AddConversationImageAttachments1785766800000 } from './migrations/1785766800000-AddConversationImageAttachments';
+import { AgentRunRecord, DurableAuditLogRecord, LlmUsageRecord, ProductEventRecord } from '../monitoring/entities/observability.entity';
+import { CreateObservabilityMonitoring1785853200000 } from './migrations/1785853200000-CreateObservabilityMonitoring';
 
 const entities = [
   VisaCaseRecord,
@@ -18,11 +32,24 @@ const entities = [
   ApplicationExportRecordEntity,
   ConversationRecordEntity,
   ConversationMessageRecord,
+  ApplicationProposalRecord,
+  ApplicationProposalChangeRecord,
+  ApplicationProposalApplyResultRecord,
+  ApplicationActionReceiptRecord,
+  ApplicationAuditOutboxRecord,
+  AgentRunRecord,
+  LlmUsageRecord,
+  ProductEventRecord,
+  DurableAuditLogRecord,
 ];
 
 const migrations = [
   CreateApplicationPersistence1785189000000,
   CreateConversationPersistence1785507600000,
+  CreateApplicationProposalWorkflow1785594000000,
+  AddConversationManagement1785680400000,
+  AddConversationImageAttachments1785766800000,
+  CreateObservabilityMonitoring1785853200000,
 ];
 
 export function databaseOptions(

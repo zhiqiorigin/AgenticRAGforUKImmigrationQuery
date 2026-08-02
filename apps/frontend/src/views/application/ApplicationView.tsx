@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import {
+  getEffectiveWorkflowFieldStatus,
+  isActionableWorkflowProposal,
+  isWorkflowFieldComplete,
+} from '../../features/application/types'
 import type {
   WorkflowField,
   WorkflowMaterialStatus,
@@ -141,8 +146,11 @@ function displayText(value: string | undefined | null) {
   return APPLICATION_TEXT[value] ?? value
 }
 
-function fieldStatusLabel(status: WorkflowField['status']) {
-  return status === 'confirmed' ? '已确认' : '缺少信息'
+function fieldStatusLabel(field: WorkflowField) {
+  const status = getEffectiveWorkflowFieldStatus(field)
+  if (status === 'confirmed') return '已确认'
+  if (status === 'conflict') return '存在冲突'
+  return field.required ? '缺少信息' : '未填写'
 }
 
 function applicationTitle(route: string) {
@@ -185,7 +193,7 @@ function FieldEditor({ field }: { field: WorkflowField }) {
     <form className="application-field" onSubmit={save} data-status={field.status}>
       <div className="field-heading">
         <label htmlFor={inputId}>{displayText(field.label)}</label>
-        <span>{field.required ? '必填' : '选填'} · {fieldStatusLabel(field.status)}</span>
+        <span>{field.required ? '必填' : '选填'} · {fieldStatusLabel(field)}</span>
       </div>
       <div>{input}</div>
       {field.help ? <p>{displayText(field.help)}</p> : null}
@@ -206,7 +214,10 @@ function LegacyProfileTab() {
   if (!application) return null
   const sections = Array.from(new Set(application.fields.map((field) => field.section)))
   const activeSection = sections.includes(section) ? section : sections[0]
-  const missing = application.fields.filter((field) => field.status === 'missing').length
+  const missingFields = application.fields.filter((field) =>
+    field.required && !isWorkflowFieldComplete(field),
+  )
+  const missing = missingFields.length
 
   return (
     <div className="profile-layout">
@@ -215,7 +226,7 @@ function LegacyProfileTab() {
         {sections.map((item) => (
           <button type="button" data-active={item === activeSection} key={item} onClick={() => { setSection(item); setMode('fields') }}>
             {displayText(item)}
-            <span>{application.fields.filter((field) => field.section === item && field.status === 'missing').length || ''}</span>
+            <span>{missingFields.filter((field) => field.section === item).length || ''}</span>
           </button>
         ))}
       </aside>
@@ -254,7 +265,7 @@ function LegacyProfileTab() {
         <span>信息完成度</span>
         <strong>{application.fields.length - missing}/{application.fields.length}</strong>
         <p>还有 {missing} 个字段需要补充信息。</p>
-        <button type="button" className="secondary-action" onClick={() => setSection(application.fields.find((field) => field.status === 'missing')?.section ?? activeSection)}>检查缺失信息</button>
+        <button type="button" className="secondary-action" onClick={() => setSection(missingFields[0]?.section ?? activeSection)}>检查缺失信息</button>
       </aside>
     </div>
   )
@@ -427,7 +438,9 @@ export function ApplicationView() {
   const tab: ApplicationTab = APPLICATION_TABS.some((item) => item.id === requestedTab)
     ? requestedTab!
     : 'profile'
-  const pendingCount = application?.proposals.filter((proposal) => proposal.status === 'pending_review' || proposal.status === 'partially_reviewed').length ?? 0
+  const pendingCount = application?.proposals.filter(
+    isActionableWorkflowProposal,
+  ).length ?? 0
 
   const openApplicationManager = () => {
     setIsApplicationManagerOpen(true)

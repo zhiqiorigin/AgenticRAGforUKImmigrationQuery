@@ -176,6 +176,27 @@ export class TrafficMonitoringService {
     };
   }
 
+  prometheus(): string {
+    const snapshot = this.snapshot();
+    const lines = [
+      '# HELP ukvc_bff_http_requests_total Total BFF HTTP requests.',
+      '# TYPE ukvc_bff_http_requests_total counter',
+      `ukvc_bff_http_requests_total ${snapshot.totalRequests}`,
+      '# HELP ukvc_bff_http_errors_total Total BFF HTTP errors.',
+      '# TYPE ukvc_bff_http_errors_total counter',
+      `ukvc_bff_http_errors_total ${snapshot.totalErrors}`,
+    ];
+    for (const status of snapshot.chat) {
+      lines.push(`ukvc_agent_lifecycle_total{status="${status.status}"} ${status.count}`);
+    }
+    for (const upstream of snapshot.upstream) {
+      const operation = upstream.operation.replace(/[^a-zA-Z0-9_ /.-]/g, '_');
+      lines.push(`ukvc_python_upstream_requests_total{operation="${operation}"} ${upstream.count}`);
+      lines.push(`ukvc_python_upstream_errors_total{operation="${operation}"} ${upstream.errorCount}`);
+    }
+    return `${lines.join('\n')}\n`;
+  }
+
   private average(total: number, count: number): number {
     return count === 0 ? 0 : Math.round((total / count) * 100) / 100;
   }

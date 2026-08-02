@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import './ApplicationPageHeader.css'
 
 type ApplicationPageHeaderProps = {
   title: string
@@ -19,6 +20,12 @@ export function ApplicationPageHeader({
     <header className="workspace-page-header application-header">
       <div className="application-header-copy">
         <div className="application-title-row">
+          <span className="application-title-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M7 3.5h7l4 4v13H7z" />
+              <path d="M14 3.5v4h4M9.5 12h5M9.5 15.5h5" />
+            </svg>
+          </span>
           <h1>{title}</h1>
           <button
             type="button"
@@ -42,11 +49,12 @@ export function ApplicationPageHeader({
               <path d="m3 4.5 3 3 3-3" />
             </svg>
           </button>
+          <span className="application-header-divider" aria-hidden="true" />
+          <p className="application-header-meta">
+            <span className="application-saved-status">已保存</span>
+            <time>更新于 {updatedAtLabel}</time>
+          </p>
         </div>
-        <p className="application-header-meta">
-          <span className="application-saved-status">已保存</span>
-          <time>更新于 {updatedAtLabel}</time>
-        </p>
       </div>
       {navigation}
       <div className="page-header-actions">

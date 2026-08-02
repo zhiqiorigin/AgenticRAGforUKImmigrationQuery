@@ -1,4 +1,5 @@
 import type {
+  ApplicationFormDataV1,
   VisaCase,
   VisaCaseInput,
   VisaCaseListResponse,
@@ -32,6 +33,26 @@ export function updateVisaCase(
   input: VisaCaseInput & { status?: VisaCaseStatus },
 ) {
   return axiosClient.patch<VisaCase, VisaCase>(`/cases/${id}`, input)
+}
+
+export function getCaseFormData(id: string, signal?: AbortSignal) {
+  return axiosClient.get<ApplicationFormDataV1, ApplicationFormDataV1>(
+    `/cases/${id}/form-data`,
+    { signal },
+  )
+}
+
+export function updateCaseFormData(
+  id: string,
+  input: {
+    baseApplicationRevision: number
+    values: Record<string, string | null>
+  },
+) {
+  return axiosClient.patch<ApplicationFormDataV1, ApplicationFormDataV1>(
+    `/cases/${id}/form-data`,
+    input,
+  )
 }
 
 export function deleteVisaCase(id: string) {

@@ -65,6 +65,24 @@ def test_accepts_allowlisted_tool_activity_without_private_payload():
     assert "data" not in payload
 
 
+def test_application_tool_event_exposes_trusted_display_name():
+    event = adapter.validate_python(
+        base_event(
+            type="activity",
+            activityId="tool-application-1",
+            kind="tool",
+            name="application_context_read",
+            status="completed",
+            label="Application details were reviewed",
+            displayName="Application review",
+        )
+    )
+
+    payload = event.model_dump(by_alias=True, mode="json")
+    assert payload["displayName"] == "Application review"
+    assert payload["name"] == "application_context_read"
+
+
 @pytest.mark.parametrize("private_field", ["data", "trace", "prompt", "toolArguments"])
 def test_rejects_unstructured_or_private_activity_fields(private_field):
     with pytest.raises(ValidationError):

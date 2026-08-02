@@ -13,6 +13,17 @@ import { ApplicationWorkflowVersionRecord } from './entities/application-workflo
 import { ApplicationMaterialFileRecord } from './entities/application-material-file.entity';
 import { ApplicationExportRecordEntity } from './entities/application-export.entity';
 import { LegacyApplicationImportService } from './legacy-application-import.service';
+import { ApplicationProposalsController } from './application-proposals.controller';
+import { ApplicationProposalsService } from './application-proposals.service';
+import {
+  ApplicationProposalApplyResultRecord,
+  ApplicationProposalChangeRecord,
+  ApplicationProposalRecord,
+} from './entities/application-proposal.entity';
+import {
+  ApplicationActionReceiptRecord,
+  ApplicationAuditOutboxRecord,
+} from './entities/application-action-receipt.entity';
 
 @Module({
   imports: [
@@ -22,9 +33,18 @@ import { LegacyApplicationImportService } from './legacy-application-import.serv
       ApplicationWorkflowVersionRecord,
       ApplicationMaterialFileRecord,
       ApplicationExportRecordEntity,
+      ApplicationProposalRecord,
+      ApplicationProposalChangeRecord,
+      ApplicationProposalApplyResultRecord,
+      ApplicationActionReceiptRecord,
+      ApplicationAuditOutboxRecord,
     ]),
   ],
-  controllers: [CasesController, ApplicationFilesController],
+  controllers: [
+    CasesController,
+    ApplicationFilesController,
+    ApplicationProposalsController,
+  ],
   providers: [
     CasesService,
     ApplicationFilesService,
@@ -32,7 +52,12 @@ import { LegacyApplicationImportService } from './legacy-application-import.serv
     CasesRepository,
     ApplicationArtifactsRepository,
     LegacyApplicationImportService,
+    ApplicationProposalsService,
   ],
-  exports: [CasesService, ApplicationFilesService],
+  exports: [
+    CasesService,
+    ApplicationFilesService,
+    ApplicationProposalsService,
+  ],
 })
 export class CasesModule {}

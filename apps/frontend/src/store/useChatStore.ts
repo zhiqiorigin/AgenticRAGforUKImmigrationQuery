@@ -1,19 +1,22 @@
 import { create } from 'zustand'
 import { queryVisaAssistant, streamVisaAssistant, type ApiError } from '../api'
-import type { AgentRun, ChatMode, ConversationContext, Message, QueryResponse } from '../types/api'
+import type { AgentRun, ChatImageAttachment, ChatMode, ConversationContext, Message, QueryResponse } from '../types/api'
 import { useConversationStore } from './useConversationStore'
 import { useApplicationStore } from './useApplicationStore'
 import { applyPublicAgentEvent, finishAgentRun } from '../features/chat/agentRun'
+import { emitTelemetry } from '../features/telemetry'
 
 type ChatState = {
   mode: ChatMode
   input: string
+  attachments: ChatImageAttachment[]
   isStreaming: boolean
   error: string | null
   abortController?: AbortController
   setMode: (mode: ChatMode) => void
   setInput: (input: string) => void
-  submitQuestion: (input: { conversationId: string; caseId?: string; question: string; context: ConversationContext }) => Promise<void>
+  setAttachments: (attachments: ChatImageAttachment[]) => void
+  submitQuestion: (input: { conversationId: string; caseId?: string; question: string; attachments: ChatImageAttachment[]; context: ConversationContext }) => Promise<void>
   stopStreaming: () => void
   clearError: () => void
 }
@@ -27,31 +30,31 @@ function getAgentContext(response: QueryResponse): ConversationContext {
   }
 }
 
-function proposeApplicationChanges(response: QueryResponse, conversationId: string, messageId: string) {
-  useApplicationStore.getState().proposeAssistantFacts({
-    sourceConversationId: conversationId,
-    sourceMessageId: messageId,
-    facts: response.agentState.extractedFacts ?? {},
-    citations: response.citations,
-  })
+function synchronizeApplicationProposal(response: QueryResponse) {
+  if (response.applicationProposal) {
+    useApplicationStore.getState().upsertServerProposal(response.applicationProposal)
+  }
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
   mode: 'agentic',
   input: '',
+  attachments: [],
   isStreaming: false,
   error: null,
   abortController: undefined,
   setMode: (mode) => set({ mode }),
   setInput: (input) => set({ input }),
+  setAttachments: (attachments) => set({ attachments }),
   clearError: () => set({ error: null }),
   stopStreaming: () => {
     get().abortController?.abort()
     set({ isStreaming: false, abortController: undefined })
   },
-  submitQuestion: async ({ conversationId, caseId, question, context }) => {
+  submitQuestion: async ({ conversationId, caseId, question, attachments, context }) => {
     const trimmed = question.trim()
-    if (!trimmed || get().isStreaming) return
+    if ((!trimmed && !attachments.length) || get().isStreaming) return
+    const submittedQuestion = trimmed || 'Please describe the attached image.'
 
     const mode = get().mode
     const controller = new AbortController()
@@ -59,11 +62,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const runId = crypto.randomUUID()
     const conversationStore = useConversationStore.getState()
     const submittedAt = new Date().toISOString()
+    emitTelemetry('chat.message.sent', { mode, attachmentCount: attachments.length }, { runId })
+    if (attachments.length) emitTelemetry('attachment.added', { source: 'chat', attachmentCount: attachments.length }, { runId })
 
     const userMessage: Message = {
       id: crypto.randomUUID(),
       role: 'user',
       text: trimmed,
+      attachments,
       createdAt: submittedAt,
       status: 'completed',
     }
@@ -77,7 +83,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     conversationStore.appendMessage(conversationId, userMessage)
     conversationStore.appendMessage(conversationId, assistantMessage)
-    set({ input: '', isStreaming: true, error: null, abortController: controller })
+    set({ input: '', attachments: [], isStreaming: true, error: null, abortController: controller })
 
     let streamedText = ''
     let finalResponseReceived = false
@@ -87,7 +93,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       await streamVisaAssistant({
         mode,
-        question: trimmed,
+        question: submittedQuestion,
+        attachments,
         context,
         caseId,
         runId,
@@ -136,7 +143,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 agentRun,
               })
               conversationStore.updateContext(conversationId, getAgentContext(event.response))
-              proposeApplicationChanges(event.response, conversationId, assistantMessageId)
+              synchronizeApplicationProposal(event.response)
               return
             }
 
@@ -189,7 +196,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               },
             })
             conversationStore.updateContext(conversationId, getAgentContext(event.response))
-            proposeApplicationChanges(event.response, conversationId, assistantMessageId)
+            synchronizeApplicationProposal(event.response)
           }
 
           if (event.type === 'error') {
@@ -210,7 +217,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (!finalResponseReceived && !streamedText) {
         const response = await queryVisaAssistant({
           mode,
-          question: trimmed,
+          question: submittedQuestion,
+          attachments,
           context,
           caseId,
           runId,
@@ -227,7 +235,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           },
         })
         conversationStore.updateContext(conversationId, getAgentContext(response))
-        proposeApplicationChanges(response, conversationId, assistantMessageId)
+        synchronizeApplicationProposal(response)
       } else if (!finalResponseReceived) {
         agentRun = finishAgentRun(agentRun, 'completed', 'Answer ready')
         conversationStore.updateMessage(conversationId, assistantMessageId, {
@@ -240,7 +248,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         try {
           const response = await queryVisaAssistant({
             mode,
-            question: trimmed,
+            question: submittedQuestion,
+            attachments,
             context,
             caseId,
             runId,
@@ -257,7 +266,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             },
           })
           conversationStore.updateContext(conversationId, getAgentContext(response))
-          proposeApplicationChanges(response, conversationId, assistantMessageId)
+          synchronizeApplicationProposal(response)
           return
         } catch (fallbackCause) {
           const message = (fallbackCause as ApiError).message ?? 'Request failed'

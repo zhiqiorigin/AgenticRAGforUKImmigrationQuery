@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { useSearchParams } from 'react-router-dom'
 import { getPolicyGraph, getPolicyPage, listPolicyPages, type ApiError } from '../../api'
 import type { PolicyGraph, PolicyPage } from '../../types/api'
+import { useTranslation } from '../../i18n/useTranslation'
 import {
   PolicyDocumentContent,
   type PolicyDocumentOrigin,
@@ -33,6 +34,7 @@ function categoryLabel(slug?: string | null) {
 }
 
 export function PolicyLibraryView() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [pages, setPages] = useState<PolicyPage[]>([])
   const [selectedPage, setSelectedPage] = useState<PolicyPage | null>(null)
@@ -154,17 +156,17 @@ export function PolicyLibraryView() {
       <header className="workspace-page-header policy-page-header">
         <div className="policy-page-tools">
           <div className="policy-search-wrap">
-            <label><span className="sr-only">Search immigration policy</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search policies" /></label>
+            <label><span className="sr-only">{t('policy.searchLabel')}</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('policy.searchPlaceholder')} /></label>
             {normalizedSearch ? (
-              <div className="policy-search-results" role="listbox" aria-label="Policy search results">
+              <div className="policy-search-results" role="listbox" aria-label={t('policy.searchResults')}>
                 {searchResults.map((page) => <button type="button" role="option" key={page.id} onClick={() => { choosePage(page); setSearch('') }}><strong>{page.title}</strong><span>{categoryLabel(page.category)}{page.subcategory ? ` › ${page.subcategory}` : ''}</span></button>)}
                 {!searchResults.length && !isLoading ? <div><strong>No matching policy pages</strong><p>Try a broader phrase, or ask the AI assistant to help identify the topic.</p></div> : null}
               </div>
             ) : null}
           </div>
-          <div className="segmented-actions" aria-label="Policy navigator view">
-            <button type="button" aria-pressed={view === 'graph'} data-active={view === 'graph'} onClick={() => switchView('graph')}>Graph</button>
-            <button type="button" aria-pressed={view === 'hierarchy'} data-active={view === 'hierarchy'} onClick={() => switchView('hierarchy')}>Hierarchy</button>
+          <div className="segmented-actions" aria-label={t('nav.policy')}>
+            <button type="button" aria-pressed={view === 'graph'} data-active={view === 'graph'} onClick={() => switchView('graph')}>{t('policy.graph')}</button>
+            <button type="button" aria-pressed={view === 'hierarchy'} data-active={view === 'hierarchy'} onClick={() => switchView('hierarchy')}>{t('policy.hierarchy')}</button>
           </div>
         </div>
       </header>

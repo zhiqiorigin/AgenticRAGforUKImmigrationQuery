@@ -7,6 +7,7 @@ from app.api import chat, documents, health, import_runs, knowledge_base, policy
 from app.config import settings
 from app.core.agent_core.service import get_agent_core_service
 from app.database import init_db
+from app.observability import configure_observability
 
 logging.basicConfig(
     level=logging.INFO if settings.debug else logging.WARNING,
@@ -22,6 +23,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
 )
+configure_observability(app)
 
 app.add_middleware(
     CORSMiddleware,

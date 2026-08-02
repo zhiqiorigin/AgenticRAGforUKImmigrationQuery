@@ -41,7 +41,10 @@ export function ApplicationExportDialog({
     try {
       const form = buildApplicationFormExportSnapshot(
         application,
-        getApplicationFlowTemplate(application.route),
+        getApplicationFlowTemplate(
+          application.templateId,
+          application.templateVersion,
+        ),
       )
       const exportRecord = await createApplicationExport(application.id, {
         format,

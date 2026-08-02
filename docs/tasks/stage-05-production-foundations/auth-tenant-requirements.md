@@ -2,6 +2,10 @@
 
 Date activated: 2026-08-01.
 
+Status: Deferred to Stage 05 Round 3. Round 1 completed the Application Agent
+Proposal Workflow; Round 2 delivers observability and continues to use the
+fixed development user.
+
 ## Goal
 
 Replace the fixed development identity with a real authenticated session and

@@ -1,4 +1,5 @@
 import axios, { AxiosError } from 'axios'
+import { emitTelemetry, normalizeRoute } from '../features/telemetry'
 
 const API_BASE = import.meta.env.VITE_BFF_URL ?? 'http://localhost:3001/api'
 
@@ -19,8 +20,27 @@ export const axiosClient = axios.create({
   },
 })
 
+axiosClient.interceptors.request.use((config) => {
+  if (config.url?.includes('/telemetry/events')) return config
+  const requestId = crypto.randomUUID()
+  config.headers.set('x-request-id', requestId)
+  ;(config as typeof config & { telemetryStartedAt?: number }).telemetryStartedAt = performance.now()
+  return config
+})
+
 axiosClient.interceptors.response.use(
-  (response) => response.data?.data ?? response.data,
+  (response) => {
+    if (!response.config.url?.includes('/telemetry/events')) {
+      const started = (response.config as typeof response.config & { telemetryStartedAt?: number }).telemetryStartedAt
+      const requestHeader = response.config.headers.get('x-request-id')
+      emitTelemetry('api.request.completed', {
+        route: normalizeRoute(response.config.url ?? ''), method: response.config.method?.toUpperCase(),
+        statusCode: response.status, operation: 'axios', retryCount: 0,
+        ...(started ? { durationMs: Math.round(performance.now() - started) } : {}),
+      }, { requestId: typeof requestHeader === 'string' ? requestHeader : undefined })
+    }
+    return response.data?.data ?? response.data
+  },
   (error: AxiosError<{ message?: string; code?: string; traceId?: string }>) => {
     const status = error.response?.status
     const payload = error.response?.data
@@ -39,6 +59,14 @@ axiosClient.interceptors.response.use(
       code: payload?.code ?? error.code,
       traceId: payload?.traceId ?? error.response?.headers?.['x-trace-id'],
       detail: payload,
+    }
+
+    if (!error.config?.url?.includes('/telemetry/events')) {
+      const requestHeader = error.config?.headers.get('x-request-id')
+      emitTelemetry('api.request.failed', {
+        route: normalizeRoute(error.config?.url ?? ''), method: error.config?.method?.toUpperCase(),
+        statusCode: status ?? 0, errorType: apiError.type, operation: 'axios',
+      }, { requestId: typeof requestHeader === 'string' ? requestHeader : undefined })
     }
 
     return Promise.reject(apiError)

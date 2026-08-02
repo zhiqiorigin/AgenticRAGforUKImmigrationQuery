@@ -1,34 +1,64 @@
-import type { Message } from '../../types/api'
+import { useState } from 'react'
+import type { ChatImageAttachment, Message } from '../../types/api'
 import { ChatMarkdown } from './ChatMarkdown'
 import { ChatMessageActions } from './ChatMessageActions'
 import { WorkflowProposalReview } from '../workflow/WorkflowProposalReview'
 import { useApplicationStore } from '../../store/useApplicationStore'
 import { EvidenceDisclosure } from './EvidenceDisclosure'
 import { AgentActivityTimeline } from './AgentActivityTimeline'
+import { ApplicationActionReceiptCard } from './ApplicationActionReceiptCard'
+import { ChatImagePreview } from './ChatImagePreview'
 
 export function ChatMessage({
   message,
   onSuggestedReply,
   retryQuestion,
+  retryAttachments,
   onRetry,
 }: {
   message: Message
   onSuggestedReply?: (value: string) => void
   retryQuestion?: string
-  onRetry?: (question: string) => void
+  retryAttachments?: ChatImageAttachment[]
+  onRetry?: (question: string, attachments: ChatImageAttachment[]) => void
 }) {
+  const [previewAttachment, setPreviewAttachment] = useState<ChatImageAttachment>()
   const isAssistant = message.role === 'assistant'
   const isStreaming = message.status === 'streaming'
-  const proposal = useApplicationStore((state) => state.application?.proposals.find((item) => item.sourceMessageId === message.id))
   const response = message.response
+  const receiptProposal = useApplicationStore((state) =>
+    message.applicationAction
+      ? state.application?.proposals.find(
+          (item) => item.id === message.applicationAction?.proposalId,
+        )
+      : undefined,
+  )
+  const proposal = useApplicationStore((state) =>
+    state.application?.proposals.find((item) =>
+      response?.applicationProposal
+        ? item.id === response.applicationProposal.id
+        : item.sourceMessageId === message.id,
+    ),
+  )
+
+  if (message.role === 'system' && message.applicationAction) {
+    return (
+      <article className="message system completed">
+        <ApplicationActionReceiptCard
+          receipt={message.applicationAction}
+          proposal={receiptProposal}
+        />
+      </article>
+    )
+  }
 
   return (
     <article className={`message ${message.role} ${message.status ?? ''}`}>
-      <div className="message-meta">
-        <strong>{message.role === 'user' ? 'You' : 'Assistant'}</strong>
-        {message.status === 'failed' ? <span>Failed</span> : null}
-        {message.status === 'cancelled' ? <span>Stopped</span> : null}
-      </div>
+      {message.status === 'failed' || message.status === 'cancelled' ? (
+        <div className="message-meta">
+          <span>{message.status === 'failed' ? 'Failed' : 'Stopped'}</span>
+        </div>
+      ) : null}
       {isAssistant && message.agentRun ? <AgentActivityTimeline run={message.agentRun} /> : null}
       {isAssistant && isStreaming && message.progress && !message.agentRun ? (
         <div className="message-progress" aria-live="polite">
@@ -36,18 +66,38 @@ export function ChatMessage({
           {message.progress.detail ? <em>{message.progress.detail}</em> : null}
         </div>
       ) : null}
+      {message.attachments?.length ? (
+        <div className="message-image-grid" aria-label="Attached images">
+          {message.attachments.map((attachment) => (
+            <button
+              type="button"
+              aria-label={`Preview ${attachment.name}`}
+              onClick={() => setPreviewAttachment(attachment)}
+              key={attachment.id}
+            >
+              <img src={attachment.dataUrl} alt={attachment.name} loading="lazy" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {previewAttachment ? (
+        <ChatImagePreview
+          attachment={previewAttachment}
+          onClose={() => setPreviewAttachment(undefined)}
+        />
+      ) : null}
       {isAssistant && message.text ? (
         <ChatMarkdown
           content={message.text}
           isStreaming={isStreaming}
         />
-      ) : !isAssistant ? (
+      ) : !isAssistant && message.text ? (
         <p>{message.text}</p>
       ) : null}
       {message.error ? <p className="message-error">{message.error}</p> : null}
       {message.status === 'failed' && retryQuestion ? (
         <div className="message-retry-actions">
-          <button type="button" onClick={() => onRetry?.(retryQuestion)}>
+          <button type="button" onClick={() => onRetry?.(retryQuestion, retryAttachments ?? [])}>
             <svg aria-hidden="true" viewBox="0 0 24 24">
               <path d="M5 8v5h5" />
               <path d="M6.6 17a7 7 0 1 0-.7-8.2L5 10" />
@@ -62,6 +112,30 @@ export function ChatMessage({
           <strong>{response.agentState.nextQuestion}</strong>
           <p>This answer may change when you provide the missing information.</p>
           <button type="button" className="secondary-action" onClick={() => onSuggestedReply?.(response.agentState.nextQuestion ?? '')}>Answer this question</button>
+        </section>
+      ) : null}
+      {isAssistant && response?.applicationCaseSelection ? (
+        <section className="chat-clarification-card" aria-label="Choose an application">
+          <span>Application needed</span>
+          <strong>Which application should I use?</strong>
+          <div className="message-retry-actions">
+            {response.applicationCaseSelection.candidates.map((candidate) => (
+              <button
+                type="button"
+                key={candidate.caseRef}
+                onClick={() =>
+                  onSuggestedReply?.(
+                    `Use my ${candidate.title} (${candidate.route ?? 'route not confirmed'}).`,
+                  )
+                }
+              >
+                {candidate.title}
+              </button>
+            ))}
+          </div>
+          {response.applicationCaseSelection.hasMore ? (
+            <p>More applications exist. Open the relevant application and start a new conversation if it is not listed.</p>
+          ) : null}
         </section>
       ) : null}
       {isAssistant && message.text ? <ChatMessageActions content={message.text} createdAt={message.createdAt} /> : null}

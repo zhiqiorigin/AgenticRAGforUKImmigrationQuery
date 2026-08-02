@@ -16,6 +16,7 @@ import type { ConversationsPersistence } from './conversations.repository';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { ConversationListQueryDto } from './dto/conversation-list-query.dto';
 import { UpdateConversationDto } from './dto/update-conversation.dto';
+import { ReorderConversationsDto } from './dto/reorder-conversations.dto';
 import {
   Conversation,
   ConversationContext,
@@ -51,6 +52,7 @@ export class ConversationsService {
       status: 'active',
       context: this.emptyContext(),
       messageCount: 0,
+      sortOrder: 0,
       archivedAt: null,
     });
     return this.toConversation(await this.repository.saveConversation(record));
@@ -112,6 +114,30 @@ export class ConversationsService {
     return this.toConversation(await this.repository.saveConversation(record));
   }
 
+  async reorder(
+    input: ReorderConversationsDto,
+    userId?: string,
+  ): Promise<{ orderedIds: string[] }> {
+    if (!(await this.repository.reorderOwned(input.orderedIds, userId))) {
+      throw new NotFoundException({
+        code: 'conversation_not_found',
+        message: 'One or more conversations could not be reordered',
+      });
+    }
+    return { orderedIds: input.orderedIds };
+  }
+
+  async delete(id: string, userId?: string): Promise<{ deleted: true; id: string }> {
+    await this.getRecord(id, userId);
+    if (!(await this.repository.deleteOwned(id, userId))) {
+      throw new NotFoundException({
+        code: 'conversation_not_found',
+        message: 'Conversation not found',
+      });
+    }
+    return { deleted: true, id };
+  }
+
   async resolvePythonConversationId(
     conversationId?: string,
     userId?: string,
@@ -129,11 +155,39 @@ export class ConversationsService {
     if (!id) return;
     const record = await this.repository.findOwned(id, userId);
     if (!record) return;
-    if ((record.caseId ?? undefined) !== caseId) {
+    if (record.caseId && caseId && record.caseId !== caseId) {
       throw new BadRequestException({
         code: 'conversation_case_mismatch',
         message: 'Conversation is not linked to the requested case',
       });
+    }
+  }
+
+  async getCaseBinding(
+    id: string | undefined,
+    userId?: string,
+  ): Promise<string | undefined> {
+    if (!id) return undefined;
+    return (await this.repository.findOwned(id, userId))?.caseId ?? undefined;
+  }
+
+  async bindCaseOnce(
+    id: string | undefined,
+    caseId: string,
+    userId?: string,
+  ): Promise<void> {
+    if (!id) return;
+    const record = await this.repository.findOwned(id, userId);
+    if (!record) return;
+    if (record.caseId && record.caseId !== caseId) {
+      throw new BadRequestException({
+        code: 'conversation_case_mismatch',
+        message: 'Use a new conversation to work on another application.',
+      });
+    }
+    if (!record.caseId) {
+      record.caseId = caseId;
+      await this.repository.saveConversation(record);
     }
   }
 
@@ -161,7 +215,11 @@ export class ConversationsService {
         id: randomUUID(),
         conversationId: record.id,
         role: 'user' as const,
+        kind: 'chat' as const,
+        applicationActionReceiptId: null,
+        applicationAction: null,
         text: input.request.question,
+        attachments: input.request.attachments ?? null,
         status: 'completed' as const,
         response: null,
         error: null,
@@ -172,7 +230,11 @@ export class ConversationsService {
         id: randomUUID(),
         conversationId: record.id,
         role: 'assistant' as const,
+        kind: 'chat' as const,
+        applicationActionReceiptId: null,
+        applicationAction: null,
         text: input.response.answer,
+        attachments: null,
         status: 'completed' as const,
         response: input.response,
         error: null,
@@ -182,6 +244,16 @@ export class ConversationsService {
     ];
     const saved = await this.repository.saveExchange(record, messages);
     return this.toConversation(saved);
+  }
+
+  async updateLatestAssistantResponse(
+    conversationId: string,
+    response: AgenticChatResponseDto,
+  ): Promise<void> {
+    await this.repository.updateLatestAssistantResponse(
+      conversationId,
+      response,
+    );
   }
 
   private async resolveRecordForExchange(input: {
@@ -228,6 +300,7 @@ export class ConversationsService {
       status: 'active',
       context: this.emptyContext(),
       messageCount: 0,
+      sortOrder: 0,
       archivedAt: null,
     });
   }
@@ -257,6 +330,7 @@ export class ConversationsService {
       status: record.status,
       context: record.context,
       messageCount: record.messageCount,
+      sortOrder: record.sortOrder ?? 0,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
       archivedAt: record.archivedAt?.toISOString() ?? null,
@@ -268,7 +342,12 @@ export class ConversationsService {
       id: record.id,
       conversationId: record.conversationId,
       role: record.role,
+      kind: record.kind,
+      applicationActionReceiptId:
+        record.applicationActionReceiptId ?? undefined,
+      applicationAction: record.applicationAction ?? undefined,
       text: record.text,
+      attachments: record.attachments ?? undefined,
       status: record.status,
       response: record.response ?? undefined,
       error: record.error ?? undefined,

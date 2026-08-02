@@ -30,6 +30,9 @@ const TOOLS = new Set<PublicAgentTool>([
   'section_lookup',
   'fee_rule_lookup',
   'knowledge_base_search',
+  'application_case_search',
+  'application_context_read',
+  'application_change_propose',
 ]);
 const ACTIVITY_STATUSES = new Set<PublicActivityStatus>([
   'started',
@@ -60,6 +63,7 @@ const KEYS_BY_TYPE = {
     'name',
     'status',
     'label',
+    'displayName',
     'detail',
   ]),
   answer_delta: new Set([...BASE_KEYS, 'delta', 'answerId', 'offset']),
@@ -157,6 +161,8 @@ export function parsePublicAgentEvent(value: unknown): PublicAgentEvent {
         !ACTIVITY_STATUSES.has(value.status as PublicActivityStatus) ||
         typeof value.label !== 'string' ||
         !value.label ||
+        (value.displayName !== undefined &&
+          typeof value.displayName !== 'string') ||
         (value.detail !== undefined &&
           value.detail !== null &&
           typeof value.detail !== 'string')

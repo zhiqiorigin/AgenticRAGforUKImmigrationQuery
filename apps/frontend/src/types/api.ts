@@ -34,6 +34,9 @@ export type PublicAgentTool =
   | 'section_lookup'
   | 'fee_rule_lookup'
   | 'knowledge_base_search'
+  | 'application_case_search'
+  | 'application_context_read'
+  | 'application_change_propose'
 
 export type PublicActivityStatus = 'started' | 'completed' | 'failed' | 'skipped'
 
@@ -45,6 +48,7 @@ export type AgentActivity = {
   name: PublicAgentStage | PublicAgentTool
   status: PublicActivityStatus
   label: string
+  displayName?: string
   detail?: string
   firstSequence: number
   lastSequence: number
@@ -98,6 +102,7 @@ export type PublicAgentEvent =
       name: PublicAgentStage
       status: PublicActivityStatus
       label: string
+      displayName?: string
       detail?: string
     })
   | (PublicAgentEventBase & {
@@ -107,6 +112,7 @@ export type PublicAgentEvent =
       name: PublicAgentTool
       status: PublicActivityStatus
       label: string
+      displayName?: string
       detail?: string
     })
   | (PublicAgentEventBase & {
@@ -222,6 +228,87 @@ export type QueryResponse = {
   retrievalCount: number
   conversationId?: string | null
   agentState: AgentState
+  runId?: string
+  applicationProposal?: ApplicationProposal | null
+  applicationProposalUnavailable?: { code: string; message: string } | null
+  selectedApplicationCaseRef?: string | null
+  applicationTaskMode?: 'inspect' | 'propose_change' | 'clarify' | null
+  applicationCaseSelection?: {
+    type: 'case_selection_required'
+    candidates: Array<{
+      caseRef: string
+      title: string
+      route?: string | null
+      stage?: string | null
+      status: string
+      updatedAt: string
+    }>
+    hasMore: boolean
+  } | null
+}
+
+export type ApplicationProposalDecision = 'pending' | 'accept' | 'reject' | 'edited'
+export type ApplicationProposalStatus =
+  | 'pending_review'
+  | 'partially_reviewed'
+  | 'ready_to_apply'
+  | 'accepted'
+  | 'rejected'
+  | 'conflicted'
+  | 'stale'
+  | 'expired'
+
+export type ApplicationProposalChange = {
+  id: string
+  fieldId: string
+  fieldLabel: string
+  currentValue: string | null
+  proposedValue: string | null
+  editedValue: string | null
+  reason: string
+  severity: 'normal' | 'requires_confirmation' | 'conflict'
+  decision: ApplicationProposalDecision
+  citations: Array<{ title: string; url: string }>
+}
+
+export type ApplicationProposal = {
+  id: string
+  caseId: string
+  conversationId?: string | null
+  sourceMessageId: string
+  runId: string
+  status: ApplicationProposalStatus
+  baseApplicationRevision: number
+  templateId: string
+  templateVersion: number
+  sourceLabel: string
+  expiresAt: string
+  createdAt: string
+  updatedAt: string
+  changes: ApplicationProposalChange[]
+}
+
+export type ApplicationActionReceipt = {
+  id: string
+  type: 'changes_applied' | 'changes_rejected' | 'proposal_conflict' | 'proposal_stale' | 'apply_failed'
+  proposalId: string
+  caseId: string
+  applicationTitle: string
+  affectedFieldCount: number
+  affectedFieldIds: string[]
+  applicationRevision: number
+  applicationVersion: number
+  occurredAt: string
+}
+
+export type ApplicationProposalApplyResponse = {
+  application: {
+    applicationRevision: number
+    applicationVersion: number
+    formData: Record<string, string | null>
+  }
+  proposal: { id: string; status: 'accepted' }
+  receipt: ApplicationActionReceipt
 }
 
 export type ConversationStatus = 'active' | 'archived'
@@ -236,6 +323,7 @@ export type ConversationSummary = {
   status: ConversationStatus
   context: ConversationContext
   messageCount: number
+  sortOrder: number
   createdAt: string
   updatedAt: string
   archivedAt?: string | null
@@ -249,6 +337,10 @@ export type ConversationMessage = {
   status: 'sending' | 'streaming' | 'completed' | 'failed' | 'cancelled'
   response?: QueryResponse
   error?: string
+  kind: 'chat' | 'application_action'
+  applicationActionReceiptId?: string
+  applicationAction?: ApplicationActionReceipt
+  attachments?: ChatImageAttachment[]
   createdAt: string
   updatedAt: string
 }
@@ -276,6 +368,8 @@ export type VisaCase = {
   missingFacts: string[]
   workflow?: Record<string, unknown>
   workflowVersion?: number
+  applicationRevision: number
+  applicationVersion: number
   createdAt: string
   updatedAt: string
   archivedAt?: string | null
@@ -290,6 +384,15 @@ export type VisaCaseInput = {
   dependants?: number
   knownFacts?: Record<string, unknown>
   workflow?: Record<string, unknown>
+}
+
+export type ApplicationFormDataV1 = {
+  schemaVersion: 1
+  templateId: string
+  templateVersion: number
+  applicationRevision: number
+  applicationVersion: number
+  values: Record<string, string | null>
 }
 
 export type VisaCaseListResponse = {
@@ -433,9 +536,19 @@ export type MonitoringSnapshot = {
 
 export type MetricsSnapshot = MonitoringSnapshot
 
+export type ChatImageAttachment = {
+  id: string
+  name: string
+  mediaType: 'image/jpeg' | 'image/png' | 'image/webp'
+  dataUrl: string
+  size: number
+  width?: number
+  height?: number
+}
+
 export type Message = {
   id: string
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'system'
   text: string
   createdAt?: string
   response?: QueryResponse
@@ -443,6 +556,8 @@ export type Message = {
   progress?: ChatProgress
   agentRun?: AgentRun
   error?: string
+  applicationAction?: ApplicationActionReceipt
+  attachments?: ChatImageAttachment[]
 }
 
 export type ConversationContext = {
