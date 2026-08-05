@@ -11,6 +11,7 @@ import type {
   WorkflowStepStatus,
 } from '../../features/application/types'
 import { useApplicationStore } from '../../store/useApplicationStore'
+import { ContentSkeleton } from '../../components/feedback/ContentSkeleton'
 import {
   APPLICATION_TABS,
   ApplicationExportDialog,
@@ -427,6 +428,7 @@ export function ApplicationView() {
   const applications = useApplicationStore((state) => state.applications)
   const isApplicationsLoading = useApplicationStore((state) => state.isApplicationsLoading)
   const applicationsError = useApplicationStore((state) => state.applicationsError)
+  const syncStatus = useApplicationStore((state) => state.syncStatus)
   const loadApplications = useApplicationStore((state) => state.loadApplications)
   const switchApplication = useApplicationStore((state) => state.switchApplication)
   const startNewApplication = useApplicationStore((state) => state.startNewApplication)
@@ -470,6 +472,10 @@ export function ApplicationView() {
       }}
     />
   ) : null
+
+  if (!application && syncStatus === 'syncing') {
+    return <main className="application-page"><ContentSkeleton variant="document" label="Loading application workflow" /></main>
+  }
 
   if (!application) {
     return (

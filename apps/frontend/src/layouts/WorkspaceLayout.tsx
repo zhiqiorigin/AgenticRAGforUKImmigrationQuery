@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useNavigation } from 'react-router-dom'
 import { ukvisacompassLogoMark } from '../assets'
 import { Sidebar } from './Sidebar'
 import { useApplicationStore } from '../store/useApplicationStore'
 import { useTranslation } from '../i18n/useTranslation'
 import { NetworkErrorToast } from '../components/feedback/NetworkErrorToast'
+import { ContentSkeleton } from '../components/feedback/ContentSkeleton'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'ukvisacompass.workspace.sidebar-collapsed'
 
@@ -17,6 +18,7 @@ export type WorkspaceOutletContext = {
 export function WorkspaceLayout() {
   const { locale } = useTranslation()
   const location = useLocation()
+  const navigation = useNavigation()
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
   const [conversationDrawerPath, setConversationDrawerPath] = useState<string | null>(null)
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(() => {
@@ -97,6 +99,7 @@ export function WorkspaceLayout() {
             openConversationDrawer: () => setConversationDrawerPath(location.pathname),
             closeConversationDrawer: () => setConversationDrawerPath(null),
           } satisfies WorkspaceOutletContext} />
+          {navigation.state === 'loading' ? <div className="route-loading-overlay"><ContentSkeleton variant="route" label="Loading workspace page" /></div> : null}
         </div>
       </section>
     </main>

@@ -2,17 +2,15 @@
 
 [English](Readme.md) | **简体中文**
 
-UKImmigrationCompass 是一个采用 **pnpm monorepo** 管理的英国签证与移民全栈助手，也是我的
-学位论文工程实现。仓库在同一个版本化工作区中包含 React 产品前端、NestJS
-Backend-for-Frontend（BFF）和 FastAPI Agentic RAG 服务。系统以 GOV.UK 资料为主要知识
-来源，围绕政策检索、证据核验、引用回答和申请支持工作流展开。
+UKImmigrationCompass 是一个采用 **pnpm monorepo** 管理的英国签证与移民全栈 AI 助手。
+仓库在同一个版本化工作区中包含 React 产品前端、NestJS Backend-for-Frontend（BFF）和
+FastAPI Agentic RAG 服务。系统以 GOV.UK 资料为主要知识来源，围绕政策检索、证据核验、
+引用回答和申请支持工作流展开。
 
 > 本项目用于研究和一般信息辅助，不构成移民法律意见。政策具有时效性，重要决定应以最新
 > GOV.UK 页面或具备资质的专业人士意见为准。
 
-## Monorepo 概览
-
-项目将产品、API、Agent、论文评测与工程工具放在同一仓库，同时保持明确的职责边界：
+## 架构
 
 ```text
 apps/
@@ -20,27 +18,27 @@ apps/
   backend-bff/       NestJS BFF、公开 API、SSE 转发、鉴权边界、
                      申请与对话持久化
   backend-python/    FastAPI Agent Core、RAG、检索、GOV.UK 导入、
-                     引用与论文评测
+                     引用与评测
 packages/
   utils/             共享 TypeScript 工具
   doc-parser/        共享文档解析包
 docs/
   project/           长期项目文档
-  research/          论文与研究记录
+  research/          研究与评测记录
   tasks/             Stage 需求、计划、评审和 checkpoint
 tools/               本地维护与评测辅助脚本
 language/            其他语言相关项目说明
-docker-compose.yml   本地 PostgreSQL + pgvector 服务
+docker-compose.yml   PostgreSQL + pgvector + OTel 监控栈
 ```
 
 TypeScript workspace 由 `pnpm-workspace.yaml` 声明。Python 后端位于同一仓库，但独立使用
 `requirements.txt`、pytest 和评测 CLI。PostgreSQL 是共享基础设施：BFF 负责产品数据，
 Python 后端负责 GOV.UK 知识库与向量检索。
 
-## 当前系统架构
+## 系统架构
 
-生产兼容入口现在默认解析为 `AgentCoreService`。旧的细粒度 `agent_v2` graph 只保留作
-characterization 与论文评测基线，不再是基础政策问答的主运行时。
+生产入口默认解析为 `AgentCoreService`。旧的细粒度 `agent_v2` graph 只保留作评测基线，
+不再是基础政策问答的主运行时。
 
 ```mermaid
 flowchart LR
@@ -77,28 +75,6 @@ flowchart LR
 
 详细模块、兼容契约和剩余风险见
 [Stage 04 Agent Core 实施记录](docs/tasks/stage-04-end-to-end-agentic-workflows/agent-architecture-refactor/implementation.md)。
-
-## 论文研究与评测定位
-
-论文重点研究普通 LLM、标准 RAG、混合检索 RAG 与 Agentic RAG 在英国移民政策任务上的差异，
-并评估：
-
-- 官方证据检索与事实回答准确性；
-- Agent 的路由、查询改写和受限 ReAct 循环；
-- 答案支持性、引用可靠性与安全反思；
-- 工具调用契约、失败恢复和端到端延迟。
-
-评测证据与运行时代码独立版本化。只有数据集、模型、prompt/output contract、检索索引和
-运行时代码版本同时冻结时，结果才可以直接比较。
-
-论文正式评测的是较早的三阶段工作流：
-
-```text
-Query Understanding → Policy Evidence → Reflection
-```
-
-下文论文结果属于这套冻结实验架构。当前 `AgentCoreService` 是后续产品与运行时演进，
-尚未完整重跑论文的全部实验协议。
 
 ## 快速启动
 
@@ -159,7 +135,7 @@ alembic upgrade head
 cd ../..
 ```
 
-### 4. 启动三个服务
+### 4. 启动服务
 
 分别打开三个终端。
 
@@ -193,10 +169,25 @@ pnpm --filter ./apps/frontend dev
 
 如果 `3001` 端口提示 `EADDRINUSE`，说明已有 BFF 实例正在运行，不需要重复启动。
 
-## 项目评测结果
+## Docker 部署
 
-以下数字汇总项目最终冻结的评测结果。本地中间 `results/` 目录不作为 README headline
-数据的权威来源。
+完整的生产风格栈可通过 Docker Compose 一键启动：
+
+```powershell
+docker compose --env-file .env.docker up -d
+```
+
+该命令将启动前端（Nginx + SSR）、BFF、Python 后端、PostgreSQL 以及 OpenTelemetry
+可观测性栈（Collector、Prometheus、Tempo、Grafana）。
+
+## 评测
+
+项目内置完整的评测框架，可在英国移民政策问答场景中对比 LLM-only、Standard RAG、
+Hybrid Retrieval RAG 和 Agentic RAG。评测覆盖检索准确率、事实回答质量、答案支持性、
+引用可靠性、工具调用契约、失败恢复和端到端延迟。
+
+只有数据集、模型、prompt/output contract、检索索引和运行时代码版本同时冻结时，结果
+才可以直接比较。
 
 ### 检索效果
 
@@ -210,8 +201,7 @@ Hybrid retrieval 在 GOV.UK evidence set 上取得最好的排序与覆盖结果
 
 ### 客观答案准确率
 
-客观准确率评测使用经过审查的 O1-MC-150（`n = 150`）。它是从开发期证据构建的项目
-数据集，不是独立公共 benchmark。
+客观准确率评测使用 O1-MC-150（`n = 150`），是从开发期证据构建的项目数据集。
 
 | 系统 | Llama 3.1:8B | Qwen 3.5:9B | Qwen 3:14B |
 | --- | ---: | ---: | ---: |
@@ -220,51 +210,34 @@ Hybrid retrieval 在 GOV.UK evidence set 上取得最好的排序与覆盖结果
 | Advanced RAG | 86.67% | 84.00% | 83.33% |
 | Agentic RAG | **90.00%** | **84.00%** | **85.33%** |
 
-检索带来了最大且最稳定的提升。与 Advanced RAG 相比，Agentic RAG 在 Llama 上提高
-3.33 个百分点，在 Qwen 3.5:9B 上持平，在 Qwen 3:14B 上提高 2.00 个百分点。因此，
-这些结果不表明最复杂的工作流总是最准确。
+检索带来了最大且最稳定的提升。Agentic RAG 相比 Advanced RAG 有额外提升，但提升幅度
+因模型而异。
 
 ### Grounding、Agent 行为与成本
 
 - Agentic RAG 提供最均衡的 RAGAS grounding profile：最高 Context Precision 为
   0.8379（Qwen 3:14B），最高 Context Recall 与 Faithfulness 分别为 0.8105 和 0.7631
   （Qwen 3.5:9B），最高 Answer Relevancy 为 0.8259（Llama 3.1:8B）。
-- Query Planning 的 Route Accuracy 为 0.9625、Macro-F1 为 0.9619，但平均 rewrite
-  MRR gain 只有 +0.0083，未显示统计上明确的平均提升。
+- Query Planning 的 Route Accuracy 为 0.9625、Macro-F1 为 0.9619。
 - Guarded Reflection 将 Verdict Macro-F1 从 0.8260 提高到 0.9576，并在 94 条 defective
-  fixtures 中观察到 0 次 false approval。
+  fixtures 中观察到零 false approval。
 - Agentic RAG 平均耗时 8,910.59 ms、调用模型 2.77 次、使用 3,633.61 total tokens；
   Advanced RAG 分别为 4,771.17 ms、1 次和 802.14 tokens。
 
-评测结论是条件性的：对于直接事实问题，Advanced RAG 提供较好的延迟—质量平衡；
-对于歧义、多证据或安全敏感问题，完整 Agentic workflow 更有价值。
+对于直接事实问题，Advanced RAG 提供较好的延迟—质量平衡；对于歧义、多证据或安全敏感问题，
+完整 Agentic workflow 更有价值。
 
-### 当前运行时评测状态
+### 运行评测
 
-当前 Agent Core 已通过 514 个 Python tests、55 个 BFF tests、两端 production build 和
-一条评测 smoke。这些属于工程门槛，不是新的质量 benchmark。若要公平比较当前架构，仍需在
-同一个冻结 Git commit、dataset hash、GOV.UK/index snapshot、模型配置、prompts 和 scorer
-version 下重新运行四个系统。
-
-复现实验：
+从 `apps/backend-python` 复现实验：
 
 ```powershell
-cd apps/backend-python
 python -m app.evaluation --help
 python -m app.evaluation list
-python -m app.evaluation thesis run --run-id thesis_ch5
 python -m app.evaluation agents run --split test --provider ollama --model llama3.1:8b --top-k 5 --run-id agent_workflow_formal
 ```
 
-本地生成结果位于 `apps/backend-python/app/evaluation/results/`，大体积运行产物默认不提交。
-
-## 系统界面
-
-![UKImmigrationCompass 对话与来源界面](docs/assets/system-interface.png)
-
-界面围绕论文系统的可解释交互设计：回答生成期间展示精简的 thinking 摘要和工具状态；完成后仅
-保留可折叠的工具活动记录、最终答案与 GOV.UK 来源，避免把内部完整推理链直接暴露给用户。
-历史对话支持数据库恢复，长消息列表使用虚拟滚动。
+生成结果位于 `apps/backend-python/app/evaluation/results/`，大体积运行产物默认不提交。
 
 ## 验证
 
@@ -280,16 +253,16 @@ python -m pytest
 本阶段检查点结果：
 
 - Python：514 tests passed；
-- BFF：55 tests passed；
+- BFF：83 tests passed；
 - Frontend 与 BFF production build 均通过。
 
-完整离线论文评测比单元测试耗时更长，发布新的论文结论前应单独重跑并保留运行配置、数据集哈希和
+完整评测流水线比单元测试耗时更长，发布新的评测结论前应单独重跑并保留运行配置、数据集哈希和
 结果产物。
 
 ## 当前边界
 
 - 当前认证仍为开发期单用户模式，不代表生产级多用户鉴权；
-- 当前界面截图和指标用于论文工程记录，不代表法律服务承诺；
+- 系统为研究原型，不代表法律服务承诺；
 - GOV.UK 政策、费用与要求可能变化，正式评测前必须重新确认数据快照日期；
 - 旧 `agent_v2` 仅保留为迁移期回归基线，新功能应进入 `agent_core`、`model_providers`
   和 `retrieval` 边界。

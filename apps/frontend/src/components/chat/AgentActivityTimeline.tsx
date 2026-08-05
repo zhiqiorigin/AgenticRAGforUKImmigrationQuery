@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { AgentActivity, AgentRun } from '../../types/api'
 import { getCurrentAgentActivity, normalizeAgentRun } from '../../features/chat/agentRun'
 
@@ -99,7 +100,16 @@ export function AgentActivityTimeline({ run }: { run: AgentRun }) {
   const isActivelyThinking =
     normalizedRun.status === 'running' && normalizedRun.phase !== 'streaming'
 
+  const [, forceTick] = useState(0)
+
+  useEffect(() => {
+    if (!isActivelyThinking) return
+    const interval = setInterval(() => forceTick((t) => t + 1), 1000)
+    return () => clearInterval(interval)
+  }, [isActivelyThinking])
+
   if (isActivelyThinking) {
+    const duration = formatRunDuration(normalizedRun.startedAt, new Date().toISOString())
     return (
       <section
         className="agent-thinking-live"
@@ -117,7 +127,8 @@ export function AgentActivityTimeline({ run }: { run: AgentRun }) {
               <i />
             </span>
           </strong>
-          <span className="agent-thinking-active-label">Working</span>
+          {duration ? <time className="agent-thinking-duration">{duration}</time> : null}
+          <span className="agent-thinking-active-label">Searching</span>
         </div>
         <p>{getLiveReasoningSummary(normalizedRun)}</p>
         <ToolSummary tools={liveTools} />

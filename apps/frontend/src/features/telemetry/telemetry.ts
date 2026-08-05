@@ -95,16 +95,39 @@ export async function flushTelemetry() {
   }
 }
 
+function flushTelemetryOnPageExit() {
+  if (!queue.length) return
+  const batch = queue.splice(0, BATCH_SIZE)
+  if (navigator.sendBeacon) {
+    const accepted = navigator.sendBeacon(
+      ENDPOINT,
+      new Blob([JSON.stringify({ events: batch })], { type: 'application/json' }),
+    )
+    if (accepted) return
+  }
+  // `keepalive` is the best available fallback on browsers without sendBeacon.
+  // Put events back first so the normal queue semantics remain intact if it fails.
+  queue = [...batch, ...queue].slice(0, MAX_QUEUE)
+  void flushTelemetry()
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
-    if (!queue.length || !navigator.sendBeacon) return
-    const batch = queue.splice(0, BATCH_SIZE)
-    navigator.sendBeacon(ENDPOINT, new Blob([JSON.stringify({ events: batch })], { type: 'application/json' }))
+    flushTelemetryOnPageExit()
   })
 }
 
 export function startWebVitalsTelemetry() {
   if (typeof PerformanceObserver === 'undefined') return
+  // Vite HMR can re-evaluate this module without creating a new document.
+  // `buffered: true` would then replay the old navigation's paint entries,
+  // producing invalid values such as an FCP tens of seconds after load.
+  // A normal browser refresh creates a new window and therefore still starts
+  // a new measurement session.
+  const documentKey = performance.timeOrigin
+  const telemetryWindow = window as Window & { __ukvcWebVitalsDocumentKey?: number }
+  if (telemetryWindow.__ukvcWebVitalsDocumentKey === documentKey) return
+  telemetryWindow.__ukvcWebVitalsDocumentKey = documentKey
   type VitalUnit = 'ms' | 'score'
   const pending = new Map<string, { value: number; unit: VitalUnit }>()
   const timers = new Map<string, number>()
@@ -143,10 +166,28 @@ export function startWebVitalsTelemetry() {
     } catch { /* unsupported performance entry type */ }
   }
 
-  observe('largest-contentful-paint', (entries) => {
-    const latest = entries.at(-1)
-    if (latest) record('LCP', latest.startTime || latest.duration)
-  })
+  let latestLcp: PerformanceEntry | undefined
+  let lcpReported = false
+  let lcpObserver: PerformanceObserver | undefined
+  const reportFinalLcp = () => {
+    if (lcpReported || !latestLcp) return
+    const value = latestLcp.startTime || latestLcp.duration
+    if (!Number.isFinite(value) || value < 0) return
+    lcpReported = true
+    lcpObserver?.disconnect()
+    emitTelemetry('web_vital', {
+      // A client-side redirect can change the visible page before final LCP is
+      // reported. Attribute the final value to that visible route instead of
+      // the URL that happened to exist when this module first evaluated.
+      metricName: 'LCP', unit: 'ms', durationMs: Math.round(value), route: normalizeRoute(window.location.pathname),
+    })
+  }
+  try {
+    lcpObserver = new PerformanceObserver((list) => {
+      latestLcp = list.getEntries().at(-1)
+    })
+    lcpObserver.observe({ type: 'largest-contentful-paint', buffered: true })
+  } catch { /* unsupported performance entry type */ }
   observe('paint', (entries) => {
     const fcp = entries.find((entry) => entry.name === 'first-contentful-paint')
     if (fcp) record('FCP', fcp.startTime)
@@ -170,7 +211,17 @@ export function startWebVitalsTelemetry() {
 
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
   if (navigation) record('TTFB', Math.max(0, navigation.responseStart - navigation.requestStart))
+  const finalizeVitalsForPageExit = () => {
+    reportFinalLcp()
+    for (const metric of [...pending.keys()]) flush(metric)
+    // The module-level listener above may already have sent the earlier queue.
+    // Send this second batch after final LCP/FCP values have been enqueued.
+    flushTelemetryOnPageExit()
+  }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') for (const metric of [...pending.keys()]) flush(metric)
+    if (document.visibilityState === 'hidden') finalizeVitalsForPageExit()
   })
+  window.addEventListener('pagehide', finalizeVitalsForPageExit, { once: true })
+  window.addEventListener('pointerdown', reportFinalLcp, { once: true, capture: true })
+  window.addEventListener('keydown', reportFinalLcp, { once: true, capture: true })
 }

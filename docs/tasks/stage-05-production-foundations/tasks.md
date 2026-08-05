@@ -86,6 +86,19 @@ Token/流量监控和前端监控中心；Round 3 再实现真实用户、认证
 - 完整需求、风险、实现顺序和验收门见
   `observability-monitoring-center/README.md` 与同目录 `tasks.md`。
 
+## Round 2+：前端性能优化与生产部署基础
+
+- [x] 路由级代码拆分：将非 shell 的 public 和 workspace 路由转为 lazy 模块。
+- [x] 首屏骨架屏：实现 ContentSkeleton 组件并接入 policy graph/card-grid/list。
+- [x] 政策库首屏优先级：图谱优先加载，列表与分页降为低优先级。
+- [x] Tailwind CSS 4 升级适配与 design-system 变量统一。
+- [x] Docker 多阶段构建：frontend（Nginx + SSR）、BFF、Python 服务。
+- [x] Docker Compose 生产配置：全栈服务编排、健康检查、环境变量。
+- [x] Frontend SSR entry-server 骨架搭建。
+- [x] React Query 统一数据层：application、conversation、policy-library、material-list。
+- [x] 前端 bundle 体积分析与 ECharts 异步 chunk 隔离评估。
+- [ ] 物理移动端视觉 QA 与完整部署环境监控栈启动（deployment follow-up）。
+
 ## 验证
 
 - [ ] PostgreSQL migration 在本地 `memora_db` 成功执行。

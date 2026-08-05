@@ -4,18 +4,23 @@ import {
   createVisaCase,
   deleteVisaCase,
   getCaseFormData,
-  getVisaCase,
-  listVisaCases,
   updateCaseFormData,
   updateVisaCase,
 } from '../api/endpoints/cases.api'
 import {
   applyApplicationProposal,
   decideApplicationProposalChange,
-  listApplicationProposals,
   rejectApplicationProposal,
 } from '../api/endpoints/application-proposals.api'
-import { listApplicationMaterialFiles } from '../api/endpoints/application-files.api'
+import {
+  cacheVisaCase,
+  fetchApplicationMaterialFiles,
+  fetchApplicationProposals,
+  fetchVisaCase,
+  fetchVisaCaseList,
+  invalidateApplicationProposals,
+  removeVisaCaseFromCache,
+} from '../api/applicationQueries'
 import type { ApiError } from '../api/axiosClient'
 import { createWorkflowFromTemplate } from '../features/application/templates'
 import type {
@@ -266,8 +271,8 @@ function workflowFromVisaCase(visaCase: VisaCase): CaseWorkflow {
 async function workflowWithServerProposals(visaCase: VisaCase) {
   let workflow = workflowFromVisaCase(visaCase)
   const [proposals, materialFiles] = await Promise.all([
-    listApplicationProposals(visaCase.id),
-    listApplicationMaterialFiles(visaCase.id),
+    fetchApplicationProposals(visaCase.id),
+    fetchApplicationMaterialFiles(visaCase.id),
   ])
   const uploadedMaterialIds = new Set(materialFiles.map((file) => file.materialId))
   const recoveredMaterials = workflow.materials.map((material) =>
@@ -285,6 +290,7 @@ async function workflowWithServerProposals(visaCase: VisaCase) {
       visaCase.id,
       toVisaCaseInput(workflow),
     )
+    cacheVisaCase(recoveredCase)
     workflow = workflowFromVisaCase(recoveredCase)
   }
 
@@ -330,6 +336,7 @@ export const useApplicationStore = create<ApplicationState>()(
         const draft = createWorkflowFromTemplate(input)
         try {
           const visaCase = await createVisaCase(toVisaCaseInput(draft))
+          cacheVisaCase(visaCase)
           const application = await workflowWithServerProposals(visaCase)
           set((state) => ({
             application,
@@ -353,7 +360,7 @@ export const useApplicationStore = create<ApplicationState>()(
         const current = get().application
         try {
           if (!current) {
-            const response = await listVisaCases({ status: 'active', limit: 20, offset: 0 })
+            const response = await fetchVisaCaseList({ status: 'active', limit: 100, offset: 0 })
             const visaCase = response.items[0]
             set({
               application: visaCase ? await workflowWithServerProposals(visaCase) : undefined,
@@ -366,18 +373,20 @@ export const useApplicationStore = create<ApplicationState>()(
 
           let visaCase: VisaCase
           try {
-            visaCase = await getVisaCase(current.id)
+            visaCase = await fetchVisaCase(current.id)
             if (!visaCase.workflow) {
               visaCase = await updateVisaCase(current.id, toVisaCaseInput(current))
+              cacheVisaCase(visaCase)
             }
           } catch (error) {
             if ((error as ApiError)?.status !== 404) throw error
-            const response = await listVisaCases({ status: 'active', limit: 20, offset: 0 })
+            const response = await fetchVisaCaseList({ status: 'active', limit: 100, offset: 0 })
             const matching = response.items.find((item) => item.title === current.title && item.route === current.route)
               ?? response.items[0]
             visaCase = matching
               ? await updateVisaCase(matching.id, toVisaCaseInput(current))
               : await createVisaCase(toVisaCaseInput(current))
+            cacheVisaCase(visaCase)
           }
 
           set({
@@ -396,7 +405,7 @@ export const useApplicationStore = create<ApplicationState>()(
       loadApplications: () => enqueueCaseMutation(async () => {
         set({ isApplicationsLoading: true, applicationsError: null })
         try {
-          const response = await listVisaCases({ status: 'active', limit: 100, offset: 0 })
+          const response = await fetchVisaCaseList({ status: 'active', limit: 100, offset: 0 })
           set({
             applications: response.items,
             isApplicationsLoading: false,
@@ -418,7 +427,7 @@ export const useApplicationStore = create<ApplicationState>()(
         set({ isApplicationsLoading: true, applicationsError: null })
         try {
           const visaCase = state.applications.find((item) => item.id === caseId)
-            ?? await getVisaCase(caseId)
+            ?? await fetchVisaCase(caseId)
           const target = await workflowWithServerProposals(visaCase)
           const current = state.application
 
@@ -460,6 +469,7 @@ export const useApplicationStore = create<ApplicationState>()(
         set({ isApplicationsLoading: true, applicationsError: null })
         try {
           await deleteVisaCase(caseId)
+          removeVisaCaseFromCache(caseId)
           const state = get()
           const remaining = state.applications.filter((item) => item.id !== caseId)
           const nextCase = state.application?.id === caseId ? remaining[0] : undefined
@@ -493,6 +503,7 @@ export const useApplicationStore = create<ApplicationState>()(
         set({ syncStatus: 'syncing', syncError: null })
         try {
           const visaCase = await updateVisaCase(application.id, toVisaCaseInput(application))
+          cacheVisaCase(visaCase)
           set((state) => ({
             application: state.application
               ? {
@@ -510,6 +521,7 @@ export const useApplicationStore = create<ApplicationState>()(
           if ((error as ApiError)?.status === 404) {
             try {
               const visaCase = await createVisaCase(toVisaCaseInput(application))
+              cacheVisaCase(visaCase)
               set((state) => ({
                 application: state.application ? { ...state.application, id: visaCase.id } : undefined,
                 syncStatus: 'synced',
@@ -839,6 +851,7 @@ export const useApplicationStore = create<ApplicationState>()(
             decision,
             editedValue: decision === 'edited' ? editedValue ?? '' : undefined,
           })
+          if (proposal.caseId) invalidateApplicationProposals(proposal.caseId)
           get().upsertServerProposal(proposal)
           set((state) => ({
             proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'idle' },
@@ -853,6 +866,7 @@ export const useApplicationStore = create<ApplicationState>()(
       applyProposal: async (proposalId) => {
         const proposal = get().application?.proposals.find((item) => item.id === proposalId)
         if (!proposal) return
+        const caseId = get().application?.id
         await get().flushFormData()
         set((state) => ({
           proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'applying' },
@@ -868,6 +882,7 @@ export const useApplicationStore = create<ApplicationState>()(
             },
           }))
           const result = await applyApplicationProposal(proposalId, idempotencyKey)
+          if (caseId) invalidateApplicationProposals(caseId)
           emitTelemetry('application.proposal.reviewed', { proposalAction: 'accepted', status: 'completed' })
           set((state) => {
             if (!state.application) return state
@@ -932,6 +947,7 @@ export const useApplicationStore = create<ApplicationState>()(
         }))
         try {
           const proposal = await rejectApplicationProposal(proposalId)
+          if (proposal.caseId) invalidateApplicationProposals(proposal.caseId)
           emitTelemetry('application.proposal.reviewed', { proposalAction: 'rejected', status: 'completed' })
           get().upsertServerProposal(proposal)
           set((state) => ({

@@ -296,12 +296,12 @@ export class ObservabilityService implements OnModuleInit, OnModuleDestroy {
     const interval = boundedHours <= 24 ? 'hour' : 'day';
     const intervalMs = interval === 'hour' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
     const empty = {
-      schemaVersion: 'frontend-telemetry.v1', generatedAt: to.toISOString(),
+      schemaVersion: 'frontend-telemetry.v3', generatedAt: to.toISOString(),
       range: { from: from.toISOString(), to: to.toISOString(), hours: boundedHours, timezone: 'UTC' },
       totals: { events: 0, sessions: 0 },
       api: { completed: 0, failed: 0, successRate: 0, p95DurationMs: 0 },
       sse: { started: 0, completed: 0, failed: 0, cancelled: 0, completionRate: 0, p95DurationMs: 0 },
-      actions: [], webVitals: [], timeseries: { interval, items: [] }, recentEvents: [],
+      actions: [], apiRoutes: [], webVitals: [], webVitalRoutes: [], timeseries: { interval, items: [] }, recentEvents: [],
     };
     if (!this.events) return empty;
 
@@ -315,7 +315,7 @@ export class ObservabilityService implements OnModuleInit, OnModuleDestroy {
       .andWhere("COALESCE(event.dimensions->>'route', '') NOT LIKE :operationsApiRoute", { operationsApiRoute: '/bff/operations/%' })
       .andWhere("COALESCE(event.dimensions->>'route', '') NOT LIKE :operationsPageRoute", { operationsPageRoute: '/workspace/operations%' });
 
-    const [summaryRow, actionRows, vitalRows, trendRows, recentRows] = await Promise.all([
+    const [summaryRow, actionRows, apiRouteRows, vitalRows, vitalRouteRows, trendRows, recentRows] = await Promise.all([
       baseQuery().select('COUNT(*)', 'events').addSelect('COUNT(DISTINCT event.session_id)', 'sessions')
         .addSelect("COUNT(*) FILTER (WHERE event.name = 'api.request.completed')", 'apiCompleted')
         .addSelect("COUNT(*) FILTER (WHERE event.name = 'api.request.failed')", 'apiFailed')
@@ -330,6 +330,19 @@ export class ObservabilityService implements OnModuleInit, OnModuleDestroy {
         .andWhere('event.name IN (:...productNames)', { productNames })
         .groupBy('event.name').orderBy('COUNT(*)', 'DESC')
         .getRawMany<{ name: string; count: string }>(),
+      this.requestEventsQuery(from)
+        .select("COALESCE(NULLIF(event.dimensions->>'route', ''), 'unknown')", 'route')
+        .addSelect("COALESCE(NULLIF(event.dimensions->>'method', ''), 'UNKNOWN')", 'method')
+        .addSelect('COUNT(*)', 'total')
+        .addSelect("COUNT(*) FILTER (WHERE event.name = 'api.request.completed')", 'completed')
+        .addSelect("COUNT(*) FILTER (WHERE event.name = 'api.request.failed')", 'failed')
+        .addSelect("COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY COALESCE(NULLIF(event.dimensions->>'durationMs', '')::double precision, NULLIF(event.dimensions->>'rating', '')::double precision)) FILTER (WHERE event.name = 'api.request.completed'), 0)", 'p95DurationMs')
+        .groupBy("COALESCE(NULLIF(event.dimensions->>'route', ''), 'unknown')")
+        .addGroupBy("COALESCE(NULLIF(event.dimensions->>'method', ''), 'UNKNOWN')")
+        .orderBy('COUNT(*)', 'DESC')
+        .addOrderBy("COALESCE(NULLIF(event.dimensions->>'route', ''), 'unknown')", 'ASC')
+        .limit(50)
+        .getRawMany<{ route: string; method: string; total: string; completed: string; failed: string; p95DurationMs: string }>(),
       baseQuery().select("COALESCE(event.dimensions->>'metricName', 'unknown')", 'metricName')
         .addSelect("COALESCE(event.dimensions->>'unit', CASE WHEN event.dimensions->>'metricName' = 'CLS' THEN 'score' ELSE 'ms' END)", 'unit')
         .addSelect('COUNT(*)', 'count')
@@ -339,6 +352,18 @@ export class ObservabilityService implements OnModuleInit, OnModuleDestroy {
         .addGroupBy("COALESCE(event.dimensions->>'unit', CASE WHEN event.dimensions->>'metricName' = 'CLS' THEN 'score' ELSE 'ms' END)")
         .orderBy('COUNT(*)', 'DESC')
         .getRawMany<{ metricName: string; unit: 'ms' | 'score'; count: string; p75Value: string }>(),
+      baseQuery().select("COALESCE(NULLIF(event.dimensions->>'route', ''), 'unknown')", 'route')
+        .addSelect("COALESCE(event.dimensions->>'metricName', 'unknown')", 'metricName')
+        .addSelect("COALESCE(event.dimensions->>'unit', CASE WHEN event.dimensions->>'metricName' = 'CLS' THEN 'score' ELSE 'ms' END)", 'unit')
+        .addSelect('COUNT(*)', 'count')
+        .addSelect("COALESCE(PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY COALESCE(NULLIF(event.dimensions->>'durationMs', '')::double precision, NULLIF(event.dimensions->>'score', '')::double precision, NULLIF(event.dimensions->>'rating', '')::double precision)), 0)", 'p75Value')
+        .andWhere("event.name = 'web_vital'")
+        .groupBy("COALESCE(NULLIF(event.dimensions->>'route', ''), 'unknown')")
+        .addGroupBy("COALESCE(event.dimensions->>'metricName', 'unknown')")
+        .addGroupBy("COALESCE(event.dimensions->>'unit', CASE WHEN event.dimensions->>'metricName' = 'CLS' THEN 'score' ELSE 'ms' END)")
+        .orderBy("COALESCE(NULLIF(event.dimensions->>'route', ''), 'unknown')", 'ASC')
+        .addOrderBy("COALESCE(event.dimensions->>'metricName', 'unknown')", 'ASC')
+        .getRawMany<{ route: string; metricName: string; unit: 'ms' | 'score'; count: string; p75Value: string }>(),
       baseQuery().select(`DATE_TRUNC('${interval}', event.occurred_at)`, 'timestamp')
         .addSelect('COUNT(*)', 'events')
         .addSelect("COUNT(*) FILTER (WHERE event.name = 'api.request.completed')", 'apiCompleted')
@@ -383,7 +408,22 @@ export class ObservabilityService implements OnModuleInit, OnModuleDestroy {
       api: { completed: apiCompleted, failed: apiFailed, successRate: apiTerminal ? apiCompleted / apiTerminal : 0, p95DurationMs: Math.round(Number(summary.apiP95DurationMs ?? 0)) },
       sse: { started: Number(summary.sseStarted ?? 0), completed: sseCompleted, failed: sseFailed, cancelled: sseCancelled, completionRate: sseTerminal ? sseCompleted / sseTerminal : 0, p95DurationMs: Math.round(Number(summary.sseP95DurationMs ?? 0)) },
       actions: actionRows.map((row) => ({ name: row.name, count: Number(row.count) })),
+      apiRoutes: apiRouteRows.map((row) => {
+        const completed = Number(row.completed);
+        const failed = Number(row.failed);
+        const total = Number(row.total);
+        return {
+          route: row.route,
+          method: row.method,
+          total,
+          completed,
+          failed,
+          successRate: total ? completed / total : 0,
+          p95DurationMs: Math.round(Number(row.p95DurationMs)),
+        };
+      }),
       webVitals: vitalRows.map((row) => ({ metricName: row.metricName, unit: row.unit, count: Number(row.count), p75Value: row.unit === 'score' ? Math.round(Number(row.p75Value) * 1000) / 1000 : Math.round(Number(row.p75Value)) })),
+      webVitalRoutes: vitalRouteRows.map((row) => ({ route: row.route, metricName: row.metricName, unit: row.unit, count: Number(row.count), p75Value: row.unit === 'score' ? Math.round(Number(row.p75Value) * 1000) / 1000 : Math.round(Number(row.p75Value)) })),
       timeseries: { interval, items: [...buckets.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp)) },
       recentEvents: recentRows.map((event) => ({
         eventId: event.eventId, name: event.name, occurredAt: event.occurredAt.toISOString(),

@@ -246,6 +246,94 @@ export class ConversationsService {
     return this.toConversation(saved);
   }
 
+  async saveCancelledExchange(input: {
+    requestedConversationId?: string;
+    mode?: ConversationMode;
+    request: AgenticChatRequestDto;
+    userId?: string;
+    partialText?: string;
+  }): Promise<Conversation> {
+    const record = await this.resolveRecordForCancelledExchange(input);
+    const now = new Date();
+
+    record.mode = input.mode ?? record.mode;
+    record.title = this.titleFor(record, input.request.question);
+    record.messageCount += 2;
+
+    const messages = [
+      Object.assign(new ConversationMessageRecord(), {
+        id: randomUUID(),
+        conversationId: record.id,
+        role: 'user' as const,
+        kind: 'chat' as const,
+        applicationActionReceiptId: null,
+        applicationAction: null,
+        text: input.request.question,
+        attachments: input.request.attachments ?? null,
+        status: 'completed' as const,
+        response: null,
+        error: null,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      Object.assign(new ConversationMessageRecord(), {
+        id: randomUUID(),
+        conversationId: record.id,
+        role: 'assistant' as const,
+        kind: 'chat' as const,
+        applicationActionReceiptId: null,
+        applicationAction: null,
+        text: input.partialText ?? '',
+        attachments: null,
+        status: 'cancelled' as const,
+        response: null,
+        error: 'Generation stopped',
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ];
+    const saved = await this.repository.saveExchange(record, messages);
+    return this.toConversation(saved);
+  }
+
+  private async resolveRecordForCancelledExchange(input: {
+    requestedConversationId?: string;
+    mode?: ConversationMode;
+    request: AgenticChatRequestDto;
+    userId?: string;
+  }): Promise<ConversationRecordEntity> {
+    if (input.requestedConversationId) {
+      const existing = await this.repository.findOwned(
+        input.requestedConversationId,
+        input.userId,
+      );
+      if (existing) return existing;
+      const existsForAnotherUser = await this.repository.findOwned(
+        input.requestedConversationId,
+      );
+      if (existsForAnotherUser) {
+        throw new NotFoundException({
+          code: 'conversation_not_found',
+          message: 'Conversation not found',
+        });
+      }
+    }
+
+    return this.repository.createConversation({
+      id: randomUUID(),
+      pythonConversationId: null,
+      userId: input.userId ?? null,
+      caseId: input.request.caseId ?? null,
+      title: this.questionTitle(input.request.question),
+      mode: input.mode ?? 'agentic',
+      status: 'active',
+      context: this.emptyContext(),
+      messageCount: 0,
+      sortOrder: 0,
+      archivedAt: null,
+    });
+  }
+
   async updateLatestAssistantResponse(
     conversationId: string,
     response: AgenticChatResponseDto,

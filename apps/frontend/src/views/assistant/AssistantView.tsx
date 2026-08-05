@@ -3,13 +3,18 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import {
   createConversation as createBffConversation,
   deleteConversation as deleteBffConversation,
-  getConversation,
-  getConversationMessages,
-  listConversations,
   reorderConversations as reorderBffConversations,
   updateConversation as updateBffConversation,
   type ApiError,
 } from '../../api'
+import {
+  cacheConversation,
+  fetchConversation,
+  fetchConversationList,
+  fetchConversationMessages,
+  invalidateConversationLists,
+  removeConversationFromCache,
+} from '../../api/applicationQueries'
 import { useChatStore } from '../../store/useChatStore'
 import { selectCurrentConversation, useConversationStore } from '../../store/useConversationStore'
 import { AssistantChatPane } from './components/AssistantChatPane'
@@ -59,6 +64,7 @@ export function AssistantView() {
   const setInput = useChatStore((state) => state.setInput)
   const setAttachments = useChatStore((state) => state.setAttachments)
   const isStreaming = useChatStore((state) => state.isStreaming)
+  const streamingConversationId = useChatStore((state) => state.streamingConversationId)
   const error = useChatStore((state) => state.error)
   const clearError = useChatStore((state) => state.clearError)
   const submitQuestion = useChatStore((state) => state.submitQuestion)
@@ -85,6 +91,7 @@ export function AssistantView() {
     setConversationError(null)
     void createBffConversation({ title: 'New visa conversation', mode, caseId: application?.id })
       .then((serverConversation) => {
+        cacheConversation(serverConversation)
         hydrateConversation(serverConversation)
         void navigate(`/workspace/assistant/${serverConversation.id}`)
       })
@@ -101,6 +108,7 @@ export function AssistantView() {
     setConversationError(null)
     try {
       await deleteBffConversation(id)
+      removeConversationFromCache(id)
       const wasCurrent = id === currentConversationId || id === conversationId
       removeConversation(id)
       if (wasCurrent) {
@@ -127,6 +135,7 @@ export function AssistantView() {
     setConversationError(null)
     try {
       const updated = await updateBffConversation(id, { title: normalizedTitle })
+      cacheConversation(updated)
       renameLocalConversation(id, updated.title)
     } catch (cause) {
       setConversationError(
@@ -148,6 +157,7 @@ export function AssistantView() {
     setConversationError(null)
     try {
       await reorderBffConversations(orderedIds)
+      invalidateConversationLists()
     } catch (cause) {
       reorderLocalConversations(previousIds)
       setConversationError(
@@ -163,7 +173,7 @@ export function AssistantView() {
 
     if (!isCaseContextReady) return () => controller.abort()
 
-    void listConversations({ status: 'active', limit: 20, offset: 0, signal: controller.signal })
+    void fetchConversationList({ status: 'active', limit: 20, offset: 0 })
       .then((response) => {
         hydrateConversationSummaries(response.items)
         setLoadedConversationCaseKey(conversationCaseKey)
@@ -200,8 +210,8 @@ export function AssistantView() {
 
       setLoadingConversationId(hasHydratedMessages ? null : conversationId)
       void Promise.all([
-        getConversation(conversationId, controller.signal),
-        getConversationMessages(conversationId, controller.signal),
+        fetchConversation(conversationId),
+        fetchConversationMessages(conversationId),
       ])
         .then(([serverConversation, messages]) => {
           if (controller.signal.aborted) return
@@ -238,6 +248,7 @@ export function AssistantView() {
           return createBffConversation({ caseId: application?.id })
         })
         .then((serverConversation) => {
+          cacheConversation(serverConversation)
           hydrateConversation(serverConversation)
           void navigate(`/workspace/assistant/${serverConversation.id}`, { replace: true })
         })
@@ -348,7 +359,7 @@ export function AssistantView() {
           deletingConversationId={deletingConversationId}
           renamingConversationId={renamingConversationId}
           isReordering={isReorderingConversations}
-          lockedConversationId={isStreaming ? currentConversationId : undefined}
+          lockedConversationId={isStreaming ? streamingConversationId : undefined}
           onCreateConversation={handleCreateConversation}
           onDeleteConversation={handleDeleteConversation}
           onRenameConversation={handleRenameConversation}

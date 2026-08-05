@@ -45,16 +45,15 @@ export class ChatController {
     @Res() response: Response,
     @Req() request?: Request & { requestId?: string },
   ): Promise<void> {
-    const controller = new AbortController();
+    const streamController = new AbortController();
     let clientDisconnected = false;
-    let completed = false;
+    let finalReceived = false;
+    let streamedText = '';
 
     response.on('close', () => {
-      if (!completed) {
-        clientDisconnected = true;
-        this.monitoring.recordChatLifecycle('client_disconnect');
-        controller.abort();
-      }
+      clientDisconnected = true;
+      this.monitoring.recordChatLifecycle('client_disconnect');
+      streamController.abort();
     });
 
     this.prepareSse(response);
@@ -68,13 +67,24 @@ export class ChatController {
     try {
       for await (const event of this.chatService.streamAgentic(body, {
         user,
-        signal: controller.signal,
+        signal: streamController.signal,
         requestId: request?.requestId,
         traceparent: request?.header('traceparent'),
         tracestate: request?.header('tracestate'),
       })) {
+        if (event.type === 'answer_delta') {
+          streamedText += event.delta;
+        }
+
+        if (event.type === 'final') {
+          finalReceived = true;
+        }
+
         if (clientDisconnected) {
-          break;
+          if (event.type === 'final' || event.type === 'error') {
+            break;
+          }
+          continue;
         }
         this.writeEvent(response, event);
       }
@@ -86,7 +96,19 @@ export class ChatController {
       );
     } finally {
       clearInterval(heartbeat);
-      completed = true;
+
+      if (clientDisconnected && !finalReceived) {
+        try {
+          await this.chatService.saveCancelledStreamExchange(body, user, streamedText);
+        } catch (err) {
+          this.logger.warn(
+            `Failed to persist cancelled exchange: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        }
+      }
+
       if (!response.writableEnded) {
         response.end();
       }

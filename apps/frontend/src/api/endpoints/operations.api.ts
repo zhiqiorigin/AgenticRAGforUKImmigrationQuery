@@ -47,14 +47,16 @@ export type OperationsErrors = {
 }
 
 export type FrontendTelemetrySummary = {
-  schemaVersion: 'frontend-telemetry.v1'
+  schemaVersion: 'frontend-telemetry.v1' | 'frontend-telemetry.v2' | 'frontend-telemetry.v3'
   generatedAt: string
   range: { from: string; to: string; hours: number; timezone: 'UTC' }
   totals: { events: number; sessions: number }
   api: { completed: number; failed: number; successRate: number; p95DurationMs: number }
   sse: { started: number; completed: number; failed: number; cancelled: number; completionRate: number; p95DurationMs: number }
   actions: Array<{ name: string; count: number }>
+  apiRoutes: Array<{ route: string; method: string; total: number; completed: number; failed: number; successRate: number; p95DurationMs: number }>
   webVitals: Array<{ metricName: string; unit: 'ms' | 'score'; count: number; p75Value: number }>
+  webVitalRoutes: Array<{ route: string; metricName: string; unit: 'ms' | 'score'; count: number; p75Value: number }>
   timeseries: {
     interval: 'hour' | 'day'
     items: Array<{

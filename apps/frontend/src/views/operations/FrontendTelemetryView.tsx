@@ -94,12 +94,30 @@ export function FrontendTelemetryView({ telemetry }: { telemetry: FrontendTeleme
         <div className="frontend-delivery-block"><div><strong>Agent streams</strong><em className={telemetry.sse.completionRate >= .95 ? 'is-good' : 'is-watch'}>{percent(telemetry.sse.completionRate, sseSamples > 0)}</em></div><dl><div><dt>Started</dt><dd>{telemetry.sse.started.toLocaleString()}</dd></div><div><dt>Completed</dt><dd>{telemetry.sse.completed.toLocaleString()}</dd></div><div><dt>Failed / cancelled</dt><dd>{telemetry.sse.failed + telemetry.sse.cancelled}</dd></div><div><dt>P95 duration</dt><dd>{telemetry.sse.p95DurationMs.toLocaleString()} ms</dd></div></dl></div>
       </article>
 
+      <article className="operations-panel frontend-api-routes-panel"><header><div><h2>API requests by route</h2></div><span>Top {telemetry.apiRoutes.length} · excludes operations monitoring</span></header>
+        {telemetry.apiRoutes.length ? <div className="frontend-api-route-table" role="table" aria-label="API requests aggregated by route and method">
+          <div role="row" className="frontend-api-route-head"><span>Route</span><span>Requests</span><span>Failed</span><span>Success</span><span>P95</span></div>
+          {telemetry.apiRoutes.map((item) => <div role="row" key={`${item.method}:${item.route}`}>
+            <code><b>{item.method}</b>{item.route}</code><span>{item.total.toLocaleString()}</span><span className={item.failed ? 'is-failed' : ''}>{item.failed.toLocaleString()}</span><span>{percent(item.successRate, item.total > 0)}</span><span>{item.p95DurationMs.toLocaleString()} ms</span>
+          </div>)}
+        </div> : <div className="operations-empty"><strong>No API request samples</strong><small>Route-level results appear after frontend requests are observed.</small></div>}
+      </article>
+
       <article className="operations-panel frontend-actions-panel"><header><div><span className="page-kicker">{t('operations.userActions')}</span><h2>{t('operations.trackedActivity')}</h2></div><span>{telemetry.actions.length} {t('operations.eventTypes')}</span></header>
         {telemetry.actions.length ? <div className="frontend-action-list" role="list">{telemetry.actions.map((action, index) => <div role="listitem" key={action.name}><i>{index + 1}</i><span><strong>{ACTION_LABELS[action.name] ?? action.name}</strong><small>{action.name}</small></span><b>{action.count.toLocaleString()}</b></div>)}</div> : <div className="operations-empty">User actions will appear after workspace activity.</div>}
       </article>
 
       <article className="operations-panel frontend-vitals-panel"><header><div><span className="page-kicker">{t('operations.experience')}</span><h2>{t('operations.performance')}</h2></div><span>p75</span></header>
         {telemetry.webVitals.length ? <div className="frontend-vitals-list">{telemetry.webVitals.map((vital) => { const quality = performanceQuality(vital.metricName, vital.p75Value); return <div key={`${vital.metricName}-${vital.unit}`}><span>{vital.metricName}<em data-quality={quality}>{quality.replace('-', ' ')}</em></span><strong>{vital.p75Value.toLocaleString()}{vital.unit === 'ms' ? ' ms' : ''}</strong><small>{vital.count.toLocaleString()} samples</small></div> })}</div> : <div className="operations-empty"><span className="operations-empty-mark" aria-hidden="true">⌁</span><strong>No performance samples</strong><small>LCP, INP, CLS, FCP and TTFB appear after supported browsers render and interact with a page.</small></div>}
+      </article>
+
+      <article className="operations-panel frontend-vital-routes-panel"><header><div><span className="page-kicker">{t('operations.experience')}</span><h2>Web Vitals by page</h2></div><span>p75 · test progress</span></header>
+        {telemetry.webVitalRoutes.length ? <div className="frontend-vital-route-table" role="table" aria-label="Web Vitals aggregated by page route">
+          <div role="row" className="frontend-vital-route-head"><span>Page route</span><span>Metric</span><span>P75</span><span>Samples</span></div>
+          {telemetry.webVitalRoutes.map((item) => { const quality = performanceQuality(item.metricName, item.p75Value); return <div role="row" key={`${item.route}:${item.metricName}:${item.unit}`}>
+            <code>{item.route}</code><span><b data-quality={quality}>{item.metricName}</b></span><span>{item.p75Value.toLocaleString()}{item.unit === 'ms' ? ' ms' : ''}</span><span className={item.count < 10 ? 'is-pending' : 'is-ready'}>{item.count.toLocaleString()} / 10</span>
+          </div> })}
+        </div> : <div className="operations-empty"><strong>No page-level performance samples</strong><small>Directly refresh each route to begin route-by-route measurement.</small></div>}
       </article>
 
       <article className="operations-panel frontend-recent-panel"><header><div><span className="page-kicker">{t('operations.failureStream')}</span><h2>{t('operations.recentFailures')}</h2></div><span>Latest {telemetry.recentEvents.length}</span></header>

@@ -13,6 +13,8 @@ type ChatState = {
   isStreaming: boolean
   error: string | null
   abortController?: AbortController
+  streamingConversationId?: string
+  streamingMessageId?: string
   setMode: (mode: ChatMode) => void
   setInput: (input: string) => void
   setAttachments: (attachments: ChatImageAttachment[]) => void
@@ -43,13 +45,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
   isStreaming: false,
   error: null,
   abortController: undefined,
+  streamingConversationId: undefined,
+  streamingMessageId: undefined,
   setMode: (mode) => set({ mode }),
   setInput: (input) => set({ input }),
   setAttachments: (attachments) => set({ attachments }),
   clearError: () => set({ error: null }),
   stopStreaming: () => {
-    get().abortController?.abort()
-    set({ isStreaming: false, abortController: undefined })
+    const { abortController, streamingConversationId, streamingMessageId } = get()
+    abortController?.abort()
+
+    if (streamingConversationId && streamingMessageId) {
+      const conversationStore = useConversationStore.getState()
+      conversationStore.updateMessage(streamingConversationId, streamingMessageId, {
+        status: 'cancelled',
+      })
+    }
+
+    set({ isStreaming: false, abortController: undefined, streamingConversationId: undefined, streamingMessageId: undefined })
   },
   submitQuestion: async ({ conversationId, caseId, question, attachments, context }) => {
     const trimmed = question.trim()
@@ -83,7 +96,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     conversationStore.appendMessage(conversationId, userMessage)
     conversationStore.appendMessage(conversationId, assistantMessage)
-    set({ input: '', attachments: [], isStreaming: true, error: null, abortController: controller })
+    set({ input: '', attachments: [], isStreaming: true, error: null, abortController: controller, streamingConversationId: conversationId, streamingMessageId: assistantMessageId })
 
     let streamedText = ''
     let finalResponseReceived = false
@@ -294,7 +307,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       })
       set({ error: message })
     } finally {
-      set({ isStreaming: false, abortController: undefined })
+      set({ isStreaming: false, abortController: undefined, streamingConversationId: undefined, streamingMessageId: undefined })
     }
   },
 }))

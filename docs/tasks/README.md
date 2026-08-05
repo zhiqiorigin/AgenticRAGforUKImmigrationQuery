@@ -1,5 +1,20 @@
 # UKImmigrationCompass 任务阶段索引
 
+## Active Performance Slice
+
+- Directory: `stage-05-production-foundations/route-level-code-splitting`
+- Status: In progress
+- Objective: reduce initial JavaScript executed for public and workspace routes
+  by converting non-shell route components to React Router lazy modules.
+
+## Next Performance Optimisation Plan
+
+- Directory: `stage-05-production-foundations/frontend-performance-optimisation`
+- Status: Planned
+- Objective: improve first-load and interaction performance with dependency
+  splitting, route-specific data loading, and rendering containment before any
+  SSR/SSG migration.
+
 ## Stage 05 Current Checkpoint
 
 - Directory: `stage-05-production-foundations/observability-monitoring-center`

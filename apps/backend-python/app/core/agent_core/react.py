@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 import hashlib
 import json
+import re
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
@@ -22,16 +24,35 @@ from app.core.agent_core.multimodal import human_message
 from app.core.agent_core.prompts import (
     ANSWER_PHASE_CONTRACT,
     BASIC_QA_HANDLER_CONTRACT,
+    CORE_SYSTEM_PROMPT_VERSION,
     assemble_prompt,
 )
 from app.core.agent_core.provider_runtime import ProviderInvocationRuntime
 from app.core.agent_core.tools.schemas import KnowledgeBaseSearchOutput
-from app.core.agent_core.runtime.events import current_agent_event_emitter
+from app.core.agent_core.runtime.events import (
+    chunk_verified_answer,
+    current_agent_event_emitter,
+)
 from app.core.model_providers.protocols import ChatModelProvider
 
 
 class BasicQAReActHandler:
     handler_id = "basic_qa_react"
+    _agent_protocol_patterns = (
+        re.compile(r"(?im)^\s*[\"']?public_reasoning_summary[\"']?\s*[:=]"),
+        re.compile(r"(?i)[\"'](?:tool|arguments|query)[\"']\s*:\s*"),
+        re.compile(r"(?i)\bknowledge_base_search\s*\("),
+        re.compile(r"(?im)^\s*(?:thought|action|observation|next)\s*:\s*"),
+    )
+    _answer_rewrite_instruction = (
+        "Your previous draft contained internal Agent protocol. Rewrite it now as only a "
+        "direct user-facing answer. Do not include planning, JSON, tool names, function "
+        "calls, tool arguments, or public_reasoning_summary."
+    )
+    _unsafe_answer_fallback = (
+        "I could not produce a reliable user-facing answer from the available GOV.UK "
+        "guidance. Please try again or clarify the visa route and the exact requirement."
+    )
 
     def __init__(
         self,
@@ -344,7 +365,7 @@ class BasicQAReActHandler:
     def _save_checkpoint(self, envelope: ContextEnvelopeV1) -> None:
         self._checkpoints.save(
             envelope,
-            prompt_version="agent-core-system.v1",
+            prompt_version=CORE_SYSTEM_PROMPT_VERSION,
             tool_catalog_version="1",
             provider_version=f"{self._chat.provider}:{self._chat.model_name}",
         )
@@ -357,11 +378,81 @@ class BasicQAReActHandler:
         emitter,
         attachments,
     ) -> str:
-        answer_parts: list[str] = []
-        if emitter and hasattr(emitter, "begin_answer_stream"):
-            emitter.begin_answer_stream()
-            self._public_status(emitter, "streaming", "Writing the grounded answer")
+        if not emitter or not hasattr(emitter, "begin_answer_stream"):
+            answer = "".join(
+                [
+                    delta
+                    async for delta in self._answer_deltas(
+                        prompt=prompt,
+                        system_prompt=system_prompt,
+                        attachments=attachments,
+                    )
+                ]
+            )
+            if not answer.strip():
+                raise RuntimeError("The answer stream completed without content")
+            return answer
 
+        emitter.begin_answer_stream()
+        self._public_status(emitter, "streaming", "Writing the grounded answer")
+        published_parts: list[str] = []
+        guard_tail = ""
+
+        for attempt in range(2):
+            active_system_prompt = (
+                system_prompt
+                if attempt == 0
+                else f"{system_prompt}\n\n{self._answer_rewrite_instruction}"
+            )
+            protocol_detected = False
+            received_content = False
+
+            async for delta in self._answer_deltas(
+                prompt=prompt,
+                system_prompt=active_system_prompt,
+                attachments=attachments,
+            ):
+                if not delta:
+                    continue
+                received_content = True
+                guarded_text = f"{guard_tail}{delta}"
+                if self._contains_agent_protocol(guarded_text):
+                    protocol_detected = True
+                    break
+                emitter.stream_answer_delta(delta)
+                published_parts.append(delta)
+                guard_tail = guarded_text[-128:]
+
+            if protocol_detected:
+                if published_parts:
+                    fallback = f"\n\n{self._unsafe_answer_fallback}"
+                    for delta in chunk_verified_answer(fallback):
+                        emitter.stream_answer_delta(delta)
+                        published_parts.append(delta)
+                    break
+                continue
+
+            if not received_content:
+                raise RuntimeError("The answer stream completed without content")
+            break
+        else:
+            for delta in chunk_verified_answer(self._unsafe_answer_fallback):
+                emitter.stream_answer_delta(delta)
+                published_parts.append(delta)
+
+        answer = "".join(published_parts)
+        if not answer.strip():
+            raise RuntimeError("The answer stream completed without content")
+        emitter.complete_answer_stream(answer)
+        return answer
+
+    async def _answer_deltas(
+        self,
+        *,
+        prompt: str,
+        system_prompt: str,
+        attachments,
+    ) -> AsyncIterator[str]:
         stream = (
             getattr(self._chat, "astream_messages", None)
             if attachments
@@ -385,9 +476,8 @@ class BasicQAReActHandler:
                         system_prompt=system_prompt,
                     )
                 )
-            answer_parts.append(answer)
-            if emitter and hasattr(emitter, "stream_answer_delta"):
-                emitter.stream_answer_delta(answer)
+            if answer:
+                yield answer
         else:
             stream_input = (
                 [
@@ -403,18 +493,12 @@ class BasicQAReActHandler:
                 else stream(prompt=prompt, system_prompt=system_prompt)
             )
             async for delta in iterator:
-                if not delta:
-                    continue
-                answer_parts.append(delta)
-                if emitter and hasattr(emitter, "stream_answer_delta"):
-                    emitter.stream_answer_delta(delta)
+                if delta:
+                    yield delta
 
-        answer = "".join(answer_parts)
-        if not answer.strip():
-            raise RuntimeError("The answer stream completed without content")
-        if emitter and hasattr(emitter, "complete_answer_stream"):
-            emitter.complete_answer_stream(answer)
-        return answer
+    @classmethod
+    def _contains_agent_protocol(cls, value: str) -> bool:
+        return any(pattern.search(value) for pattern in cls._agent_protocol_patterns)
 
     @staticmethod
     def _message_text(message: AIMessage) -> str:

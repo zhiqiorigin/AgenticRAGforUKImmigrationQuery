@@ -476,6 +476,15 @@
   box-shadow: 0 0 0 3px rgba(15, 98, 254, 0.12);
 }
 
+.recent-conversation-item[data-confirming-delete="true"] {
+  display: block;
+  min-height: 0;
+  padding: 12px;
+  border-color: #f0c8c2;
+  background: linear-gradient(180deg, #fffaf9, #fff);
+  box-shadow: 0 10px 24px rgba(118, 53, 42, 0.08);
+}
+
 .recent-conversation-open {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);
@@ -626,10 +635,8 @@
 
 .recent-delete-confirm {
   display: grid;
-  grid-column: 1 / -1;
-  gap: 8px;
-  min-height: 56px;
-  padding: 5px 6px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .recent-delete-confirm > span {
@@ -645,23 +652,27 @@
 }
 
 .recent-delete-confirm > span:last-child {
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .recent-delete-confirm strong {
   color: #6f2820;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
 }
 
 .recent-delete-confirm small {
   color: #8b6b67;
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .recent-delete-confirm button {
-  min-height: 28px;
-  padding: 4px 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
   border: 1px solid #dbe3ee;
   border-radius: 7px;
   background: #fff;
@@ -686,6 +697,24 @@
   color: var(--primary);
   font-size: 14px;
   font-weight: 950;
+}
+
+.recent-icon.streaming {
+  background: #e8f0fe;
+}
+
+.recent-streaming-spinner {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 2.5px solid #c4d7f2;
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: recent-spin 0.7s linear infinite;
+}
+
+@keyframes recent-spin {
+  to { transform: rotate(360deg); }
 }
 
 .recent-copy {

@@ -108,6 +108,9 @@ export class ChatService {
         expectedSequence += 1;
 
         if (event.type === 'final') {
+          if (options.signal?.aborted) {
+            return;
+          }
           const response = await this.completeExchange({
             request,
             requestedConversationId: context.requestedConversationId,
@@ -201,6 +204,21 @@ export class ChatService {
         })),
       },
     };
+  }
+
+  async saveCancelledStreamExchange(
+    request: AgenticChatRequestDto,
+    user?: CurrentUser,
+    partialText?: string,
+  ): Promise<void> {
+    await this.conversationsService.saveCancelledExchange({
+      requestedConversationId:
+        request.conversationId ?? request.conversation_id,
+      mode: 'agentic',
+      request,
+      userId: user?.id,
+      partialText: partialText ?? '',
+    });
   }
 
   private validateAttachments(

@@ -60,6 +60,11 @@ Round 1 继续使用当前 fixed development user 和已有 `CurrentUser`/owner-
 - 前端可从 BFF 恢复申请和对话，LocalStorage 仅作为申请启动缓存。
 - BFF 已有 provider-neutral `CurrentUser`、全局 `AuthGuard` 和资源 owner checks。
 - 真实 Agent stream、Agent Core、conversation memory 和多签证流程已有可运行基线。
+- 路由级代码拆分：public 与 workspace 非 shell 路由均已转为 lazy 模块。
+- 前端骨架屏：`ContentSkeleton` 组件支持 card-grid/list/graph 变体。
+- React Query：application、conversation、policy-library、material-list 统一数据层。
+- Docker 多阶段构建：frontend（Nginx + SSR node）、BFF、Python 服务。
+- Docker Compose 全栈编排：健康检查、环境变量、Collector/Prometheus/Tempo/Grafana。
 
 ## Round 1（Completed）：Application 优化
 
@@ -108,5 +113,7 @@ Round 2 不执行 `auth-tenant-requirements.md`、`auth-tenant-analysis.md` 和
 ## 下一步
 
 Round 2 仅剩目标部署环境中的监控栈启动、告警阈值调优及长期 retention 策略确认。
+前端性能优化（骨架屏、路由拆分、React Query）和生产部署基础（Docker、SSR、Docker Compose）
+均已完成基线实现；物理移动端 QA、ECharts 按需拆包和生产环境部署验证留待后续。
 Agentic RAG 专用评估管道不属于本轮。业务开发顺序随后进入 Round 3 的真实用户、认证、
 角色与租户隔离。

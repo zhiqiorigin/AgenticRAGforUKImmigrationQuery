@@ -195,8 +195,16 @@ def test_agentic_endpoint_returns_404_for_missing_conversation_id(client, monkey
     assert fake_db.rolled_back is True
 
 
-def test_agentic_stream_emits_real_lifecycle_and_commits_before_final(client):
+def test_agentic_stream_emits_real_lifecycle_and_commits_before_final(client, monkeypatch):
     test_client, fake_agent_service, fake_db = client
+    sleep_delays = []
+    original_sleep = asyncio.sleep
+
+    async def tracked_sleep(delay):
+        sleep_delays.append(delay)
+        await original_sleep(0)
+
+    monkeypatch.setattr(chat_api.asyncio, "sleep", tracked_sleep)
 
     response = test_client.post(
         "/api/chat/agentic/stream",
@@ -219,6 +227,7 @@ def test_agentic_stream_emits_real_lifecycle_and_commits_before_final(client):
     ]
     assert answer_deltas
     assert "".join(answer_deltas) == events[-1]["response"]["answer"]
+    assert sleep_delays.count(chat_api.PUBLIC_ANSWER_DELTA_INTERVAL_SECONDS) == len(answer_deltas)
     assert [event["sequence"] for event in events] == list(range(len(events)))
     assert events[1]["name"] == "understanding_question"
     assert events[1]["status"] == "started"

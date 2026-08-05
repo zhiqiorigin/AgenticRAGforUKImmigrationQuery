@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import {
   deleteApplicationMaterialFile,
   downloadApplicationMaterialFile,
-  listApplicationMaterialFiles,
   saveBlob,
   uploadApplicationMaterialFiles,
   type ApplicationMaterialFileRecord,
 } from '../../api/endpoints/application-files.api'
 import type { ApiError } from '../../api/axiosClient'
+import { fetchApplicationMaterialFiles, invalidateApplicationMaterialFiles } from '../../api/applicationQueries'
 import {
   ApplicationMaterialPreviewDialog,
   type LocalMaterialPreview,
@@ -57,7 +57,7 @@ export function ApplicationMaterialUploader({
     const controller = new AbortController()
     setIsLoading(true)
     setError(null)
-    void listApplicationMaterialFiles(caseId, material.id, controller.signal)
+    void fetchApplicationMaterialFiles(caseId, material.id)
       .then((storedFiles) => {
         setFiles(storedFiles)
         if (storedFiles.length && material.status !== 'ready') {
@@ -98,6 +98,7 @@ export function ApplicationMaterialUploader({
         selected,
         setUploadProgress,
       )
+      invalidateApplicationMaterialFiles(caseId, material.id)
       const nextFiles = [...uploaded, ...files]
       setFiles(nextFiles)
       onFileSelect(material.id, nextFiles.map((file) => file.originalName).join('、'))
@@ -156,6 +157,7 @@ export function ApplicationMaterialUploader({
     setError(null)
     try {
       await deleteApplicationMaterialFile(caseId, material.id, file.id)
+      invalidateApplicationMaterialFiles(caseId, material.id)
       const remainingFiles = files.filter((item) => item.id !== file.id)
       setFiles(remainingFiles)
       if (!remainingFiles.length) {

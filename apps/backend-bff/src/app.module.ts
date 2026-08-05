@@ -13,6 +13,7 @@ import { RequestIdInterceptor, LoggingInterceptor } from './common/interceptors'
 import { ChatModule } from './chat/chat.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { HealthModule } from './health/health.module';
+import { SsrModule } from './ssr';
 import { ImportRunsModule } from './import-runs/import-runs.module';
 import { MonitoringModule } from './monitoring/monitoring.module';
 import { PolicyModule } from './policy/policy.module';
@@ -39,6 +40,7 @@ import { nestDatabaseOptions } from './database/typeorm.options';
     HealthModule,
     ImportRunsModule,
     PolicyModule,
+    SsrModule,
   ],
   controllers: [AppController],
   providers: [

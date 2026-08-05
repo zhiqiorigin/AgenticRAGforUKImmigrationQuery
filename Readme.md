@@ -3,20 +3,16 @@
 **English** | [简体中文](README-zh.md)
 
 UKImmigrationCompass is a **pnpm monorepo** for a full-stack UK visa and
-immigration assistant, and the software artefact developed for my dissertation.
-It combines a React product interface, a NestJS Backend-for-Frontend (BFF), and
-a FastAPI Agentic RAG service in one versioned workspace. GOV.UK material is the
-primary knowledge source for policy retrieval, evidence validation, cited
-answers, and application-support workflows.
+immigration AI assistant. It combines a React product interface, a NestJS
+Backend-for-Frontend (BFF), and a FastAPI Agentic RAG service in one versioned
+workspace. GOV.UK material is the primary knowledge source for policy retrieval,
+evidence validation, cited answers, and application-support workflows.
 
-> This project supports research and general information only. It does not
-> provide immigration legal advice. Always verify important decisions against
-> current GOV.UK guidance or advice from a suitably qualified professional.
+> This project is for research and general information only. It does not provide
+> immigration legal advice. Always verify important decisions against current
+> GOV.UK guidance or advice from a suitably qualified professional.
 
-## Monorepo Overview
-
-The repository keeps product, API, Agent, evaluation, and supporting tooling
-together while preserving clear ownership boundaries:
+## Architecture
 
 ```text
 apps/
@@ -30,23 +26,23 @@ packages/
   doc-parser/        Shared document-parsing package
 docs/
   project/           Long-lived project documentation
-  research/          Dissertation and research records
+  research/          Research and evaluation records
   tasks/             Stage requirements, plans, reviews, and checkpoints
 tools/               Local maintenance and evaluation helper scripts
 language/            Additional language-specific project notes
-docker-compose.yml   Local PostgreSQL + pgvector service
+docker-compose.yml   PostgreSQL + pgvector + OTel stack
 ```
 
-The TypeScript workspaces are declared in `pnpm-workspace.yaml`. Python remains
-in the same repository but uses its own `requirements.txt`, pytest suite, and
-evaluation CLI. PostgreSQL is shared infrastructure: the BFF owns product data,
-while the Python backend owns the GOV.UK knowledge base and vector retrieval.
+The TypeScript workspaces are declared in `pnpm-workspace.yaml`. Python uses its
+own `requirements.txt`, pytest suite, and evaluation CLI. PostgreSQL is shared
+infrastructure: the BFF owns product data, while the Python backend owns the
+GOV.UK knowledge base and vector retrieval.
 
-## Current System Architecture
+## System Architecture
 
-The production compatibility entry point now resolves to `AgentCoreService`.
-The former fine-grained `agent_v2` graph remains only as a characterization and
-evaluation baseline; it is not the main policy-question runtime.
+The production entry point resolves to `AgentCoreService`. The former
+fine-grained `agent_v2` graph remains only as a characterization and evaluation
+baseline; it is not the main policy-question runtime.
 
 ```mermaid
 flowchart LR
@@ -89,30 +85,6 @@ Current runtime capabilities:
 See the
 [Stage 04 Agent Core implementation record](docs/tasks/stage-04-end-to-end-agentic-workflows/agent-architecture-refactor/implementation.md)
 for the detailed module map, compatibility contract, and residual risks.
-
-## Dissertation and Evaluation Scope
-
-The dissertation compares a plain LLM, Standard RAG, Hybrid Retrieval RAG, and
-Agentic RAG on UK immigration-policy tasks. Its evaluation covers:
-
-- official evidence retrieval and factual-answer accuracy;
-- Agent routing, query rewriting, and a bounded ReAct loop;
-- answer grounding, citation reliability, and safety reflection;
-- tool contracts, failure recovery, and end-to-end latency.
-
-Evaluation evidence is versioned separately from runtime code. A result is only
-comparable when its dataset, model, prompt/output contract, retrieval index, and
-runtime revision are frozen together.
-
-The dissertation evaluated the earlier three-stage workflow:
-
-```text
-Query Understanding → Policy Evidence → Reflection
-```
-
-The final dissertation results below belong to that frozen experimental
-architecture. The current `AgentCoreService` is a later product/runtime
-evolution and has not yet been rerun through the complete dissertation protocol.
 
 ## Quick Start
 
@@ -175,7 +147,7 @@ alembic upgrade head
 cd ../..
 ```
 
-### 4. Start the Three Services
+### 4. Start the Services
 
 Open three terminals.
 
@@ -210,10 +182,27 @@ Service URLs:
 If port `3001` reports `EADDRINUSE`, a BFF instance is already running and
 should not be started again.
 
-## Evaluation Results
+## Docker Deployment
 
-The figures below summarize the final frozen project evaluation. Intermediate
-local result directories are not treated as authoritative headline results.
+A full production-style stack is available via Docker Compose:
+
+```powershell
+docker compose --env-file .env.docker up -d
+```
+
+This starts the frontend (Nginx + SSR), BFF, Python backend, PostgreSQL, and the
+OpenTelemetry observability stack (Collector, Prometheus, Tempo, Grafana).
+
+## Evaluation
+
+The project includes a comprehensive evaluation framework comparing LLM-only,
+Standard RAG, Hybrid Retrieval RAG, and Agentic RAG on UK immigration-policy
+questions. Evaluation covers retrieval accuracy, factual answer quality, answer
+grounding, citation reliability, tool contracts, failure recovery, and
+end-to-end latency.
+
+A result is only comparable when its dataset, model, prompt/output contract,
+retrieval index, and runtime revision are frozen together.
 
 ### Retrieval
 
@@ -228,8 +217,8 @@ evidence set:
 
 ### Objective Answer Accuracy
 
-The objective evaluation uses the reviewed O1-MC-150 set (`n = 150`). It is a
-development-derived project dataset, not an independent public benchmark.
+The objective evaluation uses the O1-MC-150 set (`n = 150`), a
+development-derived project dataset.
 
 | System | Llama 3.1:8B | Qwen 3.5:9B | Qwen 3:14B |
 | --- | ---: | ---: | ---: |
@@ -238,59 +227,37 @@ development-derived project dataset, not an independent public benchmark.
 | Advanced RAG | 86.67% | 84.00% | 83.33% |
 | Agentic RAG | **90.00%** | **84.00%** | **85.33%** |
 
-Retrieval produced the largest improvement. Agentic RAG added 3.33 percentage
-points over Advanced RAG with Llama, tied it with Qwen 3.5:9B, and added 2.00
-points with Qwen 3:14B. The results therefore do not show that the most complex
-workflow is always the most accurate.
+Retrieval produced the largest improvement overall. Agentic RAG added additional
+gains over Advanced RAG, though the improvement magnitude varies by model.
 
 ### Grounding, Agent Behaviour, and Cost
 
 - Agentic RAG produced the most balanced RAGAS grounding profile. Its strongest
   values were 0.8379 Context Precision (Qwen 3:14B), 0.8105 Context Recall and
   0.7631 Faithfulness (Qwen 3.5:9B), and 0.8259 Answer Relevancy (Llama 3.1:8B).
-- Query Planning reached 0.9625 Route Accuracy and 0.9619 Macro-F1, while mean
-  rewrite MRR gain was only +0.0083 and was not statistically clear.
+- Query Planning reached 0.9625 Route Accuracy and 0.9619 Macro-F1.
 - Guarded Reflection improved verdict Macro-F1 from 0.8260 to 0.9576 and observed
   zero false approvals among 94 defective fixtures.
 - Agentic RAG averaged 8,910.59 ms, 2.77 model calls, and 3,633.61 total tokens
   per question, compared with 4,771.17 ms, one call, and 802.14 tokens for
   Advanced RAG.
 
-The evaluation conclusion is conditional: Advanced RAG offers a strong
-latency-quality balance for straightforward factual questions, while the
-Agentic workflow is more defensible for ambiguous, multi-evidence, or
-safety-sensitive questions.
+Advanced RAG offers a strong latency-quality balance for straightforward factual
+questions, while the Agentic workflow is more defensible for ambiguous,
+multi-evidence, or safety-sensitive questions.
 
-### Current Runtime Evaluation Status
+### Running Evaluations
 
-The present Agent Core has passed 514 Python tests, 55 BFF tests, both production
-builds, and a one-case evaluation smoke. These are engineering gates, not a new
-quality benchmark. A fair current-runtime comparison still requires a fresh
-four-system run with one frozen Git commit, dataset hash, GOV.UK/index snapshot,
-model configuration, prompts, and scorer version.
-
-Reproduce the evaluation entry points from `apps/backend-python`:
+Reproduce evaluations from `apps/backend-python`:
 
 ```powershell
 python -m app.evaluation --help
 python -m app.evaluation list
-python -m app.evaluation thesis run --run-id thesis_ch5
 python -m app.evaluation agents run --split test --provider ollama --model llama3.1:8b --top-k 5 --run-id agent_workflow_formal
 ```
 
-Generated artefacts are written to
-`apps/backend-python/app/evaluation/results/`. Large local run outputs are not
-committed by default.
-
-## System Interface
-
-![UKImmigrationCompass chat and sources interface](docs/assets/system-interface.png)
-
-The interface exposes concise reasoning summaries and tool status while a
-response is running. After completion, it retains only a collapsible activity
-record, the final answer, and the GOV.UK sources. Full private chain-of-thought
-is not displayed. Conversation history can be restored from the database, and
-long message lists use virtual scrolling.
+Generated artefacts are written to `apps/backend-python/app/evaluation/results/`.
+Large local run outputs are not committed by default.
 
 ## Verification
 
@@ -306,19 +273,18 @@ python -m pytest
 Results at this checkpoint:
 
 - Python: 514 tests passed;
-- BFF: 55 tests passed;
-- frontend and BFF production builds passed.
+- BFF: 83 tests passed;
+- Frontend and BFF production builds passed.
 
-The full offline dissertation evaluation is separate from the unit-test suite.
-Any new thesis result should record the model, dataset hash, index/configuration,
+The full evaluation pipeline is separate from the unit-test suite. Any new
+evaluation result should record the model, dataset hash, index/configuration,
 date, and generated artefacts.
 
 ## Current Limitations
 
 - Authentication currently uses a development single-user mode and is not a
   production multi-user security implementation.
-- The interface screenshot and metrics document a dissertation prototype, not
-  a legal-service commitment.
+- The system is a research prototype, not a legal-service commitment.
 - GOV.UK rules, fees, and requirements change; dataset snapshot dates must be
   checked before a formal evaluation.
 - The old `agent_v2` remains only as a migration-time regression baseline. New

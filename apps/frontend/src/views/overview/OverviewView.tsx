@@ -5,6 +5,7 @@ import type { CaseWorkflow } from '../../features/application/types'
 import { useTranslation } from '../../i18n/useTranslation'
 import { useApplicationStore } from '../../store/useApplicationStore'
 import { useConversationStore } from '../../store/useConversationStore'
+import { ContentSkeleton } from '../../components/feedback/ContentSkeleton'
 import type { VisaCase } from '../../types/api'
 import {
   AttentionPanel,
@@ -142,6 +143,7 @@ export function OverviewView() {
   const initializeApplication = useApplicationStore((state) => state.initializeApplication)
   const loadApplications = useApplicationStore((state) => state.loadApplications)
   const switchApplication = useApplicationStore((state) => state.switchApplication)
+  const syncStatus = useApplicationStore((state) => state.syncStatus)
   const conversations = useConversationStore((state) => state.conversations)
   const [usagePeriod, setUsagePeriod] = useState<UsagePeriod>('7d')
 
@@ -154,6 +156,21 @@ export function OverviewView() {
   const openSelectedApplication = async (caseId: string) => {
     await switchApplication(caseId)
     void navigate('/workspace/application')
+  }
+
+  if (!application && syncStatus === 'syncing') {
+    return (
+      <div className="overview-page overview-glass-page">
+        <OverviewHeader
+          title={t('overview.workspace.title')}
+          applicationsLabel=""
+          attentionLabel=""
+          updatedLabel=""
+          hasAttention={false}
+        />
+        <main className="overview-glass-content"><ContentSkeleton variant="card-grid" label="Loading workspace overview" /></main>
+      </div>
+    )
   }
 
   if (!application) {

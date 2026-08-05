@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { ChatImageAttachment, Message } from '../../types/api'
 import { ChatMarkdown } from './ChatMarkdown'
 import { ChatMessageActions } from './ChatMessageActions'
@@ -9,7 +9,7 @@ import { AgentActivityTimeline } from './AgentActivityTimeline'
 import { ApplicationActionReceiptCard } from './ApplicationActionReceiptCard'
 import { ChatImagePreview } from './ChatImagePreview'
 
-export function ChatMessage({
+export const ChatMessage = memo(function ChatMessage({
   message,
   onSuggestedReply,
   retryQuestion,
@@ -54,9 +54,9 @@ export function ChatMessage({
 
   return (
     <article className={`message ${message.role} ${message.status ?? ''}`}>
-      {message.status === 'failed' || message.status === 'cancelled' ? (
-        <div className="message-meta">
-          <span>{message.status === 'failed' ? 'Failed' : 'Stopped'}</span>
+      {message.status === 'failed' ? (
+        <div className="message-meta message-meta-failed">
+          <span>Failed</span>
         </div>
       ) : null}
       {isAssistant && message.agentRun ? <AgentActivityTimeline run={message.agentRun} /> : null}
@@ -89,13 +89,18 @@ export function ChatMessage({
       {isAssistant && message.text ? (
         <ChatMarkdown
           content={message.text}
-          isStreaming={isStreaming}
+          isStreaming={isStreaming || message.status === 'cancelled'}
         />
       ) : !isAssistant && message.text ? (
         <p>{message.text}</p>
       ) : null}
-      {message.error ? <p className="message-error">{message.error}</p> : null}
-      {message.status === 'failed' && retryQuestion ? (
+      {message.status === 'failed' && message.error ? (
+        <p className="message-error">{message.error}</p>
+      ) : null}
+      {message.status === 'cancelled' ? (
+        <p className="message-cancelled-notice">Request was cancelled</p>
+      ) : null}
+      {(message.status === 'failed' || message.status === 'cancelled') && retryQuestion ? (
         <div className="message-retry-actions">
           <button type="button" onClick={() => onRetry?.(retryQuestion, retryAttachments ?? [])}>
             <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -143,4 +148,4 @@ export function ChatMessage({
       {isAssistant && proposal ? <WorkflowProposalReview proposal={proposal} variant="compact" /> : null}
     </article>
   )
-}
+})

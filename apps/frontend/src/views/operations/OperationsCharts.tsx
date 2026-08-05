@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import * as echarts from 'echarts/core'
 import type { EChartsCoreOption } from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
@@ -16,9 +16,26 @@ type ChartProps = {
 
 function OperationsChart({ option, label, className = '', style }: ChartProps) {
   const chartRoot = useRef<HTMLDivElement>(null)
+  const [isVisible, setIsVisible] = useState(false)
 
   useEffect(() => {
-    if (!chartRoot.current) return
+    const element = chartRoot.current
+    if (!element) return
+    if (!('IntersectionObserver' in window)) {
+      setIsVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return
+      setIsVisible(true)
+      observer.disconnect()
+    }, { rootMargin: '160px 0px' })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!isVisible || !chartRoot.current) return
     const chart = echarts.init(chartRoot.current, undefined, { renderer: 'canvas' })
     chart.setOption(option, { notMerge: true, lazyUpdate: true })
     const observer = new ResizeObserver(() => chart.resize())
@@ -27,7 +44,7 @@ function OperationsChart({ option, label, className = '', style }: ChartProps) {
       observer.disconnect()
       chart.dispose()
     }
-  }, [option])
+  }, [isVisible, option])
 
   return <div ref={chartRoot} className={`operations-chart ${className}`.trim()} style={style} role="img" aria-label={label} />
 }

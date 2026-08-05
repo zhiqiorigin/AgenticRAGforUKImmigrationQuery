@@ -1,4 +1,5 @@
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -289,10 +290,13 @@ def test_answer_prompt_requires_the_current_request_language_without_changing_se
         dynamic_context={"current_request": "学生签证需要什么材料？"},
     )
 
-    assert CORE_SYSTEM_PROMPT_VERSION == "agent-core-system.v2"
+    assert CORE_SYSTEM_PROMPT_VERSION == "agent-core-system.v3"
     assert "Match the primary language of the current user request" in prompt.system
     assert "English evidence does not require an English answer" in prompt.system
     assert "Construct concise English" in prompt.system
+    assert "never output planning narration" in prompt.system
+    assert "public_reasoning_summary field names" in prompt.system
+    assert "function-call syntax" in prompt.system
 
 
 class FakeChat:
@@ -306,11 +310,20 @@ class FakeChat:
         self.calls += 1
         if self.calls == 1:
             return AIMessage(
-                content="",
+                content=(
+                    "I need to search for the answer.\n\n"
+                    "public_reasoning_summary: Searching for Student visa documents.\n\n"
+                    "knowledge_base_search(query=\"Student visa required documents GOV.UK\")"
+                ),
                 tool_calls=[
                     {
                         "name": "knowledge_base_search",
-                        "args": {"query": "Student visa required documents GOV.UK"},
+                        "args": {
+                            "query": "Student visa required documents GOV.UK",
+                            "public_reasoning_summary": (
+                                "Searching for the current Student visa document requirements."
+                            ),
+                        },
                         "id": "call-1",
                         "type": "tool_call",
                     }
@@ -354,6 +367,67 @@ class FakeKnowledgeSearch(KnowledgeBaseSearchTool):
                 }
             },
         )
+
+
+class RawProtocolAnswerFakeChat(FakeChat):
+    def __init__(self):
+        super().__init__()
+        self.answer_stream_calls = 0
+
+    async def astream_generate(self, prompt, system_prompt=None):
+        self.answer_stream_calls += 1
+        if self.answer_stream_calls == 1:
+            yield (
+                '{"tool":"knowledge_base_search","arguments":{"query":"Student visa '
+                'required documents GOV.UK"},"public_reasoning_summary":"Searching"}'
+            )
+            return
+        yield "You need a current passport and your CAS."
+
+
+class PausedAnswerStreamFakeChat(FakeChat):
+    def __init__(self):
+        super().__init__()
+        self.first_delta_produced = asyncio.Event()
+        self.release_remaining = asyncio.Event()
+
+    async def astream_generate(self, prompt, system_prompt=None):
+        yield "The first grounded part. "
+        self.first_delta_produced.set()
+        await self.release_remaining.wait()
+        yield "The remaining grounded part."
+
+
+@pytest.mark.anyio
+async def test_answer_delta_is_published_before_provider_stream_completes():
+    chat = PausedAnswerStreamFakeChat()
+    emitter = AgentRunEventEmitter(run_id="run-live-answer")
+    handler = BasicQAReActHandler(
+        chat=chat,
+        harness=AgentHarness(build_tool_catalog([])),
+        context_builder=ContextBuilder(),
+    )
+
+    task = asyncio.create_task(
+        handler._stream_answer(
+            prompt="Answer from accepted evidence.",
+            system_prompt="Use only accepted evidence.",
+            emitter=emitter,
+            attachments=[],
+        )
+    )
+    await asyncio.wait_for(chat.first_delta_produced.wait(), timeout=1)
+
+    deltas_before_completion = [
+        event.delta for event in emitter.replay() if event.type == "answer_delta"
+    ]
+    assert deltas_before_completion == ["The first grounded part. "]
+    assert task.done() is False
+
+    chat.release_remaining.set()
+    answer = await asyncio.wait_for(task, timeout=1)
+
+    assert answer == "The first grounded part. The remaining grounded part."
 
 
 def test_knowledge_search_tool_schema_does_not_expose_namespace():
@@ -473,6 +547,52 @@ async def test_react_loop_searches_observes_then_streams_after_evidence_gate():
     assert "".join(
         event.delta for event in answer_events if event.type == "answer_delta"
     ) == result.answer
+    public_event_payload = json.dumps(
+        [event.model_dump(by_alias=True, mode="json") for event in emitter.replay()],
+        ensure_ascii=False,
+    )
+    assert "public_reasoning_summary" not in public_event_payload
+    assert "knowledge_base_search(" not in public_event_payload
+    assert "Student visa required documents GOV.UK" not in public_event_payload
+
+
+@pytest.mark.anyio
+async def test_react_loop_rewrites_agent_protocol_before_publishing_answer_deltas():
+    chat = RawProtocolAnswerFakeChat()
+    harness = AgentHarness(
+        build_tool_catalog([knowledge_base_search_definition(FakeKnowledgeSearch.__new__(FakeKnowledgeSearch))])
+    )
+    builder = ContextBuilder()
+    envelope = builder.build(request=AgentRunRequest(question="What documents do I need?"))
+    emitter = AgentRunEventEmitter(run_id=envelope.run_id)
+
+    with bind_agent_event_emitter(emitter):
+        result = await BasicQAReActHandler(
+            chat=chat,
+            harness=harness,
+            context_builder=builder,
+        ).run(
+            envelope=envelope,
+            route=RouteAgent().decide(envelope),
+            runtime=HarnessRunContext(
+                run_id=envelope.run_id,
+                handler_id="basic_qa_react",
+                db=object(),
+                top_k=5,
+                knowledge_base_id=None,
+                category="study-visas",
+                user_id=None,
+            ),
+        )
+
+    assert chat.answer_stream_calls == 2
+    assert result.answer == "You need a current passport and your CAS."
+    public_event_payload = json.dumps(
+        [event.model_dump(by_alias=True, mode="json") for event in emitter.replay()],
+        ensure_ascii=False,
+    )
+    assert "public_reasoning_summary" not in public_event_payload
+    assert '"tool":"knowledge_base_search"' not in public_event_payload
 
 
 @pytest.mark.anyio

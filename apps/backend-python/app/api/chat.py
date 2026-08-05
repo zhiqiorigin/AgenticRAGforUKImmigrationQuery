@@ -21,6 +21,7 @@ from app.schemas.agent_events import (
     PublicActivityEvent,
     PublicActivityKind,
     PublicActivityStatus,
+    PublicAnswerDeltaEvent,
     PublicErrorEvent,
     PublicFinalEvent,
     PublicThinkingEvent,
@@ -40,6 +41,7 @@ from app.observability import runtime_metrics
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["Chat"])
 PUBLIC_THINKING_DELTA_INTERVAL_SECONDS = 0.035
+PUBLIC_ANSWER_DELTA_INTERVAL_SECONDS = 0.02
 PUBLIC_TOOL_STARTED_DISPLAY_SECONDS = 0.12
 
 
@@ -244,6 +246,10 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                 and event.type == "thinking.delta"
             ):
                 await asyncio.sleep(PUBLIC_THINKING_DELTA_INTERVAL_SECONDS)
+            if isinstance(event, PublicAnswerDeltaEvent):
+                # Yield after each evidence-gated answer delta so the transport
+                # can flush it before a later delta or terminal event arrives.
+                await asyncio.sleep(PUBLIC_ANSWER_DELTA_INTERVAL_SECONDS)
             if (
                 isinstance(event, PublicActivityEvent)
                 and event.kind == PublicActivityKind.TOOL

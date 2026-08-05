@@ -176,6 +176,7 @@ export function RecentConversationsCard({
                 data-dragging={conversation.id === draggingId}
                 data-drop-target={conversation.id === dropTargetId}
                 data-menu-open={isMenuOpen}
+                data-confirming-delete={isConfirmingDelete}
                 key={conversation.id}
                 draggable={canReorder && !isLocked && !isConfirmingDelete && !isEditing && !isMenuOpen}
                 onDragStart={(event) => handleDragStart(event, conversation.id)}
@@ -245,8 +246,12 @@ export function RecentConversationsCard({
                       type="button"
                       onClick={() => onOpenConversation(conversation.id)}
                     >
-                      <span className="recent-icon" aria-hidden="true">
-                        {conversation.title.slice(0, 1).toUpperCase()}
+                      <span className={`recent-icon${isLocked ? ' streaming' : ''}`} aria-hidden="true">
+                        {isLocked ? (
+                          <span className="recent-streaming-spinner" />
+                        ) : (
+                          conversation.title.slice(0, 1).toUpperCase()
+                        )}
                       </span>
                       <span className="recent-copy">
                         <strong>{conversation.title}</strong>

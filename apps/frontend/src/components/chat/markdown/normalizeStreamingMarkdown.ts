@@ -1,10 +1,21 @@
 export function normalizeStreamingMarkdown(content: string, isStreaming: boolean) {
   if (!isStreaming) return content
 
-  const fenceMatches = content.match(/```/g)
-  if (fenceMatches && fenceMatches.length % 2 === 1) {
-    return `${content}\n\`\`\``
+  let result = content
+
+  // Close unclosed fenced code blocks: count ``` occurrences, close if odd
+  const fenceOpenings = (result.match(/```/g) ?? []).length
+  if (fenceOpenings % 2 === 1) {
+    // Append a closing fence on a new line
+    result = `${result}\n\`\`\``
   }
 
-  return content
+  // Close unclosed inline code: count single/double backticks (not fences)
+  const totalBackticks = (result.match(/`/g) ?? []).length
+  const inlineBackticks = totalBackticks - fenceOpenings * 3
+  if (inlineBackticks % 2 === 1) {
+    result = `${result}\` `
+  }
+
+  return result
 }

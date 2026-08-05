@@ -274,14 +274,15 @@ export const useConversationStore = create<ConversationState>()(
     }),
     {
       name: 'ukvisacompass-conversations',
-      version: 1,
+      // Message bodies can be large (especially citations and agent metadata), so
+      // they must be fetched from the BFF rather than stored in localStorage.
+      // Bumping the version discards the legacy full-history cache on the next load.
+      version: 2,
       partialize: (state) => ({
         conversations: state.conversations.slice(0, 20).map((conversation) => ({
           ...conversation,
-          messages: conversation.messages.map((message) => ({
-            ...message,
-            attachments: undefined,
-          })),
+          messages: [],
+          messagesHydratedAt: undefined,
         })),
         currentConversationId: state.currentConversationId,
       }),

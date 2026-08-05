@@ -1,0 +1,108 @@
+# ======================================
+# Node / pnpm
+# ======================================
+node_modules/
+.pnpm-store/
+pnpm-lock.yaml
+
+# ======================================
+# Build output (will be rebuilt in Docker)
+# ======================================
+dist/
+build/
+out/
+coverage/
+
+# Apps build
+apps/*/dist/
+apps/*/build/
+apps/frontend/.vite/
+
+# ======================================
+# Logs & temp
+# ======================================
+logs/
+*.log
+*.log.*
+npm-debug.log*
+.tmp/
+.temp/
+.cache/
+.eslintcache/
+
+# ======================================
+# Environment (use Docker env vars / secrets)
+# ======================================
+.env
+.env.*
+!.env.example
+!.env.docker
+
+# ======================================
+# OS / Editor
+# ======================================
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+
+# ======================================
+# Git
+# ======================================
+.git/
+.gitattributes
+
+# ======================================
+# Test & coverage
+# ======================================
+.jest/
+coverage/
+*.test.js
+*.test.ts
+
+# ======================================
+# Python
+# ======================================
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+.eggs/
+
+# ======================================
+# Documentation & misc
+# ======================================
+docs/
+outputs/
+tmp/
+interview/
+tools/
+.claude/
+.agents/
+
+# ======================================
+# Uploads (should be volumes, not in image)
+# ======================================
+apps/backend/uploads/
+apps/backend-python/uploads/
+
+# ======================================
+# Dev logs
+# ======================================
+apps/backend-bff/.dev-logs/
+
+# ======================================
+# Observability config (mounted as volumes)
+# ======================================
+observability/
+
+# ======================================
+# README, LICENSE, CLAUDE.md, AGENTS.md
+# ======================================
+README*.md
+LICENSE
+CLAUDE.md
+AGENTS.md

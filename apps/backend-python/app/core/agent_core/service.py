@@ -16,6 +16,7 @@ from app.core.agent_core.tools.knowledge_base_search import (
     knowledge_base_search_definition,
 )
 from app.core.agent_core.react import BasicQAReActHandler
+from app.core.agent_core.prompts import CORE_SYSTEM_PROMPT_VERSION
 from app.core.agent_core.router import (
     ModelDomainRouteAgent,
     RouteAgent,
@@ -117,7 +118,7 @@ class AgentCoreService:
         conversation = self._conversation_context(memory, confirmed_facts, use_memory)
         envelope = self.checkpoints.load(
             request.run_id,
-            prompt_version="agent-core-system.v1",
+            prompt_version=CORE_SYSTEM_PROMPT_VERSION,
             tool_catalog_version="1",
             provider_version=f"{self.providers.chat.provider}:{self.providers.chat.model_name}",
         )
@@ -221,7 +222,7 @@ class AgentCoreService:
                     "route": result.route.model_dump(mode="json"),
                     "iterations": result.working_state.iteration,
                     "duration_ms": round((perf_counter() - started) * 1000, 3),
-                    "prompt_version": "agent-core-system.v1",
+                    "prompt_version": CORE_SYSTEM_PROMPT_VERSION,
                     "tool_catalog_version": "1",
                 },
                 token_usage=usage_recorder.totals(),

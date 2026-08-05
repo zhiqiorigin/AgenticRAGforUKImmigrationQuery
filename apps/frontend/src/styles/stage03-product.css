@@ -3073,6 +3073,370 @@
   outline-offset: 3px;
 }
 
+/* Evidence is deliberately nested: reveal the source collection first, then
+   expand only the one GOV.UK page the user wants to inspect. */
+.chat-evidence {
+  border-color: #d9e3ee;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(38, 83, 139, 0.05);
+}
+
+.chat-evidence[data-level='review'] {
+  border-color: #d9e3ee;
+  background: #fff;
+  color: #274d7a;
+}
+
+.chat-evidence summary {
+  min-height: 54px;
+  padding: 9px 14px;
+}
+
+.chat-evidence summary:hover {
+  background: #f7faff;
+}
+
+.evidence-status-icon {
+  width: 28px;
+  height: 28px;
+  background: #edf4ff;
+  color: #2878e8;
+  box-shadow: inset 0 0 0 1px #d9e9ff;
+}
+
+.evidence-expand-label {
+  padding: 4px 8px;
+  border: 1px solid #dce7f5;
+  border-radius: 999px;
+  background: #f5f9ff;
+  color: #52749a;
+}
+
+.evidence-disclosure-body {
+  padding: 14px;
+  border-top-color: #e5ebf2;
+  background: #f8fafc;
+}
+
+.evidence-disclosure-body ol {
+  gap: 8px;
+}
+
+.evidence-disclosure-body li {
+  grid-template-columns: 24px minmax(0, 1fr);
+}
+
+.evidence-source-number {
+  padding-top: 13px;
+  color: #9aaabe;
+}
+
+.evidence-source-card {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border-color: #dfe7f0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.evidence-source-card > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 54px;
+  padding: 9px 11px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.evidence-source-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+.evidence-source-card > summary:hover {
+  background: #f7faff;
+}
+
+.evidence-source-card > summary:focus-visible {
+  outline: 3px solid rgba(11, 99, 206, 0.22);
+  outline-offset: -3px;
+}
+
+.evidence-source-mark {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 7px;
+  background: #edf4ff;
+  color: #356da9;
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.evidence-source-chevron {
+  width: 7px;
+  height: 7px;
+  margin-right: 3px;
+  border-right: 1.5px solid #70849c;
+  border-bottom: 1.5px solid #70849c;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 160ms ease;
+}
+
+.evidence-source-card[open] .evidence-source-chevron {
+  transform: rotate(225deg) translate(-2px, -1px);
+}
+
+.evidence-source-details {
+  padding: 0 11px 11px 44px;
+  border-top: 1px solid #edf1f5;
+  background: #fbfcfe;
+  animation: evidence-reveal 180ms ease both;
+}
+
+.evidence-source-details p {
+  margin: 10px 0;
+  color: #60738a;
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1.58;
+}
+
+.evidence-source-details .evidence-source-actions {
+  gap: 14px;
+}
+
+/* Minimal source-list treatment: hierarchy and dividers replace nested cards. */
+.chat-evidence {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #263f61;
+  overflow: visible;
+}
+
+.chat-evidence[data-level='review'] {
+  border: 0;
+  background: transparent;
+  color: #263f61;
+}
+
+.chat-evidence > summary {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  min-height: 58px;
+  padding: 6px 0;
+}
+
+.chat-evidence > summary:hover { background: transparent; }
+.chat-evidence > summary:focus-visible { outline-offset: 2px; }
+
+.chat-evidence .evidence-status-icon {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: #edf4ff;
+  box-shadow: none;
+  color: transparent;
+  font-size: 0;
+}
+
+.chat-evidence .evidence-status-icon::before {
+  position: absolute;
+  top: 6px;
+  left: 7px;
+  width: 10px;
+  height: 13px;
+  border: 1.5px solid #2775e6;
+  border-radius: 2px;
+  background: #edf4ff;
+  box-shadow: 3px -3px 0 -1px #edf4ff, 3px -3px 0 0 #79a9ed;
+  content: '';
+}
+
+.chat-evidence .evidence-status-icon::after {
+  position: absolute;
+  top: 12px;
+  left: 10px;
+  width: 5px;
+  height: 1.5px;
+  border-radius: 99px;
+  background: #2775e6;
+  box-shadow: 0 3px 0 #2775e6;
+  content: '';
+}
+
+.chat-evidence .evidence-expand-label { display: none; }
+
+.evidence-disclosure-body {
+  padding: 0;
+  border-top: 1px solid #dfe5eb;
+  background: transparent;
+}
+
+.evidence-disclosure-body > header { display: none; }
+.evidence-disclosure-body ol { gap: 0; }
+.evidence-disclosure-body li { display: block; }
+.evidence-source-number { display: none; }
+
+.evidence-source-card {
+  border: 0;
+  border-bottom: 1px solid #dfe5eb;
+  border-radius: 0;
+  background: transparent;
+  color: #1c2e48;
+}
+
+.evidence-source-card:hover {
+  border-color: #dfe5eb;
+  background: transparent;
+}
+
+.evidence-source-card > summary {
+  min-height: 66px;
+  padding: 12px;
+}
+
+.evidence-source-card > summary:hover { background: #fafcff; }
+.evidence-source-card[open] {
+  background: #f5f8fc;
+  animation: evidence-source-surface 180ms ease both;
+}
+.evidence-source-card[open] > summary:hover { background: transparent; }
+
+.evidence-source-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #eaf2ff;
+  color: #2472e8;
+}
+
+.evidence-source-mark svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.35;
+}
+
+.evidence-source-copy strong {
+  color: #172d4a;
+  font-size: 13px;
+  font-weight: 680;
+}
+
+.evidence-source-copy > span {
+  color: #7a8ca3;
+  font-size: 11px;
+}
+
+.evidence-source-details {
+  padding: 0 16px 16px 55px;
+  border: 0;
+  background: transparent;
+}
+
+.evidence-source-details .chat-markdown {
+  margin: 2px 0 13px;
+  color: #465d79;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.evidence-source-details .chat-markdown p,
+.evidence-source-details .chat-markdown ul,
+.evidence-source-details .chat-markdown ol,
+.evidence-source-details .chat-markdown blockquote,
+.evidence-source-details .chat-markdown pre {
+  margin: 0 0 8px;
+}
+
+.evidence-source-details .chat-markdown h1,
+.evidence-source-details .chat-markdown h2,
+.evidence-source-details .chat-markdown h3,
+.evidence-source-details .chat-markdown h4 {
+  margin: 10px 0 5px;
+  font-size: 1em;
+}
+
+.evidence-source-details .chat-markdown ul,
+.evidence-source-details .chat-markdown ol {
+  padding-left: 1.35em;
+}
+
+.evidence-source-details .chat-markdown li {
+  margin: 3px 0;
+}
+
+.evidence-source-details .chat-markdown pre {
+  padding: 9px 10px;
+  font-size: 0.92em;
+}
+
+.evidence-source-details .evidence-source-actions a { font-size: 11px; }
+
+/* Chromium supports animating the native details content pseudo-element.
+   The existing keyframe remains a graceful fallback in older engines. */
+@supports selector(::details-content) {
+  .chat-evidence,
+  .evidence-source-card {
+    interpolate-size: allow-keywords;
+  }
+
+  .chat-evidence::details-content,
+  .evidence-source-card::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      block-size 220ms ease,
+      content-visibility 220ms allow-discrete,
+      opacity 150ms ease;
+  }
+
+  .chat-evidence[open]::details-content,
+  .evidence-source-card[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+
+  .evidence-source-card[open] .evidence-source-details > * {
+    animation: evidence-content-enter 200ms 35ms ease both;
+  }
+}
+
+@keyframes evidence-source-surface {
+  from { background-color: transparent; }
+  to { background-color: #f5f8fc; }
+}
+
+@keyframes evidence-content-enter {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evidence-source-card[open],
+  .evidence-source-card[open] .evidence-source-details > * {
+    animation: none;
+  }
+
+  .chat-evidence::details-content,
+  .evidence-source-card::details-content,
+  .evidence-source-chevron {
+    transition: none;
+  }
+}
+
 @keyframes evidence-reveal {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
