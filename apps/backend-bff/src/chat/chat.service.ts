@@ -1,4 +1,9 @@
-import { BadGatewayException, BadRequestException, Injectable, Optional } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { AuditLogService } from '../audit/audit-log.service';
 import { CurrentUser } from '../auth/types/current-user.type';
@@ -19,7 +24,11 @@ import {
 import { PythonAgenticRequest } from '../python/dto/python-agentic-request.dto';
 import { PythonAgentClient } from '../python/python-agent.client';
 import { ChatResponseMapper } from './chat-response.mapper';
-import { AgenticChatRequestDto, ChatImageAttachmentDto } from './dto/chat-request.dto';
+import { ChatImagesService } from './chat-images.service';
+import {
+  AgenticChatRequestDto,
+  ChatImageAttachmentDto,
+} from './dto/chat-request.dto';
 import { AgenticChatResponseDto } from './dto/chat-response.dto';
 import { ChatStreamEventDto } from './dto/chat-stream-event.dto';
 
@@ -28,6 +37,7 @@ interface AgenticRequestContext {
   pythonRequest: PythonAgenticRequest;
   runId: string;
   trustedSnapshots: Record<string, TrustedApplicationSnapshot>;
+  storedAttachments: ChatImageAttachmentDto[];
 }
 
 @Injectable()
@@ -39,6 +49,7 @@ export class ChatService {
     private readonly monitoring: TrafficMonitoringService,
     private readonly casesService: CasesService,
     private readonly auditLog: AuditLogService,
+    private readonly chatImagesService: ChatImagesService,
     @Optional()
     private readonly applicationProposals?: ApplicationProposalsService,
     @Optional()
@@ -47,7 +58,13 @@ export class ChatService {
 
   async agentic(
     request: AgenticChatRequestDto,
-    options: { signal?: AbortSignal; user?: CurrentUser; requestId?: string; traceparent?: string; tracestate?: string } = {},
+    options: {
+      signal?: AbortSignal;
+      user?: CurrentUser;
+      requestId?: string;
+      traceparent?: string;
+      tracestate?: string;
+    } = {},
   ): Promise<AgenticChatResponseDto> {
     const requestedConversationId =
       request.conversationId ?? request.conversation_id;
@@ -56,20 +73,36 @@ export class ChatService {
     try {
       const context = await this.prepareRequest(request, options.user);
       activeRunId = context.runId;
-      this.observability?.startRun({ runId: context.runId, requestId: options.requestId, userId: options.user?.id, conversationId: context.requestedConversationId });
+      this.observability?.startRun({
+        runId: context.runId,
+        requestId: options.requestId,
+        userId: options.user?.id,
+        conversationId: context.requestedConversationId,
+      });
       const response = await this.pythonAgentClient.agentic(
         context.pythonRequest,
-        { signal: options.signal, requestId: options.requestId, runId: context.runId, traceparent: options.traceparent, tracestate: options.tracestate },
+        {
+          signal: options.signal,
+          requestId: options.requestId,
+          runId: context.runId,
+          traceparent: options.traceparent,
+          tracestate: options.tracestate,
+        },
       );
       return await this.completeExchange({
         request,
         requestedConversationId: context.requestedConversationId,
-          mapped: this.responseMapper.toAgenticResponse(response),
-          context,
+        mapped: this.responseMapper.toAgenticResponse(response),
+        context,
         user: options.user,
       });
     } catch (error) {
-      if (activeRunId) this.observability?.completeRun({ runId: activeRunId, status: this.toChatFailureStatus(error), errorCode: this.toChatFailureStatus(error) });
+      if (activeRunId)
+        this.observability?.completeRun({
+          runId: activeRunId,
+          status: this.toChatFailureStatus(error),
+          errorCode: this.toChatFailureStatus(error),
+        });
       this.recordFailed(request, requestedConversationId, error, options.user);
       throw error;
     }
@@ -77,7 +110,13 @@ export class ChatService {
 
   async *streamAgentic(
     request: AgenticChatRequestDto,
-    options: { signal?: AbortSignal; user?: CurrentUser; requestId?: string; traceparent?: string; tracestate?: string } = {},
+    options: {
+      signal?: AbortSignal;
+      user?: CurrentUser;
+      requestId?: string;
+      traceparent?: string;
+      tracestate?: string;
+    } = {},
   ): AsyncGenerator<ChatStreamEventDto> {
     const requestedConversationId =
       request.conversationId ?? request.conversation_id;
@@ -89,10 +128,21 @@ export class ChatService {
     this.recordStarted(request, options.user);
     try {
       const context = await this.prepareRequest(request, options.user);
-      this.observability?.startRun({ runId: context.runId, requestId: options.requestId, userId: options.user?.id, conversationId: context.requestedConversationId });
+      this.observability?.startRun({
+        runId: context.runId,
+        requestId: options.requestId,
+        userId: options.user?.id,
+        conversationId: context.requestedConversationId,
+      });
       const stream = this.pythonAgentClient.streamAgentic(
         context.pythonRequest,
-        { signal: options.signal, requestId: options.requestId, runId: context.runId, traceparent: options.traceparent, tracestate: options.tracestate },
+        {
+          signal: options.signal,
+          requestId: options.requestId,
+          runId: context.runId,
+          traceparent: options.traceparent,
+          tracestate: options.tracestate,
+        },
       );
 
       for await (const event of stream) {
@@ -123,7 +173,11 @@ export class ChatService {
         }
 
         if (event.type === 'error') {
-          this.observability?.completeRun({ runId, status: this.toChatFailureStatus(event.error.code), errorCode: event.error.code });
+          this.observability?.completeRun({
+            runId,
+            status: this.toChatFailureStatus(event.error.code),
+            errorCode: event.error.code,
+          });
           this.recordFailed(
             request,
             requestedConversationId,
@@ -142,7 +196,11 @@ export class ChatService {
         message: 'Python Agent stream ended without a terminal event',
       });
     } catch (error) {
-      this.observability?.completeRun({ runId, status: this.toChatFailureStatus(error), errorCode: this.toChatFailureStatus(error) });
+      this.observability?.completeRun({
+        runId,
+        status: this.toChatFailureStatus(error),
+        errorCode: this.toChatFailureStatus(error),
+      });
       this.recordFailed(request, requestedConversationId, error, options.user);
       if (!runStarted) {
         const started = this.createRunStarted(fallbackRunId);
@@ -181,11 +239,28 @@ export class ChatService {
         })
       : { publicBundle: {}, trustedSnapshots: {} };
     const runId = request.runId ?? randomUUID();
-    const attachments = this.validateAttachments(request.attachments ?? []);
+    const inlineAttachments = this.validateAttachments(
+      request.attachments ?? [],
+    );
+    const resolvedAttachments = await this.resolveAttachmentIds(
+      request.attachmentIds ?? [],
+      user?.id,
+    );
+    const allAttachments = [...inlineAttachments, ...resolvedAttachments];
     return {
       requestedConversationId,
       runId,
       trustedSnapshots: applicationRuntime.trustedSnapshots,
+      storedAttachments: [
+        ...resolvedAttachments.map(({ dataUrl: _dataUrl, ...attachment }) => ({
+          ...attachment,
+          dataUrl: '',
+        })),
+        ...(request.attachments ?? []).map((attachment) => ({
+          ...attachment,
+          dataUrl: '',
+        })),
+      ],
       pythonRequest: {
         question: request.question,
         knowledge_base_id: request.knowledge_base_id,
@@ -193,7 +268,7 @@ export class ChatService {
         user_id: user?.id,
         run_id: runId,
         application_context: applicationRuntime.publicBundle,
-        image_attachments: attachments.map((attachment) => ({
+        image_attachments: allAttachments.map((attachment) => ({
           id: attachment.id,
           name: attachment.name,
           media_type: attachment.mediaType,
@@ -211,11 +286,19 @@ export class ChatService {
     user?: CurrentUser,
     partialText?: string,
   ): Promise<void> {
+    const storedAttachments = await this.buildStoredAttachments(
+      request.attachmentIds ?? [],
+      request.attachments ?? [],
+      user?.id,
+    );
     await this.conversationsService.saveCancelledExchange({
       requestedConversationId:
         request.conversationId ?? request.conversation_id,
       mode: 'agentic',
-      request,
+      request: {
+        ...request,
+        attachments: storedAttachments,
+      },
       userId: user?.id,
       partialText: partialText ?? '',
     });
@@ -266,21 +349,116 @@ export class ChatService {
     return attachments;
   }
 
+  /**
+   * Resolve attachmentIds into ChatImageAttachmentDto with base64 data_url.
+   * Reads the stored file from disk, base64-encodes it, and returns the
+   * same shape as an inline attachment so Python requires zero changes.
+   */
+  private async resolveAttachmentIds(
+    ids: string[],
+    userId?: string,
+  ): Promise<ChatImageAttachmentDto[]> {
+    if (!ids.length) return [];
+    if (!userId) {
+      throw new BadRequestException(
+        'An authenticated user is required for image attachments.',
+      );
+    }
+
+    const results = await Promise.all(
+      ids.map(async (fileId) => {
+        const { image, buffer } = await this.chatImagesService.loadForAgent(
+          fileId,
+          userId,
+        );
+        const dataUrl = `data:${image.mimeType};base64,${buffer.toString('base64')}`;
+        return {
+          id: fileId,
+          name: image.originalName,
+          mediaType: image.mimeType as ChatImageAttachmentDto['mediaType'],
+          dataUrl,
+          size: buffer.byteLength,
+          width: image.width ?? undefined,
+          height: image.height ?? undefined,
+        };
+      }),
+    );
+
+    // Enforce total size limit (same as inline attachments)
+    const maxTotalBytes = 8 * 1024 * 1024;
+    const totalBytes = results.reduce((sum, a) => sum + a.size, 0);
+    if (totalBytes > maxTotalBytes) {
+      throw new BadRequestException({
+        code: 'image_attachments_too_large',
+        message: 'Attached images may use up to 8 MB per message.',
+      });
+    }
+
+    return results;
+  }
+
+  /**
+   * Convert attachmentIds + legacy inline attachments into the stored
+   * reference format (without base64 dataUrl) for DB persistence.
+   */
+  private async buildStoredAttachments(
+    ids: string[],
+    inlineAttachments: ChatImageAttachmentDto[],
+    userId?: string,
+  ): Promise<ChatImageAttachmentDto[]> {
+    if (ids.length && !userId) {
+      throw new BadRequestException(
+        'An authenticated user is required for image attachments.',
+      );
+    }
+    // Resolve fileIds to stored references
+    const resolvedRefs = await Promise.all(
+      ids.map(async (fileId) => {
+        const { image: record } = await this.chatImagesService.loadForAgent(
+          fileId,
+          userId!,
+        );
+        return {
+          id: fileId,
+          name: record.originalName,
+          mediaType: record.mimeType as ChatImageAttachmentDto['mediaType'],
+          dataUrl: '', // placeholder — stored format never includes data
+          size: record.size,
+          width: record.width ?? undefined,
+          height: record.height ?? undefined,
+        };
+      }),
+    );
+    // Legacy inline attachments: strip dataUrl to avoid storing base64 in DB
+    const strippedInlines = inlineAttachments.map((a) => ({
+      ...a,
+      dataUrl: '', // stored without base64
+    }));
+    return [...resolvedRefs, ...strippedInlines];
+  }
+
   private matchesImageSignature(
     value: Buffer,
     mediaType: ChatImageAttachmentDto['mediaType'],
   ): boolean {
     if (mediaType === 'image/png') {
-      return value.subarray(0, 8).equals(
-        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      );
+      return value
+        .subarray(0, 8)
+        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     }
     if (mediaType === 'image/jpeg') {
-      return value.length >= 3 && value[0] === 0xff && value[1] === 0xd8 && value[2] === 0xff;
+      return (
+        value.length >= 3 &&
+        value[0] === 0xff &&
+        value[1] === 0xd8 &&
+        value[2] === 0xff
+      );
     }
-    return value.length >= 12
-      && value.subarray(0, 4).toString('ascii') === 'RIFF'
-      && value.subarray(8, 12).toString('ascii') === 'WEBP';
+    return (
+      value.length >= 12 &&
+      value.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      value.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
   }
 
   private async completeExchange(input: {
@@ -294,11 +472,8 @@ export class ChatService {
     const selectedSnapshot = selectedRef
       ? input.context.trustedSnapshots[selectedRef]
       : undefined;
-    const {
-      applicationProposalDraft,
-      privateObservability,
-      ...publicMapped
-    } = input.mapped;
+    const { applicationProposalDraft, privateObservability, ...publicMapped } =
+      input.mapped;
     let response: AgenticChatResponseDto = {
       ...publicMapped,
       runId: input.context.runId,
@@ -311,6 +486,7 @@ export class ChatService {
         ...input.request,
         caseId: selectedSnapshot?.caseId ?? input.request.caseId,
         runId: input.context.runId,
+        attachments: input.context.storedAttachments,
       },
       response,
       userId: input.user?.id,
@@ -388,7 +564,8 @@ export class ChatService {
       metadata: {
         caseId: request.caseId,
         mode: 'agentic',
-        attachmentCount: request.attachments?.length ?? 0,
+        attachmentCount:
+          request.attachmentIds?.length ?? request.attachments?.length ?? 0,
       },
     });
   }
@@ -535,9 +712,7 @@ export class ChatService {
       const value = payload as Record<string, unknown>;
       return {
         code:
-          typeof value.code === 'string'
-            ? value.code
-            : 'proposal_unavailable',
+          typeof value.code === 'string' ? value.code : 'proposal_unavailable',
         message:
           typeof value.message === 'string'
             ? value.message
@@ -552,19 +727,33 @@ export class ChatService {
 
   private toUsageSummary(response: AgenticChatResponseDto) {
     const usage = response.agentState.tokenUsage ?? {};
-    const trace = (response as AgenticChatResponseDto & { privateObservability?: Record<string, unknown> }).privateObservability;
-    const calls = Array.isArray(trace?.modelCalls) ? trace.modelCalls as never[] : [];
+    const trace = (
+      response as AgenticChatResponseDto & {
+        privateObservability?: Record<string, unknown>;
+      }
+    ).privateObservability;
+    const calls = Array.isArray(trace?.modelCalls)
+      ? (trace.modelCalls as never[])
+      : [];
     return {
       handler: typeof trace?.handler === 'string' ? trace.handler : undefined,
       route: typeof trace?.route === 'string' ? trace.route : undefined,
-      durationMs: typeof trace?.durationMs === 'number' ? trace.durationMs : undefined,
+      durationMs:
+        typeof trace?.durationMs === 'number' ? trace.durationMs : undefined,
       verified: trace?.usageVerified === true,
-      calls: calls.length ? calls : [{
-        callId: `${response.runId ?? 'run'}-aggregate`, provider: 'unknown', model: 'unknown', operation: 'agent_run',
-        inputTokens: usage.input_tokens ?? usage.inputTokens ?? 0,
-        outputTokens: usage.output_tokens ?? usage.outputTokens ?? 0,
-        totalTokens: usage.total_tokens ?? usage.totalTokens ?? 0,
-      }],
+      calls: calls.length
+        ? calls
+        : [
+            {
+              callId: `${response.runId ?? 'run'}-aggregate`,
+              provider: 'unknown',
+              model: 'unknown',
+              operation: 'agent_run',
+              inputTokens: usage.input_tokens ?? usage.inputTokens ?? 0,
+              outputTokens: usage.output_tokens ?? usage.outputTokens ?? 0,
+              totalTokens: usage.total_tokens ?? usage.totalTokens ?? 0,
+            },
+          ],
     };
   }
 }

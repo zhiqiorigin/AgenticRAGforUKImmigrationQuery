@@ -22,8 +22,15 @@ import {
 import { CreateApplicationProposalWorkflow1785594000000 } from './migrations/1785594000000-CreateApplicationProposalWorkflow';
 import { AddConversationManagement1785680400000 } from './migrations/1785680400000-AddConversationManagement';
 import { AddConversationImageAttachments1785766800000 } from './migrations/1785766800000-AddConversationImageAttachments';
-import { AgentRunRecord, DurableAuditLogRecord, LlmUsageRecord, ProductEventRecord } from '../monitoring/entities/observability.entity';
+import {
+  AgentRunRecord,
+  DurableAuditLogRecord,
+  LlmUsageRecord,
+  ProductEventRecord,
+} from '../monitoring/entities/observability.entity';
 import { CreateObservabilityMonitoring1785853200000 } from './migrations/1785853200000-CreateObservabilityMonitoring';
+import { CreateChatImageRecords1785900000000 } from './migrations/1785900000000-CreateChatImageRecords';
+import { ChatImageRecordEntity } from '../chat/entities/chat-image.entity';
 
 const entities = [
   VisaCaseRecord,
@@ -41,6 +48,7 @@ const entities = [
   LlmUsageRecord,
   ProductEventRecord,
   DurableAuditLogRecord,
+  ChatImageRecordEntity,
 ];
 
 const migrations = [
@@ -50,6 +58,7 @@ const migrations = [
   AddConversationManagement1785680400000,
   AddConversationImageAttachments1785766800000,
   CreateObservabilityMonitoring1785853200000,
+  CreateChatImageRecords1785900000000,
 ];
 
 export function databaseOptions(
@@ -71,7 +80,10 @@ export function databaseOptions(
     migrationsRun: true,
     ssl:
       get('DATABASE_SSL') === 'true'
-        ? { rejectUnauthorized: get('DATABASE_SSL_REJECT_UNAUTHORIZED') !== 'false' }
+        ? {
+            rejectUnauthorized:
+              get('DATABASE_SSL_REJECT_UNAUTHORIZED') !== 'false',
+          }
         : false,
   };
 }

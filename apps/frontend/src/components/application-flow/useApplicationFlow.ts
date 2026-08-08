@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { evaluateApplicationFlowConditions } from '../../features/application/workflow-schema'
 import type { ApplicationFlowTemplate } from '../../features/application/workflow-schema'
 import {
@@ -67,10 +67,14 @@ export function useApplicationFlow(
     availableStepIds.has(step.id) && !completedStepIds.has(step.id),
   )?.id ?? applicableSteps.at(-1)?.id ?? ''
   const [selectedStepId, setSelectedStepId] = useState(resumeStepId)
+  const prevResumeStepIdRef = useRef(resumeStepId)
 
-  useEffect(() => {
+  // When the application or template identity changes, reset to the new
+  // resume step. Render-phase sync avoids the need for an effect.
+  if (prevResumeStepIdRef.current !== resumeStepId) {
+    prevResumeStepIdRef.current = resumeStepId
     setSelectedStepId(resumeStepId)
-  }, [application.id, template.id])
+  }
 
   const selectedIndex = Math.max(
     0,

@@ -6,7 +6,9 @@
     { "type": "stat", "title": "BFF errors", "gridPos": { "h": 8, "w": 6, "x": 6, "y": 0 }, "targets": [{ "expr": "sum(rate(ukvc_bff_http_errors_total[5m]))", "refId": "A" }] },
     { "type": "timeseries", "title": "Model tokens", "gridPos": { "h": 10, "w": 12, "x": 12, "y": 0 }, "targets": [{ "expr": "sum by (model, direction) (rate(ukvc_model_tokens_total[5m]))", "refId": "A" }] },
     { "type": "timeseries", "title": "Agent terminal states", "gridPos": { "h": 10, "w": 12, "x": 0, "y": 10 }, "targets": [{ "expr": "sum by (status) (increase(ukvc_agent_lifecycle_total[15m]))", "refId": "A" }] },
-    { "type": "timeseries", "title": "Tool outcomes", "gridPos": { "h": 10, "w": 12, "x": 12, "y": 10 }, "targets": [{ "expr": "sum by (tool, status) (rate(ukvc_tool_calls_total[5m]))", "refId": "A" }] }
+    { "type": "timeseries", "title": "Tool outcomes", "gridPos": { "h": 10, "w": 12, "x": 12, "y": 10 }, "targets": [{ "expr": "sum by (tool, status) (rate(ukvc_tool_calls_total[5m]))", "refId": "A" }] },
+    { "type": "timeseries", "title": "Circuit breaker events", "gridPos": { "h": 10, "w": 12, "x": 0, "y": 20 }, "targets": [{ "expr": "sum by (state) (increase(ukvc_circuit_events_total[15m]))", "refId": "A" }] },
+    { "type": "stat", "title": "Circuit state", "gridPos": { "h": 8, "w": 6, "x": 0, "y": 8 }, "targets": [{ "expr": "ukvc_circuit_events_total{state=\"open\"} or vector(0)", "refId": "A" }] }
   ],
   "schemaVersion": 40,
   "tags": ["ukvisacompass", "agent", "tokens"],

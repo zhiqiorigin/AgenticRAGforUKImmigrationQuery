@@ -75,7 +75,11 @@ export function ApplicationMaterialUploader({
       .finally(() => setIsLoading(false))
 
     return () => controller.abort()
-  }, [caseId, material.id])
+    // material.status is read inside the effect but only used to decide whether
+    // to call onFileSelect; adding onFileSelect as a dep would re-fetch on every
+    // render when the parent passes an inline function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [caseId, material.id, material.status])
 
   useEffect(() => () => {
     previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))

@@ -1,8 +1,12 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { json, urlencoded } from 'express';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
-import { startOpenTelemetry, stopOpenTelemetry } from './monitoring/opentelemetry';
+import {
+  startOpenTelemetry,
+  stopOpenTelemetry,
+} from './monitoring/opentelemetry';
 import { SsrService } from './ssr';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -16,6 +20,24 @@ async function bootstrap() {
   app.enableShutdownHooks();
   app.use(json({ limit: '12mb' }));
   app.use(urlencoded({ extended: true, limit: '12mb' }));
+  app.use(
+    helmet({
+      // The Vite frontend and BFF use different local origins in development.
+      // Chat image bytes remain user-authorized by their controller, but the
+      // browser must be allowed to render those authorized cross-origin bytes.
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          imgSrc: ["'self'", 'data:', 'https:'],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          scriptSrc: ["'self'"],
+          connectSrc: ["'self'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
 
   // ── SSR & static assets (Express level, before NestJS routing) ──────────
   // These are installed on the raw Express instance so they bypass NestJS's
@@ -60,18 +82,30 @@ async function bootstrap() {
 
         const ext = path.extname(filePath).toLowerCase();
         const mimeTypes: Record<string, string> = {
-          '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
-          '.css': 'text/css', '.json': 'application/json',
-          '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
-          '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff',
+          '.html': 'text/html',
+          '.js': 'text/javascript',
+          '.mjs': 'text/javascript',
+          '.css': 'text/css',
+          '.json': 'application/json',
+          '.svg': 'image/svg+xml',
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.ico': 'image/x-icon',
+          '.woff2': 'font/woff2',
+          '.woff': 'font/woff',
         };
-        res.setHeader('Content-Type', mimeTypes[ext] ?? 'application/octet-stream');
+        res.setHeader(
+          'Content-Type',
+          mimeTypes[ext] ?? 'application/octet-stream',
+        );
         res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
         res.sendFile(filePath);
       });
       logger.log(`Serving static files from ${frontendDist}`);
     } else {
-      logger.warn(`Frontend dist not found at ${frontendDist} — static serving disabled`);
+      logger.warn(
+        `Frontend dist not found at ${frontendDist} — static serving disabled`,
+      );
     }
 
     // SPA fallback — catch-all for workspace routes and unknown paths.
@@ -94,8 +128,7 @@ async function bootstrap() {
 
   // ── NestJS API ──────────────────────────────────────────────────────────
   const corsOrigins = (
-    process.env.CORS_ORIGINS ??
-    'http://localhost:5173,http://127.0.0.1:5173'
+    process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173'
   )
     .split(',')
     .map((origin) => origin.trim())
@@ -105,7 +138,15 @@ async function bootstrap() {
   app.enableCors({
     origin: corsOrigins,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Accept', 'Authorization', 'Content-Type', 'X-Request-Id', 'traceparent', 'tracestate', 'X-Agent-Run-Id'],
+    allowedHeaders: [
+      'Accept',
+      'Authorization',
+      'Content-Type',
+      'X-Request-Id',
+      'traceparent',
+      'tracestate',
+      'X-Agent-Run-Id',
+    ],
     exposedHeaders: ['X-Request-Id', 'traceparent'],
   });
   app.useGlobalPipes(
@@ -116,7 +157,9 @@ async function bootstrap() {
   );
 
   await app.listen(process.env.PORT ?? 3000);
-  process.once('beforeExit', () => { void stopOpenTelemetry(); });
+  process.once('beforeExit', () => {
+    void stopOpenTelemetry();
+  });
 }
 
 void bootstrap();

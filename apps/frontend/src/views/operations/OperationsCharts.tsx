@@ -21,10 +21,6 @@ function OperationsChart({ option, label, className = '', style }: ChartProps) {
   useEffect(() => {
     const element = chartRoot.current
     if (!element) return
-    if (!('IntersectionObserver' in window)) {
-      setIsVisible(true)
-      return
-    }
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) return
       setIsVisible(true)

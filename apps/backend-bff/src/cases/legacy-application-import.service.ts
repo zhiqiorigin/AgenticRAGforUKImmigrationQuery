@@ -25,10 +25,9 @@ export class LegacyApplicationImportService implements OnApplicationBootstrap {
   }
 
   async onApplicationBootstrap() {
-    const legacyCases = await this.readJson<Array<Partial<VisaCaseRecord> & { id: string }>>(
-      'cases.json',
-      [],
-    );
+    const legacyCases = await this.readJson<
+      Array<Partial<VisaCaseRecord> & { id: string }>
+    >('cases.json', []);
     const imported = await this.cases.importLegacy(legacyCases);
     const metadata = await this.readJson<{
       files?: ApplicationMaterialFile[];
@@ -45,7 +44,9 @@ export class LegacyApplicationImportService implements OnApplicationBootstrap {
 
   private async readJson<T>(name: string, fallback: T): Promise<T> {
     try {
-      return JSON.parse(await readFile(resolve(this.storageRoot, name), 'utf8')) as T;
+      return JSON.parse(
+        await readFile(resolve(this.storageRoot, name), 'utf8'),
+      ) as T;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fallback;
       this.logger.error(`Could not import legacy ${name}.`, error);

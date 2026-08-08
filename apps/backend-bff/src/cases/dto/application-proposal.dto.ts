@@ -22,4 +22,3 @@ export class ApplyApplicationProposalDto {
   @MaxLength(128)
   idempotencyKey!: string;
 }
-

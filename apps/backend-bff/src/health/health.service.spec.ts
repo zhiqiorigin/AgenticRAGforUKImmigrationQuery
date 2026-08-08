@@ -15,6 +15,10 @@ describe('HealthService', () => {
   it('returns reachable Python upstream health', async () => {
     const pythonBackend = {
       get: jest.fn().mockResolvedValue({ status: 'healthy' }),
+      circuitStatus: jest.fn().mockReturnValue({
+        requestBreaker: { opened: false, halfOpen: false, closed: true },
+        streamBreaker: { opened: false, halfOpen: false, closed: true },
+      }),
     } as unknown as PythonBackendClient;
     const service = new HealthService(pythonBackend);
 
@@ -37,6 +41,10 @@ describe('HealthService', () => {
           message: 'Python backend request timed out',
         }),
       ),
+      circuitStatus: jest.fn().mockReturnValue({
+        requestBreaker: { opened: false, halfOpen: false, closed: true },
+        streamBreaker: { opened: false, halfOpen: false, closed: true },
+      }),
     } as unknown as PythonBackendClient;
     const service = new HealthService(pythonBackend);
 

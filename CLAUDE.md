@@ -12,7 +12,7 @@ apps/backend         NestJS BFF (proxies Python, stable frontend APIs)
 apps/backend-python  FastAPI RAG / Agentic RAG (owns policy reasoning)
 packages/*           Shared workspace packages
 docs/                Architecture, product docs, tasks
-.claude/             Claude Code: skills, agents (shared via git)
+.claude/             Claude Code: skills, agents, references (shared via git)
 tools/               Local scripts
 ```
 
@@ -25,55 +25,84 @@ tools/               Local scripts
 | `apps/frontend` | UI, routing, state, rendering, user flows | Direct Python calls; invent response fields |
 | `packages/*` | Only genuinely shared code | — |
 
-## Subagents & Skills
+---
 
-Prefer delegating substantive work to the right subagent. Each knows its domain
-and reads AGENTS.md for context.
+## Development Workflow
 
-| Subagent | When to use |
-|----------|-------------|
-| `backend-rag-agent` | Python backend: RAG, agent harness, retrieval, eval, prompts, tool schemas |
-| `backend-bff-agent` | NestJS BFF: controllers, DTOs, error mapping, SSE proxy |
-| `frontend-ui-agent` | React UI: screens, chat, stores, routing, accessibility, visual QA |
-| `verification-agent` | After implementation: select + run the right checks, report risk |
-| `project-planner-agent` | Before large work: turn a broad ask into requirements → analysis → plan → tasks |
-| `frontend-interview-agent` | Interview prep: answer questions grounded in real code, improve draft answers |
+Every non-trivial task follows six stages. Each stage uses either a **skill**
+(repetitive process, runs interactively) or an **agent** (project role,
+delegated work).
 
-Skills provide detailed conventions; invoke via `/skill-name` or the Skill tool:
+```
+KICKOFF  →  PLAN  →  IMPLEMENT  →  VERIFY  →  CHECKPOINT  →  COMMIT
+  │           │          │            │           │             │
+  ▼           ▼          ▼            ▼           ▼             ▼
+/stage-    project-   domain      /verification  /stage-    /preflight
+kickoff    planner    agent(s)    or             checkpoint
+(skill)    (agent)    (agents)    verify-agent   (skill)    (skill)
+                                  (agent)
+```
 
-- `/frontend-ui` — React component patterns, chat UI, Markdown sanitization
-- `/ai-expert` — Agent engineering contracts, RAG, eval design
-- `/bff-expert` — NestJS module boundaries, DTO contracts, error mapping
-- `/verification` — Command matrix and reporting templates
-- `/stage-kickoff` — New task/milestone: scope → docs → branch → task checklist
-- `/stage-checkpoint` — Close a stage: update progress, verify, prepare git/PR
-- `/frontend-interview` — Interview methodology and quality checklist
+### Stage 1 — Kickoff: Scope & Initialize
 
-## Workflow
+**What**: Turn a broad ask into a scoped stage with task docs and a branch.
 
-For non-trivial work:
-1. Clarify the ask — restate goal, scope, affected areas, verification
-2. If the task is large, delegate to `project-planner-agent` to produce
-   `docs/tasks/<slug>/requirements.md` → `analysis.md` → `plan.md` → `tasks.md`
-3. Delegate implementation to the domain subagent
-4. Verify with `verification-agent` or run the right command (see below)
-5. Report what changed, what ran, remaining risk
+**Primary**: Invoke `/stage-kickoff` skill (interactive process). It will:
+1. Clarify scope — restate goal, outcome, affected apps, assumptions.
+2. Inspect current repo state and prior stage docs.
+3. Create/prepare the stage branch (`stage-XX-short-slug`).
+4. Create `docs/tasks/stage-XX-slug/` with `README.md` + `tasks.md`.
+5. Optionally create `requirements.md`, `analysis.md`, `plan.md`.
 
-Small fixes: read first, edit scoped, verify, report. Skip the task docs but
-keep your reasoning clear.
+**Output**: A stage directory with a task checklist ready for planning.
 
-## Coding Rules
+### Stage 2 — Plan: Design the Approach
 
-- Read existing code before designing changes; follow local patterns
-- Keep edits scoped; no unrelated refactors
-- Typed interfaces > ad hoc string parsing
-- Don't silently swallow errors
-- No new dependencies without clear justification
-- Frontend: explicit variants + composition > many boolean mode props
-- Python: deterministic policy in code/structured data, not prompts
-- Sanitize model-generated Markdown/HTML in frontend
+**What**: Analyze current state and produce a concrete implementation plan.
 
-## Verification Matrix
+**Primary**: Delegate to `project-planner-agent` (architect role). It produces:
+- `requirements.md` — what must be true when done.
+- `analysis.md` — current state, risks, existing patterns.
+- `plan.md` — implementation approach, workstreams, file-level changes.
+- `tasks.md` — small, checkable subtasks grouped by workstream.
+
+**Skip when**: Single-file fix, well-understood pattern, or kickoff docs already
+provide enough direction.
+
+### Stage 3 — Implement: Write the Code
+
+**What**: Execute the task checklist with the right domain expert.
+
+Delegate to the appropriate **agent** (project role):
+
+| Layer | Agent (role) | Use for |
+|-------|-------------|---------|
+| Python / RAG | `backend-rag-agent` | RAG, agent harness, retrieval, evals, prompts, tool schemas, policy rules |
+| NestJS BFF | `backend-bff-agent` | Controllers, DTOs, SSE proxy, error mapping, API contracts |
+| React Frontend | `frontend-ui-agent` | Screens, chat, stores, routing, citations, accessibility |
+
+Each agent is a self-contained domain expert — it carries its engineering rules
+inline and works independently. Delegate file-scoped work to agents; keep
+cross-cutting orchestration in the main conversation.
+
+**Implementation rules** (all layers):
+- Read existing code before designing changes; follow local patterns.
+- Keep edits scoped; no unrelated refactors.
+- Typed interfaces > ad hoc string parsing.
+- Don't silently swallow errors.
+- No new dependencies without clear justification.
+- Frontend: explicit variants + composition > many boolean mode props.
+- Python: deterministic policy in code/structured data, not prompts.
+- Sanitize model-generated Markdown/HTML in frontend.
+
+### Stage 4 — Verify: Run Checks
+
+**What**: Confirm the implementation works and doesn't break contracts.
+
+| Tool | Type | When |
+|------|------|------|
+| `/verification` | Skill (process) | Interactive: discuss failures, fix inline |
+| `verification-agent` | Agent (QA role) | Delegate: run all checks autonomously, report results |
 
 | Area | Command |
 |------|---------|
@@ -83,7 +112,86 @@ keep your reasoning clear.
 | RAG / evals | `cd apps/backend-python && python -m app.evaluation.run_agentic_rag_eval` |
 | Cross-workspace | `pnpm build` |
 
-If verification can't run, say why.
+If verification cannot run, report why and mark it as a future gate.
+
+### Stage 5 — Checkpoint: Close & Document
+
+**What**: Mark tasks complete, record review findings, prepare for commit/PR.
+
+**Primary**: Invoke `/stage-checkpoint` skill (interactive process). It will:
+1. Mark completed subtasks in `tasks.md`.
+2. Update stage `README.md` status.
+3. Record review findings in `review.md`.
+4. Prepare `upload-notes.md` with branch, commit message, PR summary.
+5. Report what changed, what ran, remaining risk, and next-stage recommendation.
+
+**Git safety**: Never commit to `main` directly. Stage only intended files.
+Request approval before destructive operations.
+
+### Stage 6 — Commit: Final Quality Gate
+
+**What**: Final pre-commit check before pushing.
+
+**Primary**: Invoke `/preflight` skill (process). It runs:
+scope → lint → build → test → verdict.
+
+| Signal | Verdict |
+|--------|---------|
+| All checks pass | ✅ Ready to commit |
+| Lint-only failures | ⚠️ Fix and re-run |
+| Build or test failures | ❌ Blocked |
+
+---
+
+## Tool Reference
+
+### Agents — Project Development Roles
+
+Delegate via the Agent tool. Each agent is a self-contained domain expert.
+
+| Agent | Role | Stage |
+|-------|------|-------|
+| `project-planner-agent` | Architect / Tech Lead | Plan |
+| `backend-rag-agent` | Python/RAG Developer | Implement |
+| `backend-bff-agent` | NestJS BFF Developer | Implement |
+| `frontend-ui-agent` | React Frontend Developer | Implement |
+| `verification-agent` | QA Engineer | Verify |
+| `frontend-interview-agent` | Interview Coach | (special) |
+
+### Skills — Repetitive Workflow Processes
+
+Invoke via `/skill-name` or the Skill tool. Each skill is an interactive process.
+
+| Skill | Process | Stage |
+|-------|---------|-------|
+| `/stage-kickoff` | Scope → branch → docs → task list | Kickoff |
+| `/stage-checkpoint` | Update docs → verify → review → prepare git | Checkpoint |
+| `/verification` | Select checks → run → analyze failures → report risk | Verify |
+| `/preflight` | Scope → lint → build → test → verdict | Commit |
+| `/frontend-interview` | Interview Q&A grounded in real code | (special) |
+
+### Shared Reference Checklists
+
+Agents read these from `.claude/references/` for detailed guidance:
+
+| Reference | Domain |
+|-----------|--------|
+| `agent-engineering.md` | Prompt, tool, state, memory, cost, safety design |
+| `rag-checklist.md` | RAG, citation, and policy QA checks |
+| `evaluation.md` | Evaluation design and release gates |
+| `bff-checklist.md` | NestJS BFF implementation and review |
+| `ui-checklist.md` | Frontend UI implementation and review |
+| `chat-ui.md` | Chat-specific interaction rules |
+| `verification-checklist.md` | Area-specific verification checks |
+
+---
+
+## RAG & Policy Safety
+
+- Prefer GOV.UK-backed answers with citations; mark source authority clearly.
+- Ask clarifying questions when user facts are insufficient — never guess eligibility.
+- Router, retrieval, citation, or fee-lookup changes → update evals when practical.
+- The product is information assistance, not professional legal advice — state this.
 
 ## Common Commands
 
@@ -104,17 +212,10 @@ uvicorn app.main:app --reload --port 8000
 python -m pytest
 ```
 
-## RAG & Policy Safety
-
-- Prefer GOV.UK-backed answers with citations; mark source authority clearly
-- Ask clarifying questions when user facts are insufficient — never guess eligibility
-- Router, retrieval, citation, or fee-lookup changes → update evals when practical
-- The product is information assistance, not professional legal advice — state this
-
 ## Safety
 
-- Don't overwrite or revert user changes you didn't make
-- No destructive commands unless explicitly requested
-- No secrets, tokens, credentials, private data, or local datasets in commits
-- Don't change git remotes, branch history, or repo identity unless asked
-- Never commit directly to `main`; branch first
+- Don't overwrite or revert user changes you didn't make.
+- No destructive commands unless explicitly requested.
+- No secrets, tokens, credentials, private data, or local datasets in commits.
+- Don't change git remotes, branch history, or repo identity unless asked.
+- Never commit directly to `main`; branch first.

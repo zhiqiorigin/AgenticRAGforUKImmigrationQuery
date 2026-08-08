@@ -26,6 +26,9 @@ export function ApplicationFlowRenderer({
 
   useEffect(() => {
     if (flow) onFlowProgressChange(flow.progressSteps)
+    // progressSignature acts as a stable serialisation of the progress shape,
+    // avoiding a `flow` dependency that would fire on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onFlowProgressChange, progressSignature])
 
   if (!flow) return null

@@ -30,7 +30,10 @@ export class CasesController {
   }
 
   @Get()
-  list(@CurrentUserContext() user: CurrentUser, @Query() query: CaseListQueryDto) {
+  list(
+    @CurrentUserContext() user: CurrentUser,
+    @Query() query: CaseListQueryDto,
+  ) {
     return this.casesService.list(user.id, query);
   }
 
@@ -71,7 +74,10 @@ export class CasesController {
   }
 
   @Delete(':id')
-  async delete(@CurrentUserContext() user: CurrentUser, @Param('id') id: string) {
+  async delete(
+    @CurrentUserContext() user: CurrentUser,
+    @Param('id') id: string,
+  ) {
     await this.applicationFilesService.purgeCaseArtifacts(user.id, id);
     return this.casesService.deletePermanently(user.id, id);
   }

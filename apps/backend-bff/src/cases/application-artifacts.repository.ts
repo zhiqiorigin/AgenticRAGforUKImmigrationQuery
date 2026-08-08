@@ -24,7 +24,10 @@ export interface ApplicationArtifactsPersistence {
   ): Promise<ApplicationMaterialFile | null>;
   saveFiles(files: ApplicationMaterialFile[]): Promise<void>;
   deleteFile(fileId: string): Promise<unknown>;
-  listExports(userId: string, caseId: string): Promise<ApplicationExportRecord[]>;
+  listExports(
+    userId: string,
+    caseId: string,
+  ): Promise<ApplicationExportRecord[]>;
   findExport(
     userId: string,
     caseId: string,
@@ -134,7 +137,9 @@ export class ApplicationArtifactsRepository
     return [...files, ...exports].map((row) => row.storedName);
   }
 
-  private fileFromRow(row: ApplicationMaterialFileRecord): ApplicationMaterialFile {
+  private fileFromRow(
+    row: ApplicationMaterialFileRecord,
+  ): ApplicationMaterialFile {
     return {
       ...row,
       size: Number(row.size),

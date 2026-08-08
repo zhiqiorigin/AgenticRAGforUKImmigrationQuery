@@ -127,7 +127,10 @@ export class ConversationsService {
     return { orderedIds: input.orderedIds };
   }
 
-  async delete(id: string, userId?: string): Promise<{ deleted: true; id: string }> {
+  async delete(
+    id: string,
+    userId?: string,
+  ): Promise<{ deleted: true; id: string }> {
     await this.getRecord(id, userId);
     if (!(await this.repository.deleteOwned(id, userId))) {
       throw new NotFoundException({
@@ -435,7 +438,18 @@ export class ConversationsService {
         record.applicationActionReceiptId ?? undefined,
       applicationAction: record.applicationAction ?? undefined,
       text: record.text,
-      attachments: record.attachments ?? undefined,
+      attachments:
+        record.attachments?.map((a) => ({
+          id: a.id,
+          fileId: a.id,
+          name: a.name,
+          mediaType: a.mediaType,
+          url: `/api/chat/images/${a.id}`,
+          size: a.size,
+          width: a.width ?? undefined,
+          height: a.height ?? undefined,
+          dataUrl: a.dataUrl && a.dataUrl.length > 0 ? a.dataUrl : '',
+        })) ?? undefined,
       status: record.status,
       response: record.response ?? undefined,
       error: record.error ?? undefined,
@@ -444,10 +458,7 @@ export class ConversationsService {
     };
   }
 
-  private titleFor(
-    record: ConversationRecordEntity,
-    question: string,
-  ): string {
+  private titleFor(record: ConversationRecordEntity, question: string): string {
     return record.messageCount === 0 && record.title === 'New visa conversation'
       ? this.questionTitle(question)
       : record.title;

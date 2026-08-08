@@ -20,30 +20,52 @@ export class LoggingInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const request = context.switchToHttp().getRequest();
     const { method, url } = request;
-    const requestId = request.requestId || request.headers['x-request-id'] || generateRequestId();
+    const requestId =
+      request.requestId ||
+      request.headers['x-request-id'] ||
+      generateRequestId();
     const startTime = Date.now();
 
     request.requestId = requestId;
 
     this.logger.log(
-      JSON.stringify({ event: 'http.request.started', requestId, method, path: url }),
+      JSON.stringify({
+        event: 'http.request.started',
+        requestId,
+        method,
+        path: url,
+      }),
     );
 
     return next.handle().pipe(
       tap(() => {
         const duration = Date.now() - startTime;
-        this.logger.log(JSON.stringify({ event: 'http.request.completed', requestId, method, path: url, durationMs: duration }));
+        this.logger.log(
+          JSON.stringify({
+            event: 'http.request.completed',
+            requestId,
+            method,
+            path: url,
+            durationMs: duration,
+          }),
+        );
       }),
       catchError((error) => {
         const duration = Date.now() - startTime;
         this.logger.error(
-          JSON.stringify({ event: 'http.request.failed', requestId, method, path: url, durationMs: duration, errorType: error?.constructor?.name ?? 'Error' }),
+          JSON.stringify({
+            event: 'http.request.failed',
+            requestId,
+            method,
+            path: url,
+            durationMs: duration,
+            errorType: error?.constructor?.name ?? 'Error',
+          }),
         );
         throw error;
       }),
     );
   }
-
 }
 
 /**
@@ -57,7 +79,7 @@ export class RequestIdInterceptor implements NestInterceptor {
 
     const requestId = request.headers['x-request-id'] || generateRequestId();
     request.requestId = requestId;
-    
+
     response.setHeader('x-request-id', requestId);
 
     return next.handle();
@@ -68,16 +90,29 @@ export class RequestIdInterceptor implements NestInterceptor {
  * 统一响应格式拦截器
  */
 @Injectable()
-export class TransformInterceptor<T> implements NestInterceptor<T, ApiResponse<T>> {
-  intercept(context: ExecutionContext, next: CallHandler): Observable<ApiResponse<T>> {
+export class TransformInterceptor<T>
+  implements NestInterceptor<T, ApiResponse<T>>
+{
+  intercept(
+    context: ExecutionContext,
+    next: CallHandler,
+  ): Observable<ApiResponse<T>> {
     const request = context.switchToHttp().getRequest();
-    const requestId = request.requestId || request.headers['x-request-id'] || generateRequestId();
-    
+    const requestId =
+      request.requestId ||
+      request.headers['x-request-id'] ||
+      generateRequestId();
+
     return next.handle().pipe(
-      map(data => {
+      map((data) => {
         // 如果数据已经是 ApiResponse 结构，则直接返回（避免重复包装）
-        if (data && data.code && data.message && typeof data.timestamp === 'number') {
-           return data;
+        if (
+          data &&
+          data.code &&
+          data.message &&
+          typeof data.timestamp === 'number'
+        ) {
+          return data;
         }
 
         return {
@@ -87,7 +122,7 @@ export class TransformInterceptor<T> implements NestInterceptor<T, ApiResponse<T
           timestamp: Date.now(),
           requestId: requestId,
         };
-      })
+      }),
     );
   }
 }

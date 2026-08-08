@@ -9,7 +9,9 @@ export function useActAnimation(visible: boolean) {
   const enterFrame = useRef<ReturnType<typeof requestAnimationFrame> | undefined>(undefined)
 
   useEffect(() => {
-    // Cleanup any pending timers/frames from previous effect run
+    // Animation phase management — setPhase calls here orchestrate visual
+    // state transitions and are the purpose of this effect.
+    /* eslint-disable react-hooks/set-state-in-effect */
     clearTimeout(exitTimer.current)
     if (enterFrame.current) cancelAnimationFrame(enterFrame.current)
 
@@ -27,6 +29,7 @@ export function useActAnimation(visible: boolean) {
     }
 
     prevVisible.current = visible
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [visible])
 
   const shouldRender = phase !== 'hidden'

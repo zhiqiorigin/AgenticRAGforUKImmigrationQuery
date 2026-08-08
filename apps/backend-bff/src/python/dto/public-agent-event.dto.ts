@@ -139,9 +139,8 @@ export interface PublicCitationsUpdatedEvent extends PublicAgentEventBase {
   sourceIds: string[];
 }
 
-export interface PublicFinalEvent<
-  TResponse = PythonAgenticResponse,
-> extends PublicAgentEventBase {
+export interface PublicFinalEvent<TResponse = PythonAgenticResponse>
+  extends PublicAgentEventBase {
   type: 'final';
   response: TResponse;
 }

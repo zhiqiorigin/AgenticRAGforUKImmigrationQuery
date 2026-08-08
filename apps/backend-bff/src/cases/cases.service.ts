@@ -15,6 +15,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import { CacheService } from '../common/cache';
 import type { TrustedApplicationSnapshot } from './application-proposals.service';
 import { CasesRepository } from './cases.repository';
 import type { CasesPersistence } from './cases.repository';
@@ -35,6 +36,7 @@ export class CasesService {
     @Optional()
     @Inject(CasesRepository)
     repository?: CasesPersistence,
+    private readonly cache?: CacheService,
   ) {
     this.repository = repository ?? new InMemoryCasesPersistence();
   }
@@ -42,7 +44,7 @@ export class CasesService {
   async create(userId: string, input: CreateCaseDto = {}): Promise<VisaCase> {
     const id = randomUUID();
     const workflow = this.normalizeWorkflow(input.workflow, id);
-    if (workflow) (workflow as Record<string, unknown>).version = 1;
+    if (workflow) workflow.version = 1;
     const record = this.repository.create({
       id,
       userId,
@@ -104,6 +106,13 @@ export class CasesService {
     publicBundle: Record<string, unknown>;
     trustedSnapshots: Record<string, TrustedApplicationSnapshot>;
   }> {
+    const cacheKey = `agent-rt:${userId}`;
+    const cached =
+      this.cache?.get<ReturnType<typeof this.buildAgentRuntimeBundle>>(
+        cacheKey,
+      );
+    if (cached) return cached;
+
     const limit = 20;
     const [listed, total] = await this.repository.list(
       userId,
@@ -171,10 +180,10 @@ export class CasesService {
             })),
             fieldsTruncated: snapshot.fieldsTruncated,
             progress:
-              workflow.flowProgress
-              && typeof workflow.flowProgress === 'object'
-              && !Array.isArray(workflow.flowProgress)
-              && Array.isArray(
+              workflow.flowProgress &&
+              typeof workflow.flowProgress === 'object' &&
+              !Array.isArray(workflow.flowProgress) &&
+              Array.isArray(
                 (workflow.flowProgress as Record<string, unknown>).steps,
               )
                 ? (
@@ -191,7 +200,7 @@ export class CasesService {
         ];
       }),
     );
-    return {
+    const result = {
       publicBundle: {
         schemaVersion: 'application-runtime.v1',
         issuedAt: issuedAt.toISOString(),
@@ -210,6 +219,15 @@ export class CasesService {
       },
       trustedSnapshots,
     };
+
+    const AGENT_RT_TTL_MS = 5 * 60 * 1000; // 5 min
+    this.cache?.set(cacheKey, result, AGENT_RT_TTL_MS);
+    return result;
+  }
+
+  /** Invalidate cached agent runtime bundles after form mutations. */
+  private invalidateAgentRuntimeCaches(): void {
+    this.cache?.del('agent-rt:');
   }
 
   async updateFormData(
@@ -275,6 +293,7 @@ export class CasesService {
         application: this.toApplicationFormData(current),
       });
     }
+    this.invalidateAgentRuntimeCaches();
     return this.toApplicationFormData(saved);
   }
 
@@ -315,8 +334,7 @@ export class CasesService {
         existing.applicationRevision,
       );
       if (workflow) {
-        (workflow as Record<string, unknown>).version =
-          existing.applicationVersion;
+        workflow.version = existing.applicationVersion;
       }
     }
     if (input.status === 'archived') existing.archivedAt = new Date();
@@ -340,6 +358,7 @@ export class CasesService {
       ...(input.knownFacts ?? {}),
     };
     existing.missingFacts = input.missingFacts ?? existing.missingFacts;
+    this.invalidateAgentRuntimeCaches();
     return this.toVisaCase(await this.repository.save(existing));
   }
 
@@ -455,9 +474,7 @@ export class CasesService {
     };
   }
 
-  private toApplicationFormData(
-    record: VisaCaseRecord,
-  ): ApplicationFormDataV1 {
+  private toApplicationFormData(record: VisaCaseRecord): ApplicationFormDataV1 {
     const workflow = record.workflow;
     if (
       !workflow ||
@@ -478,7 +495,11 @@ export class CasesService {
         const value = field as Record<string, unknown>;
         if (typeof value.id !== 'string') return result;
         result[value.id] =
-          typeof value.value === 'string' ? value.value : value.value == null ? null : String(value.value);
+          typeof value.value === 'string'
+            ? value.value
+            : value.value == null
+              ? null
+              : JSON.stringify(value.value);
         return result;
       },
       {},
@@ -499,13 +520,21 @@ export class CasesService {
     if (!workflow || !Array.isArray(workflow.fields)) return {};
     return workflow.fields.reduce<Record<string, string | null>>(
       (result, rawField) => {
-        if (!rawField || typeof rawField !== 'object' || Array.isArray(rawField)) {
+        if (
+          !rawField ||
+          typeof rawField !== 'object' ||
+          Array.isArray(rawField)
+        ) {
           return result;
         }
         const field = rawField as Record<string, unknown>;
         if (typeof field.id !== 'string') return result;
         result[field.id] =
-          typeof field.value === 'string' ? field.value : field.value == null ? null : String(field.value);
+          typeof field.value === 'string'
+            ? field.value
+            : field.value == null
+              ? null
+              : JSON.stringify(field.value);
         return result;
       },
       {},
@@ -541,9 +570,7 @@ export class CasesService {
         return {
           id: String(field.id),
           section:
-            typeof field.section === 'string'
-              ? field.section
-              : 'Application',
+            typeof field.section === 'string' ? field.section : 'Application',
           label:
             typeof field.label === 'string' ? field.label : String(field.id),
           dataType,
@@ -577,9 +604,7 @@ export class CasesService {
         return {
           id: String(field.id),
           section:
-            typeof field.section === 'string'
-              ? field.section
-              : 'Application',
+            typeof field.section === 'string' ? field.section : 'Application',
           label:
             typeof field.label === 'string' ? field.label : String(field.id),
           dataType,
@@ -613,7 +638,9 @@ export class CasesService {
     };
   }
 
-  private normalizeFieldType(value: unknown): ApplicationFieldDescriptor['dataType'] {
+  private normalizeFieldType(
+    value: unknown,
+  ): ApplicationFieldDescriptor['dataType'] {
     return value === 'date' ||
       value === 'country' ||
       value === 'boolean' ||
@@ -631,7 +658,9 @@ export class CasesService {
       workflow.fields
         .filter(
           (field): field is Record<string, unknown> =>
-            Boolean(field) && typeof field === 'object' && !Array.isArray(field),
+            Boolean(field) &&
+            typeof field === 'object' &&
+            !Array.isArray(field),
         )
         .map((field) => field.id)
         .filter((id): id is string => typeof id === 'string')
@@ -650,9 +679,9 @@ export class CasesService {
     return Object.fromEntries(
       Object.entries(nextValues).map(([fieldId, value]) => [
         fieldId,
-        Object.hasOwn(previousValues, fieldId)
-          && Object.is(previousValues[fieldId], value)
-          ? currentRevisions[fieldId] ?? nextRevision
+        Object.hasOwn(previousValues, fieldId) &&
+        Object.is(previousValues[fieldId], value)
+          ? (currentRevisions[fieldId] ?? nextRevision)
           : nextRevision,
       ]),
     );
@@ -665,10 +694,10 @@ export class CasesService {
     return Object.fromEntries(
       workflow.fields.flatMap((field) => {
         if (
-          !field
-          || typeof field !== 'object'
-          || Array.isArray(field)
-          || typeof (field as Record<string, unknown>).id !== 'string'
+          !field ||
+          typeof field !== 'object' ||
+          Array.isArray(field) ||
+          typeof (field as Record<string, unknown>).id !== 'string'
         ) {
           return [];
         }
@@ -689,7 +718,9 @@ export class CasesService {
       ...(input.nationality ? { nationality: input.nationality } : {}),
       ...(input.location ? { location: input.location } : {}),
       ...(input.stage ? { stage: input.stage } : {}),
-      ...(input.dependants !== undefined ? { dependants: input.dependants } : {}),
+      ...(input.dependants !== undefined
+        ? { dependants: input.dependants }
+        : {}),
     };
   }
 

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { queryVisaAssistant, streamVisaAssistant, type ApiError } from '../api'
-import type { AgentRun, ChatImageAttachment, ChatMode, ConversationContext, Message, QueryResponse } from '../types/api'
+import type { AgentRun, ChatImageAttachment, ChatMode, ConnectionStatus, ConversationContext, Message, QueryResponse } from '../types/api'
 import { useConversationStore } from './useConversationStore'
 import { useApplicationStore } from './useApplicationStore'
 import { applyPublicAgentEvent, finishAgentRun } from '../features/chat/agentRun'
@@ -11,6 +11,8 @@ type ChatState = {
   input: string
   attachments: ChatImageAttachment[]
   isStreaming: boolean
+  connectionStatus: ConnectionStatus
+  reconnectAttempt: number
   error: string | null
   abortController?: AbortController
   streamingConversationId?: string
@@ -43,6 +45,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   input: '',
   attachments: [],
   isStreaming: false,
+  connectionStatus: 'idle',
+  reconnectAttempt: 0,
   error: null,
   abortController: undefined,
   streamingConversationId: undefined,
@@ -50,7 +54,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setMode: (mode) => set({ mode }),
   setInput: (input) => set({ input }),
   setAttachments: (attachments) => set({ attachments }),
-  clearError: () => set({ error: null }),
+  clearError: () => set({ error: null, connectionStatus: 'idle' }),
   stopStreaming: () => {
     const { abortController, streamingConversationId, streamingMessageId } = get()
     abortController?.abort()
@@ -62,7 +66,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       })
     }
 
-    set({ isStreaming: false, abortController: undefined, streamingConversationId: undefined, streamingMessageId: undefined })
+    set({ isStreaming: false, abortController: undefined, streamingConversationId: undefined, streamingMessageId: undefined, connectionStatus: 'idle', reconnectAttempt: 0 })
   },
   submitQuestion: async ({ conversationId, caseId, question, attachments, context }) => {
     const trimmed = question.trim()
@@ -96,7 +100,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     conversationStore.appendMessage(conversationId, userMessage)
     conversationStore.appendMessage(conversationId, assistantMessage)
-    set({ input: '', attachments: [], isStreaming: true, error: null, abortController: controller, streamingConversationId: conversationId, streamingMessageId: assistantMessageId })
+    set({ input: '', attachments: [], isStreaming: true, connectionStatus: 'connecting', reconnectAttempt: 0, error: null, abortController: controller, streamingConversationId: conversationId, streamingMessageId: assistantMessageId })
 
     let streamedText = ''
     let finalResponseReceived = false
@@ -107,11 +111,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
       await streamVisaAssistant({
         mode,
         question: submittedQuestion,
-        attachments,
+        // Only pass attachmentIds for uploaded images (new flow);
+        // attachments with inline base64 are no longer used.
+        attachmentIds: attachments.filter(Boolean).map((a) => a.fileId ?? a.id!),
         context,
         caseId,
         runId,
         signal: controller.signal,
+        onStatusChange: (status, attempt) => {
+          if (controller.signal.aborted) return
+          set({
+            connectionStatus: status,
+            reconnectAttempt: attempt ?? 0,
+          })
+        },
         onEvent: (event) => {
           if (controller.signal.aborted) return
 
@@ -231,7 +244,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const response = await queryVisaAssistant({
           mode,
           question: submittedQuestion,
-          attachments,
+          attachmentIds: attachments.filter(Boolean).map((a) => a.fileId ?? a.id!),
           context,
           caseId,
           runId,
@@ -262,7 +275,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const response = await queryVisaAssistant({
             mode,
             question: submittedQuestion,
-            attachments,
+            attachmentIds: attachments.filter(Boolean).map((a) => a.fileId ?? a.id!),
             context,
             caseId,
             runId,
@@ -307,7 +320,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       })
       set({ error: message })
     } finally {
-      set({ isStreaming: false, abortController: undefined, streamingConversationId: undefined, streamingMessageId: undefined })
+      set({ isStreaming: false, abortController: undefined, streamingConversationId: undefined, streamingMessageId: undefined, connectionStatus: 'idle', reconnectAttempt: 0 })
     }
   },
 }))

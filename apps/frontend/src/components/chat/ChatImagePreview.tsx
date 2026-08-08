@@ -58,7 +58,7 @@ export function ChatImagePreview({
           </button>
         </header>
         <div className="chat-image-preview-canvas">
-          <img src={attachment.dataUrl} alt={attachment.name} />
+          <img src={attachment.previewUrl ?? attachment.url ?? attachment.dataUrl} alt={attachment.name} />
         </div>
       </section>
     </div>,

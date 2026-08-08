@@ -87,7 +87,12 @@ describe('CasesService', () => {
         templateId: 'student-visa-application-flow',
         templateVersion: 3,
         fields: [
-          { id: 'nationality', value: '', status: 'missing', source: 'template' },
+          {
+            id: 'nationality',
+            value: '',
+            status: 'missing',
+            source: 'template',
+          },
           { id: 'has_cas', value: '', status: 'missing', source: 'template' },
         ],
       },
@@ -102,12 +107,9 @@ describe('CasesService', () => {
       values: { nationality: '', has_cas: '' },
     });
 
-    const updated = await service.updateFormData(
-      'user-1',
-      visaCase.id,
-      1,
-      { nationality: 'China' },
-    );
+    const updated = await service.updateFormData('user-1', visaCase.id, 1, {
+      nationality: 'China',
+    });
 
     expect(updated.applicationRevision).toBe(2);
     expect(updated.applicationVersion).toBe(1);
@@ -116,9 +118,10 @@ describe('CasesService', () => {
       has_cas: '',
     });
     expect(
-      ((await service.getForUser('user-1', visaCase.id)).workflow?.fields as Array<
-        Record<string, unknown>
-      >)[0],
+      (
+        (await service.getForUser('user-1', visaCase.id)).workflow
+          ?.fields as Array<Record<string, unknown>>
+      )[0],
     ).toEqual(
       expect.objectContaining({
         id: 'nationality',
@@ -184,7 +187,14 @@ describe('CasesService', () => {
         version: 1,
         templateId: 'student-visa-application-flow',
         templateVersion: 3,
-        fields: [{ id: 'nationality', label: 'Nationality', type: 'country', value: 'China' }],
+        fields: [
+          {
+            id: 'nationality',
+            label: 'Nationality',
+            type: 'country',
+            value: 'China',
+          },
+        ],
       },
     });
 
@@ -209,9 +219,7 @@ describe('CasesService', () => {
         version: 48,
         templateId: 'student-visa-application-flow',
         templateVersion: 3,
-        fields: [
-          { id: 'nationality', label: 'Nationality', value: 'China' },
-        ],
+        fields: [{ id: 'nationality', label: 'Nationality', value: 'China' }],
         flowProgress: {
           schemaVersion: 1,
           steps: [{ id: 'details', title: 'Details', status: 'not_started' }],
@@ -263,12 +271,10 @@ describe('CasesService', () => {
     });
 
     const bundle = await service.buildAgentRuntimeBundle('user-1');
-    const snapshots = (
-      bundle.publicBundle.snapshotsByCaseRef as Record<
-        string,
-        { progress: Array<Record<string, unknown>> }
-      >
-    );
+    const snapshots = bundle.publicBundle.snapshotsByCaseRef as Record<
+      string,
+      { progress: Array<Record<string, unknown>> }
+    >;
     expect(Object.values(snapshots)[0].progress).toEqual([
       { id: 'context', title: 'Context', status: 'completed' },
       { id: 'result', title: 'Result', status: 'completed' },

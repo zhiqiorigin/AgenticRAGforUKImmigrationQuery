@@ -1,6 +1,8 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class CreateObservabilityMonitoring1785853200000 implements MigrationInterface {
+export class CreateObservabilityMonitoring1785853200000
+  implements MigrationInterface
+{
   name = 'CreateObservabilityMonitoring1785853200000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
@@ -42,6 +44,8 @@ export class CreateObservabilityMonitoring1785853200000 implements MigrationInte
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`DROP TABLE IF EXISTS "bff_durable_audit_logs"; DROP TABLE IF EXISTS "bff_product_events"; DROP TABLE IF EXISTS "bff_llm_usage_records"; DROP TABLE IF EXISTS "bff_agent_runs";`);
+    await queryRunner.query(
+      `DROP TABLE IF EXISTS "bff_durable_audit_logs"; DROP TABLE IF EXISTS "bff_product_events"; DROP TABLE IF EXISTS "bff_llm_usage_records"; DROP TABLE IF EXISTS "bff_agent_runs";`,
+    );
   }
 }

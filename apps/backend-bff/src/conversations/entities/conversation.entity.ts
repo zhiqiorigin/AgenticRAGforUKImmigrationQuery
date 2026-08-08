@@ -60,12 +60,21 @@ export interface Conversation {
 }
 
 @Entity({ name: 'bff_conversations' })
-@Index('idx_bff_conversations_user_status_updated', ['userId', 'status', 'updatedAt'])
+@Index('idx_bff_conversations_user_status_updated', [
+  'userId',
+  'status',
+  'updatedAt',
+])
 export class ConversationRecordEntity {
   @PrimaryColumn('uuid')
   id!: string;
 
-  @Column({ name: 'python_conversation_id', type: 'varchar', length: 128, nullable: true })
+  @Column({
+    name: 'python_conversation_id',
+    type: 'varchar',
+    length: 128,
+    nullable: true,
+  })
   pythonConversationId!: string | null;
 
   @Column({ name: 'user_id', type: 'varchar', length: 120, nullable: true })
@@ -103,7 +112,10 @@ export class ConversationRecordEntity {
 }
 
 @Entity({ name: 'bff_conversation_messages' })
-@Index('idx_bff_conversation_messages_conversation_created', ['conversationId', 'createdAt'])
+@Index('idx_bff_conversation_messages_conversation_created', [
+  'conversationId',
+  'createdAt',
+])
 export class ConversationMessageRecord {
   @PrimaryColumn('uuid')
   id!: string;

@@ -335,9 +335,13 @@ export class ApplicationProposalsService {
       if (!application) throw this.notFound();
       if (
         application.workflow == null ||
-        !resolveTemplateIdentity(proposal.templateId, proposal.templateVersion) ||
+        !resolveTemplateIdentity(
+          proposal.templateId,
+          proposal.templateVersion,
+        ) ||
         this.templateId(application.workflow) !== proposal.templateId ||
-        Number(application.workflow.templateVersion) !== proposal.templateVersion
+        Number(application.workflow.templateVersion) !==
+          proposal.templateVersion
       ) {
         proposal.status = 'stale';
         await manager.save(proposal);
@@ -350,7 +354,8 @@ export class ApplicationProposalsService {
         return {
           error: {
             code: 'proposal_stale',
-            message: 'The application template has changed. No changes were applied.',
+            message:
+              'The application template has changed. No changes were applied.',
           },
         };
       }
@@ -624,9 +629,7 @@ export class ApplicationProposalsService {
         return {
           id: String(field.id),
           section:
-            typeof field.section === 'string'
-              ? field.section
-              : 'Application',
+            typeof field.section === 'string' ? field.section : 'Application',
           label:
             typeof field.label === 'string' ? field.label : String(field.id),
           dataType,

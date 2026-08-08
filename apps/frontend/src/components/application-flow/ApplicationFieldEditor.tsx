@@ -46,9 +46,13 @@ export function ApplicationFieldEditor({
     onSave(field.id, normalizedValue)
   }, [field.id, onSave, savedValue])
 
+  // Sync local editing state when external field.value changes (e.g. from a
+  // proposal update). Key-based remounting would lose in-progress edits.
   useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
     setValue(field.value)
     setSavedValue(field.value)
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [field.value])
 
   useEffect(() => {

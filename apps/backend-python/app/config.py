@@ -13,15 +13,14 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "postgresql://postgres:postgres@localhost:5432/uk_immigration_rag_db"
     
-    # LLM
+    # LLM — supports ollama | openai | deepseek
     llm_provider: str = "ollama"
     llm_model: str = "qwen3.5:9b"
     llm_base_url: str = "http://localhost:11434"
     llm_api_key: str = ""
     llm_temperature: float = 0.1
-    # Bound each local-model invocation so Agentic RAG nodes cannot produce
-    # unbounded reasoning or completion output.
-    llm_max_output_tokens: int = 1024
+    # DeepSeek v4 supports up to 16K output; set a reasonable cap per invocation.
+    llm_max_output_tokens: int = 4096
     llm_reasoning: bool = True
     
     # Embedding
@@ -60,7 +59,12 @@ class Settings(BaseSettings):
     max_file_size: int = 52428800  # 50MB
     
     # CORS
-    cors_origins: List[str] = ["http://localhost:5173", "http://localhost:3000"]
+    cors_origins: List[str] = [
+        "http://localhost:5173",   # Vite dev server
+        "http://localhost:3000",   # local BFF
+        "http://localhost:3001",   # local BFF (alt port)
+        "http://bff:3001",         # Docker Compose internal
+    ]
 
     @field_validator("debug", mode="before")
     @classmethod
@@ -79,6 +83,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = False
+        extra = "ignore"
 
 
 @lru_cache()

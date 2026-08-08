@@ -66,6 +66,8 @@ export function AssistantView() {
   const isStreaming = useChatStore((state) => state.isStreaming)
   const streamingConversationId = useChatStore((state) => state.streamingConversationId)
   const error = useChatStore((state) => state.error)
+	const connectionStatus = useChatStore((state) => state.connectionStatus)
+	const reconnectAttempt = useChatStore((state) => state.reconnectAttempt)
   const clearError = useChatStore((state) => state.clearError)
   const submitQuestion = useChatStore((state) => state.submitQuestion)
   const stopStreaming = useChatStore((state) => state.stopStreaming)
@@ -332,6 +334,8 @@ export function AssistantView() {
         input={input}
         attachments={attachments}
         isStreaming={isStreaming}
+        connectionStatus={connectionStatus}
+        reconnectAttempt={reconnectAttempt}
         error={applicationSyncError || conversationError ? null : error}
         onInputChange={setInput}
         onAttachmentsChange={setAttachments}

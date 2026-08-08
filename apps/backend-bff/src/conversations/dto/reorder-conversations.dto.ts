@@ -1,4 +1,9 @@
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsUUID } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsUUID,
+} from 'class-validator';
 
 export class ReorderConversationsDto {
   @ArrayMinSize(1)

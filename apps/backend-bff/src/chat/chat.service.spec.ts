@@ -145,14 +145,15 @@ describe('ChatService', () => {
       }),
       expect.any(Object),
     );
-    const pythonRequest = (
-      pythonAgentClient.agentic as jest.Mock
-    ).mock.calls[0][0] as Record<string, unknown>;
+    const pythonRequest = (pythonAgentClient.agentic as jest.Mock).mock
+      .calls[0][0] as Record<string, unknown>;
     expect(pythonRequest).not.toHaveProperty('known_facts');
     expect(pythonRequest).not.toHaveProperty('category');
     expect(pythonRequest).not.toHaveProperty('top_k');
     expect(pythonRequest).not.toHaveProperty('case_id');
-    expect((await cases.getForUser(user.id, visaCase.id)).missingFacts).toEqual([]);
+    expect((await cases.getForUser(user.id, visaCase.id)).missingFacts).toEqual(
+      [],
+    );
     expect(auditLog.list()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ action: 'chat.agentic.completed' }),
@@ -168,7 +169,10 @@ describe('ChatService', () => {
     const user = { id: 'user-1', roles: ['user' as const] };
     const firstCase = await cases.create(user.id, { route: 'Student' });
     const secondCase = await cases.create(user.id, { route: 'Family' });
-    const conversation = await conversations.create({ caseId: firstCase.id }, user.id);
+    const conversation = await conversations.create(
+      { caseId: firstCase.id },
+      user.id,
+    );
     const pythonAgentClient = {
       agentic: jest.fn(),
     } as unknown as PythonAgentClient;
@@ -181,11 +185,16 @@ describe('ChatService', () => {
       auditLog,
     );
 
-    await expect(service.agentic({
-      question: 'Use the other case',
-      conversationId: conversation.id,
-      caseId: secondCase.id,
-    }, { user })).rejects.toMatchObject({
+    await expect(
+      service.agentic(
+        {
+          question: 'Use the other case',
+          conversationId: conversation.id,
+          caseId: secondCase.id,
+        },
+        { user },
+      ),
+    ).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'conversation_case_mismatch' }),
     });
     expect(pythonAgentClient.agentic).not.toHaveBeenCalled();
@@ -283,7 +292,7 @@ describe('ChatService', () => {
     const conversationId =
       final?.type === 'final' ? final.response.conversationId : undefined;
     expect(conversationId).toBeDefined();
-    expect(await conversations.getMessages(conversationId!)).toHaveLength(2);
+    expect(await conversations.getMessages(conversationId)).toHaveLength(2);
     expect(monitoring.snapshot().chat).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ status: 'started', count: 1 }),
@@ -318,7 +327,9 @@ describe('ChatService', () => {
       };
     })();
     const service = new ChatService(
-      { streamAgentic: jest.fn().mockReturnValue(stream) } as unknown as PythonAgentClient,
+      {
+        streamAgentic: jest.fn().mockReturnValue(stream),
+      } as unknown as PythonAgentClient,
       new ChatResponseMapper(),
       conversations,
       monitoring,
@@ -331,10 +342,7 @@ describe('ChatService', () => {
       events.push(event);
     }
 
-    expect(events.map((event) => event.type)).toEqual([
-      'run_started',
-      'error',
-    ]);
+    expect(events.map((event) => event.type)).toEqual(['run_started', 'error']);
     expect(events[1]).toMatchObject({
       sequence: 1,
       type: 'error',
@@ -378,7 +386,9 @@ describe('ChatService', () => {
       };
     })();
     const service = new ChatService(
-      { streamAgentic: jest.fn().mockReturnValue(stream) } as unknown as PythonAgentClient,
+      {
+        streamAgentic: jest.fn().mockReturnValue(stream),
+      } as unknown as PythonAgentClient,
       new ChatResponseMapper(),
       conversations,
       monitoring,
@@ -467,7 +477,14 @@ describe('ChatService', () => {
       expect.any(Object),
     );
     const messages = await conversations.getMessages(response.conversationId!);
-    expect(messages[0].attachments).toEqual([attachment]);
+    expect(messages[0].attachments).toEqual([
+      {
+        ...attachment,
+        fileId: attachment.id,
+        url: `/api/chat/images/${attachment.id}`,
+        dataUrl: '',
+      },
+    ]);
   });
 
   it('rejects an attachment whose declared size does not match its data', async () => {
@@ -479,16 +496,20 @@ describe('ChatService', () => {
       new CasesService(),
       new AuditLogService(),
     );
-    await expect(service.agentic({
-      question: 'Read this',
-      attachments: [{
-        id: '11111111-1111-4111-8111-111111111111',
-        name: 'bad.png',
-        mediaType: 'image/png',
-        dataUrl: 'data:image/png;base64,AQ==',
-        size: 2,
-      }],
-    })).rejects.toMatchObject({
+    await expect(
+      service.agentic({
+        question: 'Read this',
+        attachments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            name: 'bad.png',
+            mediaType: 'image/png',
+            dataUrl: 'data:image/png;base64,AQ==',
+            size: 2,
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'invalid_image_attachment' }),
     });
   });

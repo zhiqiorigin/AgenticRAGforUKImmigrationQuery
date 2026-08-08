@@ -163,7 +163,24 @@ describe('ChatController stream relay', () => {
             sequence: 1,
             timestamp: '2026-07-23T12:00:01.000Z',
             type: 'final',
-            response: { answer: 'done', citations: [], retrievalCount: 0, agentState: { needsClarification: false, selectedCategories: [], selectedTopics: [], missingFacts: [], askedMissingFacts: [], verificationChecks: [], unsupportedClaims: [], retryCount: 0, revisionCount: 0, extractedFacts: {} }, question: 'Hello' },
+            response: {
+              answer: 'done',
+              citations: [],
+              retrievalCount: 0,
+              agentState: {
+                needsClarification: false,
+                selectedCategories: [],
+                selectedTopics: [],
+                missingFacts: [],
+                askedMissingFacts: [],
+                verificationChecks: [],
+                unsupportedClaims: [],
+                retryCount: 0,
+                revisionCount: 0,
+                extractedFacts: {},
+              },
+              question: 'Hello',
+            },
           };
         })(),
       ),
@@ -290,12 +307,12 @@ describe('ChatController stream relay', () => {
     const controller = new ChatController(chatService, monitoring);
     const { response, writes } = responseDouble();
     let heartbeatCallback: (() => void) | undefined;
-    const interval = jest.spyOn(global, 'setInterval').mockImplementation(
-      ((callback: () => void) => {
-        heartbeatCallback = callback;
-        return 1 as unknown as NodeJS.Timeout;
-      }) as typeof setInterval,
-    );
+    const interval = jest.spyOn(global, 'setInterval').mockImplementation(((
+      callback: () => void,
+    ) => {
+      heartbeatCallback = callback;
+      return 1 as unknown as NodeJS.Timeout;
+    }) as typeof setInterval);
 
     const relay = controller.streamAgentic(
       { question: 'Hello' },

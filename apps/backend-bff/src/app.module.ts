@@ -8,8 +8,13 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/guards/auth.guard';
 import { CasesModule } from './cases/cases.module';
+import { CacheModule } from './common/cache';
 import { AllExceptionsFilter } from './common/filters';
-import { RequestIdInterceptor, LoggingInterceptor } from './common/interceptors';
+import { RateLimitGuard } from './common/guards';
+import {
+  RequestIdInterceptor,
+  LoggingInterceptor,
+} from './common/interceptors';
 import { ChatModule } from './chat/chat.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { HealthModule } from './health/health.module';
@@ -32,6 +37,7 @@ import { nestDatabaseOptions } from './database/typeorm.options';
     }),
     AuditModule,
     AuthModule,
+    CacheModule,
     MonitoringModule,
     UsersModule,
     CasesModule,
@@ -45,6 +51,10 @@ import { nestDatabaseOptions } from './database/typeorm.options';
   controllers: [AppController],
   providers: [
     AppService,
+    {
+      provide: APP_GUARD,
+      useClass: RateLimitGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: AuthGuard,

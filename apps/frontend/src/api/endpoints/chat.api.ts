@@ -7,6 +7,7 @@ function toAgenticChatPayload(input: {
   caseId?: string
   runId?: string
   attachments?: ChatImageAttachment[]
+  attachmentIds?: string[]
 }) {
   return {
     question: input.question,
@@ -14,6 +15,7 @@ function toAgenticChatPayload(input: {
     caseId: input.caseId,
     runId: input.runId,
     attachments: input.attachments,
+    attachmentIds: input.attachmentIds,
   }
 }
 
@@ -24,6 +26,7 @@ export function queryVisaAssistant(input: {
   caseId?: string
   runId?: string
   attachments?: ChatImageAttachment[]
+  attachmentIds?: string[]
   signal?: AbortSignal
 }) {
   return axiosClient.post<QueryResponse, QueryResponse>(

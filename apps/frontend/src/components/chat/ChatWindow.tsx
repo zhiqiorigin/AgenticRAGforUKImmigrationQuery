@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import type { ChatImageAttachment, Message } from '../../types/api'
+import type { ChatImageAttachment, ConnectionStatus, Message } from '../../types/api'
 import { ChatComposer } from './ChatComposer'
 import { ChatMessage } from './ChatMessage'
 import { useTranslation } from '../../i18n/useTranslation'
@@ -34,6 +34,8 @@ function MessageTimelineItem({
   retryQuestion,
   retryAttachments,
   onRetry,
+  connectionStatus,
+  reconnectAttempt,
 }: {
   message: Message
   previousMessage?: Message
@@ -42,6 +44,8 @@ function MessageTimelineItem({
   retryQuestion?: string
   retryAttachments?: ChatImageAttachment[]
   onRetry: (question: string, attachments: ChatImageAttachment[]) => void
+  connectionStatus?: ConnectionStatus
+  reconnectAttempt?: number
 }) {
   const showDate = !previousMessage || dayStamp(previousMessage.createdAt) !== dayStamp(message.createdAt)
   return (
@@ -53,6 +57,8 @@ function MessageTimelineItem({
         retryQuestion={retryQuestion}
         retryAttachments={retryAttachments}
         onRetry={onRetry}
+        connectionStatus={connectionStatus}
+        reconnectAttempt={reconnectAttempt}
       />
     </div>
   )
@@ -63,6 +69,8 @@ export function ChatWindow({
   input,
   attachments,
   isStreaming,
+  connectionStatus,
+  reconnectAttempt,
   error,
   onInputChange,
   onAttachmentsChange,
@@ -75,6 +83,8 @@ export function ChatWindow({
   input: string
   attachments: ChatImageAttachment[]
   isStreaming: boolean
+  connectionStatus?: ConnectionStatus
+  reconnectAttempt?: number
   error: string | null
   onInputChange: (value: string) => void
   onAttachmentsChange: (attachments: ChatImageAttachment[]) => void
@@ -120,6 +130,9 @@ export function ChatWindow({
   const matchingShortcuts = taskShortcuts.filter((shortcut) =>
     shortcut.label.toLowerCase().includes(slashQuery.slice(1).toLowerCase()),
   )
+  // TanStack Virtual returns callbacks that the React Compiler cannot safely
+  // memoize — the compiler skips this component, which is the correct fallback.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const messageVirtualizer = useVirtualizer({
     count: messages.length,
     enabled: shouldVirtualize,
@@ -192,6 +205,8 @@ export function ChatWindow({
                       retryQuestion={retryTurns[virtualRow.index]?.question}
                       retryAttachments={retryTurns[virtualRow.index]?.attachments}
                       onRetry={handleRetry}
+                      connectionStatus={connectionStatus}
+                      reconnectAttempt={reconnectAttempt}
                     />
                   </div>
                 )
@@ -206,6 +221,8 @@ export function ChatWindow({
               retryQuestion={retryTurns[index]?.question}
               retryAttachments={retryTurns[index]?.attachments}
               onRetry={handleRetry}
+              connectionStatus={connectionStatus}
+              reconnectAttempt={reconnectAttempt}
               key={message.id}
             />
           ))}

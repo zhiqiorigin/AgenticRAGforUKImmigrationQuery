@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ChatMode, ConversationContext, ConversationMessage, ConversationSummary, Message } from '../types/api'
 import { emitTelemetry } from '../features/telemetry'
+import { resolveChatImageUrl } from '../api/endpoints/chat-images.api'
 
 export type Conversation = {
   id: string
@@ -55,7 +56,10 @@ function toUiMessage(message: ConversationMessage): Message | null {
     response: message.response,
     error: message.error,
     applicationAction: message.applicationAction,
-    attachments: message.attachments,
+    attachments: message.attachments?.map((attachment) => ({
+      ...attachment,
+      url: resolveChatImageUrl(attachment.url),
+    })),
   }
 }
 

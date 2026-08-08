@@ -5,11 +5,25 @@ import { LoggingInterceptor } from './index';
 
 describe('LoggingInterceptor privacy', () => {
   it('does not log request or response bodies', async () => {
-    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
     const context = {
-      switchToHttp: () => ({ getRequest: () => ({ method: 'POST', url: '/chat', body: { question: 'private question' }, headers: {}, requestId: 'req-1' }) }),
+      switchToHttp: () => ({
+        getRequest: () => ({
+          method: 'POST',
+          url: '/chat',
+          body: { question: 'private question' },
+          headers: {},
+          requestId: 'req-1',
+        }),
+      }),
     } as unknown as ExecutionContext;
-    await firstValueFrom(new LoggingInterceptor().intercept(context, { handle: () => of({ answer: 'private answer' }) } as CallHandler));
+    await firstValueFrom(
+      new LoggingInterceptor().intercept(context, {
+        handle: () => of({ answer: 'private answer' }),
+      } as CallHandler),
+    );
     const serialized = JSON.stringify(log.mock.calls);
     expect(serialized).not.toContain('private question');
     expect(serialized).not.toContain('private answer');

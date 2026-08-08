@@ -11,6 +11,9 @@
     "dev": "pnpm -r --parallel run dev",
     "dev:frontend": "pnpm --filter ./apps/frontend dev",
     "dev:backend": "pnpm --filter ./apps/backend dev",
+    "lint": "pnpm --filter ./apps/frontend lint && pnpm --filter ./apps/backend-bff lint",
+    "lint:frontend": "pnpm --filter ./apps/frontend lint",
+    "lint:backend": "pnpm --filter ./apps/backend-bff lint",
     "build": "pnpm -r build",
     "build:frontend": "pnpm --filter ./apps/frontend build",
     "build:backend": "pnpm --filter ./apps/backend build"

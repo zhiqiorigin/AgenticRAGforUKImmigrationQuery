@@ -45,6 +45,8 @@ function reliabilityCopy(response: QueryResponse, t: (key: string) => string) {
 }
 
 export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
+  const { t } = useTranslation()
+
   if (response.agentState.mode === 'vision') return null
   const isApplicationWorkflowResponse = Boolean(
     response.applicationTaskMode
@@ -54,8 +56,6 @@ export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
       || response.selectedApplicationCaseRef,
   )
   if (isApplicationWorkflowResponse) return null
-
-  const { t } = useTranslation()
   const reliability = reliabilityCopy(response, t)
   const citations = response.citations
   const policyLibraryLabel = t('chat.evidence.policyLibrary')

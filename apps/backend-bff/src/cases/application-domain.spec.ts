@@ -46,9 +46,9 @@ describe('application domain contract', () => {
       nationality: 'France',
       planned_date: '2026-09-01',
     });
-    expect(() =>
-      validateValueChanges(fields, { unknown: 'value' }),
-    ).toThrow(ApplicationDomainError);
+    expect(() => validateValueChanges(fields, { unknown: 'value' })).toThrow(
+      ApplicationDomainError,
+    );
     expect(() =>
       validateValueChanges(fields, { planned_date: 'September' }),
     ).toThrow(ApplicationDomainError);

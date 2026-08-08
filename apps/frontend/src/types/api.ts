@@ -42,6 +42,8 @@ export type PublicActivityStatus = 'started' | 'completed' | 'failed' | 'skipped
 
 export type AgentRunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out'
 
+export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'done' | 'failed'
+
 export type AgentActivity = {
   id: string
   kind: 'stage' | 'tool'
@@ -537,13 +539,17 @@ export type MonitoringSnapshot = {
 export type MetricsSnapshot = MonitoringSnapshot
 
 export type ChatImageAttachment = {
-  id: string
+  id?: string
+  fileId: string
+  url: string
   name: string
   mediaType: 'image/jpeg' | 'image/png' | 'image/webp'
-  dataUrl: string
   size: number
   width?: number
   height?: number
+  dataUrl?: string
+  /** Ephemeral local preview used only before the message is sent. */
+  previewUrl?: string
 }
 
 export type Message = {

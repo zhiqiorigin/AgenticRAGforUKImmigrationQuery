@@ -95,7 +95,11 @@ export function OperationsView() {
   const load = useCallback(async (background = false) => {
     if (!enabled) return
     const controller = new AbortController()
-    background ? setRefreshing(true) : setLoading(true)
+    if (background) {
+      setRefreshing(true)
+    } else {
+      setLoading(true)
+    }
     setError(null)
     try {
       const [nextOverview, nextRuns, nextFunnel, nextTimeseries, nextTokenUsage, nextErrors, nextFrontendTelemetry] = await Promise.all([

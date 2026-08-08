@@ -6,7 +6,7 @@ import {
   StaticRouterProvider,
 } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { routes } from './routes/router'
+import { routes } from './routes/routeConfig'
 import { applicationQueryClient } from './api/applicationQueries'
 
 /**
@@ -18,7 +18,7 @@ export async function renderApp(
   url: string,
 ): Promise<{ html: string; statusCode: number }> {
   // 1. Match the URL against the route config via a static handler.
-  const handler = createStaticHandler(routes as any)
+  const handler = createStaticHandler(routes)
   const request = new Request(new URL(url, 'http://localhost').href)
   const context = await handler.query(request)
 

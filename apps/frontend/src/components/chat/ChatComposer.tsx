@@ -2,6 +2,7 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, typ
 import { useTranslation } from '../../i18n/useTranslation'
 import type { ChatImageAttachment } from '../../types/api'
 import { MAX_CHAT_IMAGES, MAX_CHAT_TOTAL_IMAGE_BYTES, prepareChatImages } from '../../features/chat/imageAttachments'
+import { deleteChatImage, uploadChatImage } from '../../api/endpoints/chat-images.api'
 
 export const ChatComposer = forwardRef<HTMLTextAreaElement, {
   value: string
@@ -58,13 +59,38 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, {
     if (!files.length || isLoading || isPreparingImages) return
     setAttachmentError(null)
     setIsPreparingImages(true)
+    const uploaded: ChatImageAttachment[] = []
     try {
+      // Step 1: Compress + resize client-side
       const prepared = await prepareChatImages(files, MAX_CHAT_IMAGES - attachments.length)
-      if ([...attachments, ...prepared].reduce((total, image) => total + image.size, 0) > MAX_CHAT_TOTAL_IMAGE_BYTES) {
+
+      // Step 2: Upload each compressed image to BFF
+      for (const image of prepared) {
+        const result = await uploadChatImage(image.blob, image.name)
+        if (!result?.fileId) throw new Error('Image upload failed — server returned no fileId.')
+        uploaded.push({
+          fileId: result.fileId,
+          url: result.url,
+          previewUrl: URL.createObjectURL(image.blob),
+          name: result.originalName ?? image.name,
+          mediaType: result.mimeType as ChatImageAttachment['mediaType'],
+          size: result.size,
+          width: result.width ?? image.width,
+          height: result.height ?? image.height,
+        })
+      }
+
+      // Step 3: Validate total size
+      if (uploaded.reduce((total, a) => total + a.size, 0) > MAX_CHAT_TOTAL_IMAGE_BYTES) {
         throw new Error('Images may use up to 8 MB per message after compression.')
       }
-      onAttachmentsChange([...attachments, ...prepared])
+
+      onAttachmentsChange([...attachments, ...uploaded])
     } catch (error) {
+      uploaded.forEach((attachment) => {
+        if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+      })
+      await Promise.allSettled(uploaded.map((attachment) => deleteChatImage(attachment.fileId)))
       setAttachmentError(error instanceof Error ? error.message : 'Could not attach the image.')
     } finally {
       setIsPreparingImages(false)
@@ -79,14 +105,22 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, {
     void addFiles(images)
   }
 
+  const removeAttachment = (attachment: ChatImageAttachment) => {
+    onAttachmentsChange(attachments.filter((item) => item.fileId !== attachment.fileId))
+    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+    void deleteChatImage(attachment.fileId).catch(() => {
+      // The image is no longer sent; a later server-side cleanup can reclaim it.
+    })
+  }
+
   return (
     <form className={`composer${isExpanded ? ' expanded' : ''}`} data-has-attachments={attachments.length > 0} onSubmit={handleSubmit}>
       {attachments.length ? (
         <div className="composer-attachments" aria-label="Images ready to send">
           {attachments.map((attachment) => (
-            <figure key={attachment.id}>
-              <img src={attachment.dataUrl} alt={attachment.name} />
-              <button type="button" aria-label={`Remove ${attachment.name}`} onClick={() => onAttachmentsChange(attachments.filter((item) => item.id !== attachment.id))}>
+            <figure key={attachment.fileId}>
+              <img src={attachment.previewUrl ?? attachment.url} alt={attachment.name} />
+              <button type="button" aria-label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment)}>
                 <span aria-hidden="true">×</span>
               </button>
             </figure>

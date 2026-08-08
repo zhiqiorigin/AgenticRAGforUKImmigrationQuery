@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentUserContext } from '../auth/decorators/current-user.decorator';
 import type { CurrentUser } from '../auth/types/current-user.type';
 import { ApplicationProposalsService } from './application-proposals.service';
@@ -54,4 +62,3 @@ export class ApplicationProposalsController {
     return this.proposals.apply(user.id, id, body.idempotencyKey);
   }
 }
-

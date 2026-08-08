@@ -4,6 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import CircuitBreaker from 'opossum';
 import { TrafficMonitoringService } from '../monitoring/traffic-monitoring.service';
 
 type QueryValue = string | number | boolean | null | undefined;
@@ -21,6 +22,8 @@ export interface PythonRequestOptions {
 export class PythonBackendClient {
   private readonly baseUrl: string;
   private readonly defaultTimeoutMs: number;
+  private readonly requestBreaker: CircuitBreaker;
+  private readonly streamBreaker: CircuitBreaker;
 
   constructor(
     private readonly configService: ConfigService,
@@ -32,6 +35,62 @@ export class PythonBackendClient {
     );
     this.defaultTimeoutMs = Number(
       this.configService.get<string>('PYTHON_BACKEND_TIMEOUT_MS') ?? 120000,
+    );
+
+    const cbEnabled = this.readBoolean(
+      this.configService.get<string>('PYTHON_CB_ENABLED'),
+      true,
+    );
+    const cbThreshold = Number(
+      this.configService.get<string>('PYTHON_CB_FAILURE_THRESHOLD') ?? '5',
+    );
+    const cbResetTimeout = Number(
+      this.configService.get<string>('PYTHON_CB_RESET_TIMEOUT_MS') ?? '30000',
+    );
+
+    const breakerOptions = {
+      timeout: false, // We use our own AbortController-based timeout
+      resetTimeout: cbResetTimeout,
+      errorThresholdPercentage: Math.round((cbThreshold / 10) * 100),
+      rollingCountTimeout: 10_000,
+      rollingCountBuckets: 10,
+      volumeThreshold: cbThreshold,
+      enabled: cbEnabled,
+      errorFilter: (err: unknown) => !this._isInfraFault(err),
+    };
+
+    this.requestBreaker = new CircuitBreaker(
+      this._executeRequest.bind(this),
+      breakerOptions,
+    );
+    this.streamBreaker = new CircuitBreaker(
+      this._executeStreamConnect.bind(this),
+      breakerOptions,
+    );
+
+    this.requestBreaker.on('open', () =>
+      this.monitoring.recordCircuitEvent('open'),
+    );
+    this.requestBreaker.on('close', () =>
+      this.monitoring.recordCircuitEvent('close'),
+    );
+    this.requestBreaker.on('halfOpen', () =>
+      this.monitoring.recordCircuitEvent('halfOpen'),
+    );
+    this.requestBreaker.on('reject', () =>
+      this.monitoring.recordCircuitEvent('reject'),
+    );
+    this.streamBreaker.on('open', () =>
+      this.monitoring.recordCircuitEvent('open'),
+    );
+    this.streamBreaker.on('close', () =>
+      this.monitoring.recordCircuitEvent('close'),
+    );
+    this.streamBreaker.on('halfOpen', () =>
+      this.monitoring.recordCircuitEvent('halfOpen'),
+    );
+    this.streamBreaker.on('reject', () =>
+      this.monitoring.recordCircuitEvent('reject'),
     );
   }
 
@@ -98,24 +157,29 @@ export class PythonBackendClient {
       'completed';
 
     try {
-      const response = await fetch(this.buildUrl(path), {
-        method: 'POST',
-        headers:
-          body instanceof FormData
-            ? this.correlationHeaders(options)
-            : {
-                'content-type': 'application/json',
-                accept: 'text/event-stream, application/x-ndjson, application/json',
-                ...this.correlationHeaders(options),
-              },
-        body:
-          body instanceof FormData
-            ? body
-            : body !== undefined
-              ? JSON.stringify(body)
-              : undefined,
-        signal: request.signal,
-      });
+      const url = this.buildUrl(path);
+      const headers: HeadersInit =
+        body instanceof FormData
+          ? this.correlationHeaders(options)
+          : {
+              'content-type': 'application/json',
+              accept:
+                'text/event-stream, application/x-ndjson, application/json',
+              ...this.correlationHeaders(options),
+            };
+      const requestBody: BodyInit | undefined =
+        body instanceof FormData
+          ? body
+          : body !== undefined
+            ? JSON.stringify(body)
+            : undefined;
+
+      const response = await this.streamBreaker.fire(
+        url.toString(),
+        headers,
+        requestBody,
+        request.signal,
+      );
       statusCode = response.status;
 
       if (!response.ok) {
@@ -137,7 +201,11 @@ export class PythonBackendClient {
 
       yield* this.readEventStream<T>(response.body);
     } catch (error) {
-      const exception = this.toHttpException(error, request.timeoutController, options);
+      const exception = this.toHttpException(
+        error,
+        request.timeoutController,
+        options,
+      );
       outcome = this.toUpstreamOutcome(exception);
       throw exception;
     } finally {
@@ -150,6 +218,76 @@ export class PythonBackendClient {
       request.dispose();
     }
   }
+
+  /**
+   * Returns the current circuit breaker status for health checks.
+   */
+  circuitStatus(): {
+    requestBreaker: { opened: boolean; halfOpen: boolean; closed: boolean };
+    streamBreaker: { opened: boolean; halfOpen: boolean; closed: boolean };
+  } {
+    return {
+      requestBreaker: {
+        opened: this.requestBreaker.opened,
+        halfOpen: this.requestBreaker.halfOpen,
+        closed: this.requestBreaker.closed,
+      },
+      streamBreaker: {
+        opened: this.streamBreaker.opened,
+        halfOpen: this.streamBreaker.halfOpen,
+        closed: this.streamBreaker.closed,
+      },
+    };
+  }
+
+  // ── Circuit breaker wrapped methods ──────────────────────────────────────
+
+  private async _executeRequest(
+    method: string,
+    url: string,
+    headers: HeadersInit,
+    body: BodyInit | undefined,
+    signal: AbortSignal,
+  ): Promise<{ statusCode: number; payload: unknown }> {
+    const response = await fetch(url, { method, headers, body, signal });
+    const payload = await this.parseResponse(response);
+    return { statusCode: response.status, payload };
+  }
+
+  private async _executeStreamConnect(
+    url: string,
+    headers: HeadersInit,
+    body: BodyInit | undefined,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    return fetch(url, {
+      method: 'POST',
+      headers,
+      body,
+      signal,
+    });
+  }
+
+  /** Only infrastructure faults (5xx, timeouts, network errors) count toward opening. */
+  private _isInfraFault(err: unknown): boolean {
+    if (err instanceof BadGatewayException) {
+      const resp = err.getResponse();
+      if (typeof resp === 'object' && resp !== null && 'statusCode' in resp) {
+        const code = (resp as { statusCode: number }).statusCode;
+        // 5xx = infra fault, 4xx = client error (not infra)
+        return code >= 500;
+      }
+      // BadGatewayException with no statusCode → network-level failure
+      return true;
+    }
+    if (err instanceof GatewayTimeoutException) {
+      return true;
+    }
+    // Unknown errors are not considered infra faults (conservative)
+    return false;
+  }
+
+  // ── Request execution ────────────────────────────────────────────────────
 
   private async request<T>(
     method: string,
@@ -177,28 +315,68 @@ export class PythonBackendClient {
         body = JSON.stringify(options.body);
       }
 
-      const response = await fetch(url, {
-        method,
-        headers,
-        body,
-        signal: request.signal,
-      });
-      statusCode = response.status;
-      const payload = await this.parseResponse(response);
+      const breaker = this.requestBreaker;
 
-      if (!response.ok) {
-        outcome = 'upstream_error';
-        throw new BadGatewayException({
-          code: 'upstream_error',
-          message: 'Python backend request failed',
-          statusCode: response.status,
-          upstream: payload,
+      if (!breaker.enabled) {
+        // Circuit breaker disabled — call directly
+        const response = await fetch(url, {
+          method,
+          headers,
+          body,
+          signal: request.signal,
         });
+        statusCode = response.status;
+        const payload = await this.parseResponse(response);
+
+        if (!response.ok) {
+          outcome = 'upstream_error';
+          throw new BadGatewayException({
+            code: 'upstream_error',
+            message: 'Python backend request failed',
+            statusCode: response.status,
+            upstream: payload,
+          });
+        }
+
+        return payload as T;
       }
 
-      return payload as T;
+      // Circuit breaker path
+      try {
+        const result = await breaker.fire(
+          method,
+          url,
+          headers,
+          body,
+          request.signal,
+        );
+        statusCode = result.statusCode;
+        const payload = result.payload;
+
+        if (statusCode !== null && statusCode >= 400) {
+          outcome = 'upstream_error';
+          throw new BadGatewayException({
+            code: 'upstream_error',
+            message: 'Python backend request failed',
+            statusCode,
+            upstream: payload,
+          });
+        }
+
+        return payload as T;
+      } catch (error) {
+        // If the breaker is now open, the error came from the breaker
+        if (breaker.opened) {
+          this.monitoring.recordCircuitEvent('reject');
+        }
+        throw error;
+      }
     } catch (error) {
-      const exception = this.toHttpException(error, request.timeoutController, options);
+      const exception = this.toHttpException(
+        error,
+        request.timeoutController,
+        options,
+      );
       outcome = this.toUpstreamOutcome(exception);
       throw exception;
     } finally {
@@ -211,6 +389,8 @@ export class PythonBackendClient {
       request.dispose();
     }
   }
+
+  // ── Request context helpers ──────────────────────────────────────────────
 
   private createRequestContext(options: PythonRequestOptions): {
     signal: AbortSignal;
@@ -234,7 +414,9 @@ export class PythonBackendClient {
     };
   }
 
-  private correlationHeaders(options: PythonRequestOptions): Record<string, string> {
+  private correlationHeaders(
+    options: PythonRequestOptions,
+  ): Record<string, string> {
     return Object.fromEntries(
       Object.entries({
         'x-request-id': options.requestId,
@@ -369,7 +551,7 @@ export class PythonBackendClient {
     return { index: lf, length: 2 };
   }
 
-  private parseStreamFrame(raw: string): unknown | undefined {
+  private parseStreamFrame(raw: string): unknown {
     const trimmed = raw.trim();
     if (!trimmed) {
       return undefined;
@@ -441,5 +623,12 @@ export class PythonBackendClient {
     }
 
     return controller.signal;
+  }
+
+  private readBoolean(value: string | undefined, fallback: boolean): boolean {
+    if (value === undefined) {
+      return fallback;
+    }
+    return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
   }
 }

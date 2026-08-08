@@ -1,24 +1,60 @@
-import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
+import {
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 /**
- * 速率限制守卫
+ * Sliding-window rate limit guard.
+ * Limits requests per identifier (user ID or IP) within a configurable window.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
-  private requestCounts = new Map<string, { count: number; resetTime: number }>();
-  private readonly maxRequests = 100;
-  private readonly windowMs = 60000; // 1 分钟
+  private readonly requestCounts = new Map<
+    string,
+    { count: number; resetTime: number }
+  >();
+  private readonly maxRequests: number;
+  private readonly windowMs: number;
+  private readonly enabled: boolean;
+
+  constructor(private readonly config: ConfigService) {
+    this.enabled = this.readBoolean(
+      this.config.get<string>('RATE_LIMIT_ENABLED'),
+      true,
+    );
+    this.maxRequests = this.readPositiveNumber(
+      this.config.get<string>('RATE_LIMIT_MAX_RPS'),
+      100,
+    );
+    this.windowMs = this.readPositiveNumber(
+      this.config.get<string>('RATE_LIMIT_WINDOW_MS'),
+      60_000,
+    );
+  }
 
   canActivate(context: ExecutionContext): boolean {
+    if (!this.enabled) return true;
+
     const request = context.switchToHttp().getRequest();
-    const identifier = request.user?.id || request.ip;
-    
+    const identifier = request.user?.id || request.ip || 'unknown';
+
     const now = Date.now();
     const record = this.requestCounts.get(identifier);
 
     if (record && now < record.resetTime) {
       if (record.count >= this.maxRequests) {
-        return false;
+        throw new HttpException(
+          {
+            code: 'RATE_LIMIT_EXCEEDED',
+            message: 'Too many requests. Please try again later.',
+            retryAfterMs: record.resetTime - now,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
       }
       record.count++;
     } else {
@@ -29,5 +65,18 @@ export class RateLimitGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  private readBoolean(value: string | undefined, fallback: boolean): boolean {
+    if (value === undefined) return fallback;
+    return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+  }
+
+  private readPositiveNumber(
+    value: string | undefined,
+    fallback: number,
+  ): number {
+    const num = Number(value);
+    return Number.isFinite(num) && num > 0 ? num : fallback;
   }
 }

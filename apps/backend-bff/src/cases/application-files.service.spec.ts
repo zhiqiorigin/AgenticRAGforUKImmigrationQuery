@@ -1,4 +1,7 @@
-import { BadRequestException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  BadRequestException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -65,7 +68,9 @@ describe('ApplicationFilesService', () => {
         scanStatus: 'clean',
       }),
     );
-    expect(await service.listFiles('user-1', visaCase.id, 'passport')).toHaveLength(1);
+    expect(
+      await service.listFiles('user-1', visaCase.id, 'passport'),
+    ).toHaveLength(1);
 
     const download = await service.getMaterialDownload(
       'user-1',
@@ -75,13 +80,10 @@ describe('ApplicationFilesService', () => {
     );
     expect(await readFile(download.path)).toEqual(png);
 
-    await service.deleteFile(
-      'user-1',
-      visaCase.id,
-      'passport',
-      uploaded[0].id,
-    );
-    expect(await service.listFiles('user-1', visaCase.id, 'passport')).toHaveLength(0);
+    await service.deleteFile('user-1', visaCase.id, 'passport', uploaded[0].id);
+    expect(
+      await service.listFiles('user-1', visaCase.id, 'passport'),
+    ).toHaveLength(0);
   });
 
   it('rejects a declared file type that does not match its signature', async () => {
@@ -177,9 +179,9 @@ describe('ApplicationFilesService', () => {
       workflow,
       form,
     });
-    const pdfToken = new URL(`http://localhost${pdfExport.downloadPath}`).searchParams.get(
-      'token',
-    );
+    const pdfToken = new URL(
+      `http://localhost${pdfExport.downloadPath}`,
+    ).searchParams.get('token');
     const pdfDownload = await service.getExportDownload(
       'user-1',
       visaCase.id,
@@ -204,9 +206,9 @@ describe('ApplicationFilesService', () => {
       form,
       includeManifest: true,
     });
-    const zipToken = new URL(`http://localhost${zipExport.downloadPath}`).searchParams.get(
-      'token',
-    );
+    const zipToken = new URL(
+      `http://localhost${zipExport.downloadPath}`,
+    ).searchParams.get('token');
     const zipDownload = await service.getExportDownload(
       'user-1',
       visaCase.id,

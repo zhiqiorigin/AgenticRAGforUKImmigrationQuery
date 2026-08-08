@@ -1,3 +1,12 @@
+/**
+ * Chat image preparation utilities.
+ *
+ * Images are compressed client-side BEFORE upload to reduce transfer size.
+ * The compressed Blob is uploaded via multipart to `POST /api/chat/images`,
+ * and the server returns a fileId + url that is sent as `attachmentIds`
+ * in the chat request.
+ */
+
 import type { ChatImageAttachment } from '../../types/api'
 
 export const MAX_CHAT_IMAGES = 4
@@ -8,6 +17,16 @@ const MAX_IMAGE_EDGE = 1600
 const SUPPORTED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
 export class ChatImageError extends Error {}
+
+/** A prepared image ready for upload — metadata + compressed Blob. */
+export type PreparedImage = {
+  name: string
+  mediaType: ChatImageAttachment['mediaType']
+  blob: Blob
+  size: number
+  width?: number
+  height?: number
+}
 
 function loadImage(file: File) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
@@ -29,23 +48,14 @@ function canvasBlob(canvas: HTMLCanvasElement, mediaType: ChatImageAttachment['m
   return new Promise<Blob>((resolve, reject) => {
     const outputType = mediaType === 'image/png' ? 'image/webp' : mediaType
     canvas.toBlob(
-      (blob) => blob ? resolve(blob) : reject(new ChatImageError('Could not prepare the image.')),
+      (blob) => (blob ? resolve(blob) : reject(new ChatImageError('Could not prepare the image.'))),
       outputType,
       0.86,
     )
   })
 }
 
-function blobDataUrl(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new ChatImageError('Could not prepare the image.'))
-    reader.readAsDataURL(blob)
-  })
-}
-
-async function prepareImage(file: File): Promise<ChatImageAttachment> {
+async function prepareImage(file: File): Promise<PreparedImage> {
   if (!SUPPORTED_TYPES.has(file.type)) {
     throw new ChatImageError('Only PNG, JPEG, and WebP images are supported.')
   }
@@ -69,17 +79,19 @@ async function prepareImage(file: File): Promise<ChatImageAttachment> {
     throw new ChatImageError(`${file.name} is still larger than 4 MB after compression.`)
   }
   return {
-    id: crypto.randomUUID(),
     name: file.name.slice(0, 160),
     mediaType: blob.type as ChatImageAttachment['mediaType'],
-    dataUrl: await blobDataUrl(blob),
+    blob,
     size: blob.size,
     width,
     height,
   }
 }
 
-export async function prepareChatImages(files: File[], availableSlots: number) {
+export async function prepareChatImages(
+  files: File[],
+  availableSlots: number,
+): Promise<PreparedImage[]> {
   const images = files.filter((file) => file.type.startsWith('image/'))
   if (!images.length) throw new ChatImageError('Choose a PNG, JPEG, or WebP image.')
   if (images.length > availableSlots) {

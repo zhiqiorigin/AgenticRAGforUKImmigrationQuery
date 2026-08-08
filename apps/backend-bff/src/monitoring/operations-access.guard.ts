@@ -1,4 +1,9 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 @Injectable()
@@ -7,9 +12,12 @@ export class OperationsAccessGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const enabled = ['1', 'true', 'yes', 'on'].includes(
-      (this.config.get<string>('DEV_OPERATIONS_ENABLED') ?? '').trim().toLowerCase(),
+      (this.config.get<string>('DEV_OPERATIONS_ENABLED') ?? '')
+        .trim()
+        .toLowerCase(),
     );
-    const roles: string[] = context.switchToHttp().getRequest()?.user?.roles ?? [];
+    const roles: string[] =
+      context.switchToHttp().getRequest()?.user?.roles ?? [];
     if (!enabled || (!roles.includes('admin') && !roles.includes('operator'))) {
       throw new ForbiddenException({
         code: 'operations_access_denied',
@@ -19,4 +27,3 @@ export class OperationsAccessGuard implements CanActivate {
     return true;
   }
 }
-

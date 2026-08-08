@@ -171,6 +171,9 @@ services:
       APPLICATION_EXPORT_RETENTION_SECONDS: "86400"
       APPLICATION_EXPORT_SIGNING_SECRET: ${APPLICATION_EXPORT_SIGNING_SECRET:-change-me-in-production}
       APPLICATION_MALWARE_SCAN_REQUIRED: "false"
+      # Chat image storage
+      CHAT_IMAGE_STORAGE_DIR: ./data/chat-images
+      CHAT_IMAGE_MAX_BYTES: "4194304"
       # AI
       AI_PROVIDER: ${AI_PROVIDER:-openai}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

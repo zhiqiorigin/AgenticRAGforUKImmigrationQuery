@@ -88,11 +88,7 @@ const KEYS_BY_TYPE = {
     'remainingGapCount',
   ]),
   verification: new Set([...BASE_KEYS]),
-  'answer.started': new Set([
-    ...BASE_KEYS,
-    'answerId',
-    'draftVersion',
-  ]),
+  'answer.started': new Set([...BASE_KEYS, 'answerId', 'draftVersion']),
   'answer.completed': new Set([
     ...BASE_KEYS,
     'answerId',
@@ -216,9 +212,13 @@ export function parsePublicAgentEvent(value: unknown): PublicAgentEvent {
         !Number.isInteger(value.iteration) ||
         value.iteration < 1 ||
         typeof value.summaryKind !== 'string' ||
-        !['goal', 'action_reason', 'evidence_gap', 'observation', 'next_step'].includes(
-          value.summaryKind,
-        ) ||
+        ![
+          'goal',
+          'action_reason',
+          'evidence_gap',
+          'observation',
+          'next_step',
+        ].includes(value.summaryKind) ||
         typeof value.delta !== 'string' ||
         typeof value.isFinal !== 'boolean'
       ) {

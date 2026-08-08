@@ -17,11 +17,14 @@ class OpenAIProvider:
         base_url: str | None = None,
         *,
         temperature: float = 0.1,
+        max_output_tokens: int | None = None,
     ):
         self.model_name = model_name
         kwargs = {"model": model_name, "api_key": api_key, "temperature": temperature}
         if base_url:
             kwargs["base_url"] = base_url
+        if max_output_tokens:
+            kwargs["max_tokens"] = max_output_tokens
         self._client = ChatOpenAI(**kwargs)
 
     async def generate(self, prompt: str, system_prompt: str | None = None) -> str:

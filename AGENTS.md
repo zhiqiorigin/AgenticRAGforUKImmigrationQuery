@@ -1,7 +1,7 @@
 # UKImmigrationCompass Agent Instructions
 
-This file defines how Codex should work in this repository. Keep work structured,
-documented when useful, and verified before reporting completion.
+This file defines how Claude Code should work in this repository. Keep work
+structured, documented when useful, and verified before reporting completion.
 
 ## Project
 
@@ -15,7 +15,7 @@ apps/backend         NestJS BFF (proxies Python, stable frontend APIs)
 apps/backend-python  FastAPI RAG / Agentic RAG (owns policy reasoning)
 packages/*           Shared workspace packages
 docs/                Architecture, product docs, tasks
-.agents/             Codex: skills, subagents, references (shared via git)
+.claude/             Claude Code: skills, agents, references (shared via git)
 tools/               Local scripts
 ```
 
@@ -28,54 +28,92 @@ tools/               Local scripts
 | `apps/frontend` | UI, routing, state, rendering, user flows | Direct Python calls; invent response fields |
 | `packages/*` | Only genuinely shared code | — |
 
-## Subagents & Skills
+## Design Principle
 
-Prefer delegating substantive work to the right subagent profile. Each profile
-is in `.agents/subagents/` and references the relevant skill from `.agents/skills/`.
+- **Skills** = repetitive workflow processes (run interactively in the main conversation)
+- **Agents** = project development roles (delegated, self-contained, work independently)
 
-| Subagent profile | When to use |
-|------------------|-------------|
-| `backend-rag-agent` | Python backend: RAG, agent harness, retrieval, eval, prompts, tool schemas, policy rules |
-| `frontend-ui-agent` | React UI: screens, chat, stores, routing, citations, accessibility, visual QA |
-| `verification-agent` | After implementation: select + run the right checks, report residual risk |
-| `project-planner-agent` | Before large work: turn a broad ask into requirements → analysis → plan → tasks |
+## Development Workflow
 
-Skills provide detailed conventions per domain (`ukvisacompass-*` prefix):
+```
+KICKOFF  →  PLAN  →  IMPLEMENT  →  VERIFY  →  CHECKPOINT  →  COMMIT
+  │           │          │            │           │             │
+  ▼           ▼          ▼            ▼           ▼             ▼
+/stage-    project-   domain      /verification  /stage-    /preflight
+kickoff    planner    agent(s)    or             checkpoint
+(skill)    (agent)    (agents)    verify-agent   (skill)    (skill)
+                                  (agent)
+```
 
-| Skill | Domain |
-|-------|--------|
-| `ukvisacompass-ai-expert` | Agent engineering contracts, RAG, eval design, prompts, tool schemas |
-| `ukvisacompass-bff-expert` | NestJS modules, DTOs, error mapping, SSE proxy |
-| `ukvisacompass-frontend-ui` | React patterns, chat UI, Markdown sanitization, citations |
-| `ukvisacompass-verification` | Command matrix, verification gates, reporting templates |
-| `ukvisacompass-stage-kickoff` | New task: scope → docs → branch → task checklist |
-| `ukvisacompass-stage-checkpoint` | Close stage: update progress, verify, prepare git/PR |
+### Stage tools at a glance
 
-## Default Workflow
+| Stage | Primary Tool | Type | What it does |
+|-------|-------------|------|-------------|
+| Kickoff | `/stage-kickoff` | Skill (process) | Scope, branch, create task docs |
+| Plan | `project-planner-agent` | Agent (architect) | Requirements → analysis → plan → tasks |
+| Implement | Domain agent | Agent (developer) | Write code for specific layer |
+| Verify | `/verification` or `verification-agent` | Skill or agent | Run builds, tests, evals |
+| Checkpoint | `/stage-checkpoint` | Skill (process) | Update docs, review, prepare git/PR |
+| Commit | `/preflight` | Skill (process) | Lint → build → test → verdict |
 
-For non-trivial work, follow this sequence before coding:
+### Domain agents for Implementation
 
-1. **Clarify requirement**: restate the goal, outcome, scope, affected areas,
-   assumptions, and likely verification.
-2. **Write requirements** when useful: `docs/tasks/<task-slug>/requirements.md`.
-3. **Analyze current project**: `docs/tasks/<task-slug>/analysis.md`. Cover
-   existing files, data/UI flow, risks, conventions, and tests.
-4. **Propose the plan**: `docs/tasks/<task-slug>/plan.md`. Include approach,
-   alternatives, file-level changes, and verification.
-5. **Break down tasks**: `docs/tasks/<task-slug>/tasks.md`. One overall task
-   plus small subtasks.
-6. **Implement** with scoped edits.
-7. **Verify and report** what changed, what ran, and remaining risk.
+| Layer | Agent (role) |
+|-------|-------------|
+| Python / RAG | `backend-rag-agent` |
+| NestJS BFF | `backend-bff-agent` |
+| React Frontend | `frontend-ui-agent` |
 
-Small obvious fixes do not need all four task documents. Use judgment, but keep
-the reasoning clear enough that the next coding step is easier.
+### Small fixes
+
+For single-file fixes or trivial changes, skip the stage docs but still:
+read first → edit scoped → verify → report.
+
+## Agent Inventory (`.claude/agents/`)
+
+Project development roles — delegate via the Agent tool:
+
+| Agent | Role | File |
+|-------|------|------|
+| `project-planner-agent` | Architect / Tech Lead | `project-planner-agent.md` |
+| `backend-rag-agent` | Python/RAG Developer | `backend-rag-agent.md` |
+| `backend-bff-agent` | NestJS BFF Developer | `backend-bff-agent.md` |
+| `frontend-ui-agent` | React Frontend Developer | `frontend-ui-agent.md` |
+| `verification-agent` | QA Engineer | `verification-agent.md` |
+| `frontend-interview-agent` | Interview Coach | `frontend-interview-agent.md` |
+
+## Skill Inventory (`.claude/skills/`)
+
+Repetitive workflow processes — invoke via `/skill-name`:
+
+| Skill | Process | Directory |
+|-------|---------|-----------|
+| `/stage-kickoff` | Stage initialization | `skills/stage-kickoff/` |
+| `/stage-checkpoint` | Stage closure | `skills/stage-checkpoint/` |
+| `/verification` | Verification workflow | `skills/verification/` |
+| `/preflight` | Pre-commit quality gate | `skills/preflight/` |
+| `/frontend-interview` | Interview preparation | `skills/frontend-interview/` |
+
+## Shared References (`.claude/references/`)
+
+Agents read these for detailed domain guidance:
+
+| Reference | Domain |
+|-----------|--------|
+| `agent-engineering.md` | Prompt, tool, state, memory, cost, safety design |
+| `rag-checklist.md` | RAG, citation, and policy QA checks |
+| `evaluation.md` | Evaluation design and release gates |
+| `bff-checklist.md` | NestJS BFF implementation and review |
+| `ui-checklist.md` | Frontend UI implementation and review |
+| `chat-ui.md` | Chat-specific interaction rules |
+| `verification-checklist.md` | Area-specific verification checks |
+| `workflow-guide.md` | Full workflow guide with examples |
 
 ## Documentation
 
-- `docs/tasks/<task-slug>/`  for task-specific requirements, analysis, plans,
-  and task breakdowns.
-- `docs/` for long-lived architecture, product, and setup docs.
-- `.agents/skills/` only for reusable agent workflows, not one-off notes.
+- `docs/tasks/<stage-slug>/` — stage-specific requirements, analysis, plans, tasks.
+- `docs/` — long-lived architecture, product, and setup docs.
+- `.claude/references/` — shared domain checklists for agents.
 - If changing setup, commands, architecture, API behavior, or RAG behavior,
   update the relevant docs.
 
@@ -130,18 +168,6 @@ uvicorn app.main:app --reload --port 8000
 python -m pytest
 python -m app.evaluation.run_agentic_rag_eval
 ```
-
-## Verification
-
-| Area | Command |
-|------|---------|
-| Frontend | `pnpm --filter ./apps/frontend build` |
-| BFF | `pnpm --filter ./apps/backend build && pnpm --filter ./apps/backend test` |
-| Python backend | `cd apps/backend-python && python -m pytest` |
-| RAG / policy | `cd apps/backend-python && python -m app.evaluation.run_agentic_rag_eval` |
-| Cross-workspace | `pnpm build` |
-
-If verification cannot be run, say why.
 
 ## Safety
 

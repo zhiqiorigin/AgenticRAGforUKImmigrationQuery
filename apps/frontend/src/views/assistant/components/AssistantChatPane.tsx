@@ -1,6 +1,6 @@
 import { ChatWindow } from '../../../components/chat'
 import type { Conversation } from '../../../store/useConversationStore'
-import type { ChatImageAttachment, Message } from '../../../types/api'
+import type { ChatImageAttachment, ConnectionStatus, Message } from '../../../types/api'
 import { AssistantWelcomePanel } from './AssistantWelcomePanel'
 
 export function AssistantChatPane({
@@ -9,6 +9,8 @@ export function AssistantChatPane({
   input,
   attachments,
   isStreaming,
+  connectionStatus,
+  reconnectAttempt,
   error,
   onInputChange,
   onAttachmentsChange,
@@ -21,6 +23,8 @@ export function AssistantChatPane({
   input: string
   attachments: ChatImageAttachment[]
   isStreaming: boolean
+  connectionStatus?: ConnectionStatus
+  reconnectAttempt?: number
   error: string | null
   onInputChange: (value: string) => void
   onAttachmentsChange: (attachments: ChatImageAttachment[]) => void
@@ -49,6 +53,8 @@ export function AssistantChatPane({
             input={input}
             attachments={attachments}
             isStreaming={isStreaming}
+            connectionStatus={connectionStatus}
+            reconnectAttempt={reconnectAttempt}
             error={error}
             onInputChange={onInputChange}
             onAttachmentsChange={onAttachmentsChange}

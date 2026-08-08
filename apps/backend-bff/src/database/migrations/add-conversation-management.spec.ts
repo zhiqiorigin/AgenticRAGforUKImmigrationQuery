@@ -8,7 +8,9 @@ describe('AddConversationManagement migration', () => {
 
     await migration.up({ query } as unknown as QueryRunner);
 
-    const sql = query.mock.calls.map(([statement]) => String(statement)).join('\n');
+    const sql = query.mock.calls
+      .map(([statement]) => String(statement))
+      .join('\n');
     expect(sql).toContain('"sort_order"');
     expect(sql).toContain('row_number()');
     expect(sql).toContain('idx_bff_conversations_user_status_order');
@@ -20,7 +22,9 @@ describe('AddConversationManagement migration', () => {
 
     await migration.down({ query } as unknown as QueryRunner);
 
-    const sql = query.mock.calls.map(([statement]) => String(statement)).join('\n');
+    const sql = query.mock.calls
+      .map(([statement]) => String(statement))
+      .join('\n');
     expect(sql).toContain('DROP INDEX');
     expect(sql).toContain('DROP COLUMN');
   });

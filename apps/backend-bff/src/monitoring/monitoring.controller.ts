@@ -1,4 +1,15 @@
-import { Body, Controller, Get, NotFoundException, Param, ParseIntPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUserContext } from '../auth/decorators/current-user.decorator';
 import type { CurrentUser } from '../auth/types/current-user.type';
@@ -26,7 +37,9 @@ export class MonitoringController {
 
   @Get('metrics/prometheus')
   prometheus(@Res() response: Response) {
-    response.type('text/plain; version=0.0.4').send(this.monitoring.prometheus());
+    response
+      .type('text/plain; version=0.0.4')
+      .send(this.monitoring.prometheus());
   }
 
   @Post('telemetry/events')
@@ -39,7 +52,9 @@ export class MonitoringController {
 
   @Get('operations/overview')
   @UseGuards(OperationsAccessGuard)
-  overview(@Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24) {
+  overview(
+    @Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24,
+  ) {
     return this.observability.overview(rangeHours);
   }
 
@@ -57,37 +72,51 @@ export class MonitoringController {
   @UseGuards(OperationsAccessGuard)
   async runDetail(@Param('runId') runId: string) {
     const detail = await this.observability.runDetail(runId);
-    if (!detail) throw new NotFoundException({ code: 'run_not_found', message: 'Agent run was not found.' });
+    if (!detail)
+      throw new NotFoundException({
+        code: 'run_not_found',
+        message: 'Agent run was not found.',
+      });
     return detail;
   }
 
   @Get('operations/product-funnel')
   @UseGuards(OperationsAccessGuard)
-  productFunnel(@Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24) {
+  productFunnel(
+    @Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24,
+  ) {
     return this.observability.productFunnel(rangeHours);
   }
 
   @Get('operations/token-usage')
   @UseGuards(OperationsAccessGuard)
-  tokenUsage(@Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24) {
+  tokenUsage(
+    @Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24,
+  ) {
     return this.observability.tokenUsage(rangeHours);
   }
 
   @Get('operations/errors')
   @UseGuards(OperationsAccessGuard)
-  errors(@Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24) {
+  errors(
+    @Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24,
+  ) {
     return this.observability.errors(rangeHours);
   }
 
   @Get('operations/timeseries')
   @UseGuards(OperationsAccessGuard)
-  timeseries(@Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24) {
+  timeseries(
+    @Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24,
+  ) {
     return this.observability.timeseries(rangeHours);
   }
 
   @Get('operations/frontend-telemetry')
   @UseGuards(OperationsAccessGuard)
-  frontendTelemetry(@Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24) {
+  frontendTelemetry(
+    @Query('rangeHours', new ParseIntPipe({ optional: true })) rangeHours = 24,
+  ) {
     return this.observability.frontendTelemetry(rangeHours);
   }
 }

@@ -37,7 +37,9 @@ describe('PythonBackendClient', () => {
       }),
     );
 
-    await expect(client.post('/api/chat/agentic', { question: 'q' })).resolves.toEqual({
+    await expect(
+      client.post('/api/chat/agentic', { question: 'q' }),
+    ).resolves.toEqual({
       ok: true,
     });
     expect(fetchMock).toHaveBeenCalledWith(

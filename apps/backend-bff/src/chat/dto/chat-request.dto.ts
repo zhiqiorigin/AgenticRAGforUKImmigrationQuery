@@ -1,8 +1,8 @@
 import {
   ArrayMaxSize,
-  IsArray,
   IsIn,
   IsInt,
+  IsArray,
   IsOptional,
   IsString,
   IsUUID,
@@ -73,4 +73,10 @@ export class AgenticChatRequestDto {
   @Type(() => ChatImageAttachmentDto)
   @IsOptional()
   attachments?: ChatImageAttachmentDto[];
+
+  @IsArray()
+  @ArrayMaxSize(4)
+  @IsUUID('4', { each: true })
+  @IsOptional()
+  attachmentIds?: string[];
 }

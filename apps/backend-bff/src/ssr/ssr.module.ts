@@ -1,5 +1,5 @@
-import { Module } from '@nestjs/common'
-import { SsrService } from './ssr.service'
+import { Module } from '@nestjs/common';
+import { SsrService } from './ssr.service';
 
 @Module({
   providers: [SsrService],

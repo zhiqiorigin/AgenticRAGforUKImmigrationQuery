@@ -16,7 +16,7 @@ export function usePerformanceGuard() {
   const qualityTier = usePortalStore((s) => s.qualityTier)
   const setQualityTier = usePortalStore((s) => s.setQualityTier)
   const fpsHistoryRef = useRef<number[]>([])
-  const lastTimeRef = useRef(performance.now())
+  const lastTimeRef = useRef(0) // initialised lazily in the effect below
   const lowFpsStartRef = useRef(0)
   const frameRef = useRef(0)
 
@@ -50,7 +50,7 @@ export function usePerformanceGuard() {
         const avgFps = history.reduce((a, b) => a + b, 0) / history.length
 
         if (history.length >= FPS_SAMPLE_WINDOW) {
-          const tier = getTier(avgFps, lowFpsStartRef.current)
+          const tier = getTier(avgFps)
           if (tier && tier !== qualityTier) {
             lowFpsStartRef.current = (tier === 'medium' || tier === 'low') ? lowFpsStartRef.current || now : 0
             if (now - lowFpsStartRef.current > DEGRADE_HOLD_SECONDS * 1000) {
@@ -65,6 +65,7 @@ export function usePerformanceGuard() {
       frameRef.current = requestAnimationFrame(measure)
     }
 
+    lastTimeRef.current = performance.now()
     frameRef.current = requestAnimationFrame(measure)
     return () => {
       if (frameRef.current) cancelAnimationFrame(frameRef.current)
@@ -72,7 +73,7 @@ export function usePerformanceGuard() {
   }, [qualityTier, setQualityTier])
 }
 
-function getTier(avgFps: number, _lowStart: number): QualityTier | null {
+function getTier(avgFps: number): QualityTier | null {
   if (avgFps < DEGRADE_THRESHOLD_LOW) return 'low'
   if (avgFps < DEGRADE_THRESHOLD_MED) return 'medium'
   return null // stays at current tier

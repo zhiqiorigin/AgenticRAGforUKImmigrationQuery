@@ -12,7 +12,8 @@ export class AuditLogService {
   private readonly maxEntries = 500;
 
   constructor(
-    @Optional() @InjectRepository(DurableAuditLogRecord)
+    @Optional()
+    @InjectRepository(DurableAuditLogRecord)
     private readonly repository?: Repository<DurableAuditLogRecord>,
   ) {}
 
@@ -29,23 +30,33 @@ export class AuditLogService {
       this.entries.length = this.maxEntries;
     }
     if (this.repository) {
-      void this.repository.save(this.repository.create({
-        id: entry.id,
-        userId: entry.userId ?? null,
-        action: entry.action,
-        resourceType: entry.resourceType ?? null,
-        resourceId: entry.resourceId ?? null,
-        result: entry.result,
-        metadata: entry.metadata ?? null,
-      })).catch((error) => this.logger.warn(`Durable audit write failed: ${error instanceof Error ? error.message : String(error)}`));
+      void this.repository
+        .save(
+          this.repository.create({
+            id: entry.id,
+            userId: entry.userId ?? null,
+            action: entry.action,
+            resourceType: entry.resourceType ?? null,
+            resourceId: entry.resourceId ?? null,
+            result: entry.result,
+            metadata: entry.metadata ?? null,
+          }),
+        )
+        .catch((error) =>
+          this.logger.warn(
+            `Durable audit write failed: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
     }
     return { ...entry };
   }
 
   list(limit = 50): AuditLogEntry[] {
-    return this.entries.slice(0, Math.min(limit, this.maxEntries)).map((entry) => ({
-      ...entry,
-    }));
+    return this.entries
+      .slice(0, Math.min(limit, this.maxEntries))
+      .map((entry) => ({
+        ...entry,
+      }));
   }
 
   private sanitizeMetadata(metadata?: Record<string, unknown>) {
@@ -53,9 +64,14 @@ export class AuditLogService {
       return undefined;
     }
 
-    const blocked = /(question|answer|prompt|instruction|form|value|file|attachment|image|snippet|content|reasoning|thought|token|secret|password)/i;
+    const blocked =
+      /(question|answer|prompt|instruction|form|value|file|attachment|image|snippet|content|reasoning|thought|token|secret|password)/i;
     return Object.fromEntries(
-      Object.entries(metadata).filter(([key, value]) => !blocked.test(key) && ['string', 'number', 'boolean'].includes(typeof value)),
+      Object.entries(metadata).filter(
+        ([key, value]) =>
+          !blocked.test(key) &&
+          ['string', 'number', 'boolean'].includes(typeof value),
+      ),
     );
   }
 }

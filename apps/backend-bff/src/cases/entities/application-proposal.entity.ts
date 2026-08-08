@@ -133,11 +133,11 @@ export class ApplicationProposalChangeRecord {
 }
 
 @Entity({ name: 'application_proposal_apply_results' })
-@Index('uq_application_proposal_apply_idempotency', [
-  'userId',
-  'proposalId',
-  'idempotencyKey',
-], { unique: true })
+@Index(
+  'uq_application_proposal_apply_idempotency',
+  ['userId', 'proposalId', 'idempotencyKey'],
+  { unique: true },
+)
 export class ApplicationProposalApplyResultRecord {
   @PrimaryColumn('uuid')
   id!: string;
@@ -157,4 +157,3 @@ export class ApplicationProposalApplyResultRecord {
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 }
-

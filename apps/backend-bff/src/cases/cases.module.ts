@@ -54,10 +54,6 @@ import {
     LegacyApplicationImportService,
     ApplicationProposalsService,
   ],
-  exports: [
-    CasesService,
-    ApplicationFilesService,
-    ApplicationProposalsService,
-  ],
+  exports: [CasesService, ApplicationFilesService, ApplicationProposalsService],
 })
 export class CasesModule {}

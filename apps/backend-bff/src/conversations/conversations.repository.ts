@@ -9,9 +9,16 @@ import {
 } from './entities/conversation.entity';
 
 export interface ConversationsPersistence {
-  createConversation(values: Partial<ConversationRecordEntity>): ConversationRecordEntity;
-  saveConversation(record: ConversationRecordEntity): Promise<ConversationRecordEntity>;
-  findOwned(id: string, userId?: string): Promise<ConversationRecordEntity | null>;
+  createConversation(
+    values: Partial<ConversationRecordEntity>,
+  ): ConversationRecordEntity;
+  saveConversation(
+    record: ConversationRecordEntity,
+  ): Promise<ConversationRecordEntity>;
+  findOwned(
+    id: string,
+    userId?: string,
+  ): Promise<ConversationRecordEntity | null>;
   findByPythonId(
     pythonConversationId: string,
     userId?: string,
@@ -107,7 +114,9 @@ export class ConversationsRepository implements ConversationsPersistence {
   }
 
   async deleteOwned(id: string, userId?: string) {
-    const result = await this.conversations.delete(userId ? { id, userId } : { id });
+    const result = await this.conversations.delete(
+      userId ? { id, userId } : { id },
+    );
     return result.affected === 1;
   }
 
@@ -144,7 +153,9 @@ export class ConversationsRepository implements ConversationsPersistence {
   }
 }
 
-export class InMemoryConversationsPersistence implements ConversationsPersistence {
+export class InMemoryConversationsPersistence
+  implements ConversationsPersistence
+{
   private readonly conversations = new Map<string, ConversationRecordEntity>();
   private readonly messages = new Map<string, ConversationMessageRecord[]>();
 
@@ -186,8 +197,8 @@ export class InMemoryConversationsPersistence implements ConversationsPersistenc
       .filter((record) => !userId || record.userId === userId)
       .sort(
         (a, b) =>
-          (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
-          || b.updatedAt.getTime() - a.updatedAt.getTime(),
+          (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+          b.updatedAt.getTime() - a.updatedAt.getTime(),
       );
     return [records.slice(offset, offset + limit), records.length];
   }
@@ -232,7 +243,9 @@ export class InMemoryConversationsPersistence implements ConversationsPersistenc
     if (
       records.some(
         (record) =>
-          !record || record.status !== 'active' || (userId && record.userId !== userId),
+          !record ||
+          record.status !== 'active' ||
+          (userId && record.userId !== userId),
       )
     ) {
       return false;

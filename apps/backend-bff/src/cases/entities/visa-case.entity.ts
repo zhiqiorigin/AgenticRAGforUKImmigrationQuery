@@ -73,7 +73,11 @@ export class VisaCaseRecord {
   @Column({ name: 'known_facts', type: 'jsonb', default: () => "'{}'::jsonb" })
   knownFacts!: Record<string, unknown>;
 
-  @Column({ name: 'missing_facts', type: 'jsonb', default: () => "'[]'::jsonb" })
+  @Column({
+    name: 'missing_facts',
+    type: 'jsonb',
+    default: () => "'[]'::jsonb",
+  })
   missingFacts!: string[];
 
   @Column({ type: 'jsonb', nullable: true })

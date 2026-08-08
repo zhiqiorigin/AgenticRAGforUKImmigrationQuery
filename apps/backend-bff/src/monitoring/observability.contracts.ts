@@ -34,9 +34,18 @@ export const AGENT_TERMINAL_STATUSES = [
 export type AgentTerminalStatus = (typeof AGENT_TERMINAL_STATUSES)[number];
 
 export const OBSERVABILITY_ERROR_CODES = [
-  'validation', 'unauthorized', 'forbidden', 'not_found', 'timeout',
-  'cancelled', 'client_disconnect', 'upstream_error', 'tool_failure',
-  'retrieval_failure', 'model_failure', 'internal_error',
+  'validation',
+  'unauthorized',
+  'forbidden',
+  'not_found',
+  'timeout',
+  'cancelled',
+  'client_disconnect',
+  'upstream_error',
+  'tool_failure',
+  'retrieval_failure',
+  'model_failure',
+  'internal_error',
 ] as const;
 
 export const SAFE_EVENT_DIMENSIONS = new Set([
@@ -60,7 +69,8 @@ export const SAFE_EVENT_DIMENSIONS = new Set([
   'citationCount',
 ]);
 
-const FORBIDDEN_KEY = /(question|answer|prompt|instruction|form|value|file|filename|attachmentname|image|snippet|content|reasoning|thought|token|secret|password)/i;
+const FORBIDDEN_KEY =
+  /(question|answer|prompt|instruction|form|value|file|filename|attachmentname|image|snippet|content|reasoning|thought|token|secret|password)/i;
 
 export function sanitizeTelemetryDimensions(
   dimensions: Record<string, unknown> | undefined,

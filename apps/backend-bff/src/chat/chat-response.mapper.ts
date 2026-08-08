@@ -23,8 +23,7 @@ export class ChatResponseMapper {
       conversationId: payload.conversation_id ?? null,
       agentState: this.toPublicAgentState(payload.agent_state ?? {}),
       applicationProposalDraft: payload.application_proposal_draft ?? null,
-      selectedApplicationCaseRef:
-        payload.selected_application_case_ref ?? null,
+      selectedApplicationCaseRef: payload.selected_application_case_ref ?? null,
       applicationTaskMode: payload.application_task_mode ?? null,
       applicationCaseSelection: payload.application_case_selection ?? null,
       privateObservability: payload.private_observability ?? null,

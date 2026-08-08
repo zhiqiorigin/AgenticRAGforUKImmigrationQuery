@@ -23,6 +23,15 @@ groups:
         expr: increase(ukvc_tool_calls_total{status="failed"}[15m]) > 3
         labels: { severity: warning }
         annotations: { summary: "Agent Tool failures are elevated" }
+      - alert: CircuitBreakerOpen
+        expr: increase(ukvc_circuit_events_total{state="open"}[5m]) > 0
+        labels: { severity: critical }
+        annotations: { summary: "Circuit breaker opened — Python backend may be unavailable" }
+      - alert: CircuitBreakerRejecting
+        expr: increase(ukvc_circuit_events_total{state="reject"}[5m]) > 10
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Circuit breaker is rejecting requests — Python backend is down" }
       - alert: AbnormalTokenGrowth
         expr: sum(rate(ukvc_model_tokens_total[15m])) > 2 * sum(rate(ukvc_model_tokens_total[6h] offset 15m))
         for: 15m

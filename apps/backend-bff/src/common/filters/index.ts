@@ -28,12 +28,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const exceptionResponse = exception.getResponse();
-      
+
       if (typeof exceptionResponse === 'object') {
         const { message: msg, error } = exceptionResponse as any;
         message = msg || error || 'An error occurred';
       } else {
-        message = exceptionResponse as string;
+        message = exceptionResponse;
       }
 
       // 根据 HTTP 状态码映射错误代码
@@ -66,4 +66,3 @@ export class AllExceptionsFilter implements ExceptionFilter {
     response.status(status).json(errorResponse);
   }
 }
-

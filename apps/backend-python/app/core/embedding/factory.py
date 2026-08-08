@@ -19,5 +19,6 @@ class EmbeddingFactory:
                 model_name=settings.embedding_model,
                 api_key=settings.embedding_api_key or settings.llm_api_key,
                 dimensions=settings.embedding_dimensions,
+                base_url=settings.embedding_base_url or None,
             )
         raise ValueError(f"Unsupported embedding provider: {settings.embedding_provider}")

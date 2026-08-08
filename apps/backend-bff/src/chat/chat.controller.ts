@@ -35,7 +35,12 @@ export class ChatController {
     @CurrentUserContext() user: CurrentUser,
     @Req() request?: Request & { requestId?: string },
   ): Promise<AgenticChatResponseDto> {
-    return this.chatService.agentic(body, { user, requestId: request?.requestId, traceparent: request?.header('traceparent'), tracestate: request?.header('tracestate') });
+    return this.chatService.agentic(body, {
+      user,
+      requestId: request?.requestId,
+      traceparent: request?.header('traceparent'),
+      tracestate: request?.header('tracestate'),
+    });
   }
 
   @Post('agentic/stream')
@@ -99,7 +104,11 @@ export class ChatController {
 
       if (clientDisconnected && !finalReceived) {
         try {
-          await this.chatService.saveCancelledStreamExchange(body, user, streamedText);
+          await this.chatService.saveCancelledStreamExchange(
+            body,
+            user,
+            streamedText,
+          );
         } catch (err) {
           this.logger.warn(
             `Failed to persist cancelled exchange: ${
