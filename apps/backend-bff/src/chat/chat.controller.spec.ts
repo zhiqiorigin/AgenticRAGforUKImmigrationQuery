@@ -74,7 +74,7 @@ describe('ChatController stream relay', () => {
     expect(chatService.saveCancelledStreamExchange).not.toHaveBeenCalled();
   });
 
-  it('continues consuming the stream when client disconnects, saves cancelled with partial text if no final', async () => {
+  it('continues consuming the stream when client disconnects so a reconnect can replay it', async () => {
     const chatService = {
       saveCancelledStreamExchange: jest.fn().mockResolvedValue(undefined),
       streamAgentic: jest.fn().mockReturnValue(
@@ -136,12 +136,7 @@ describe('ChatController stream relay', () => {
       ]),
     );
     // No final → save cancelled with accumulated partial text
-    expect(chatService.saveCancelledStreamExchange).toHaveBeenCalledTimes(1);
-    expect(chatService.saveCancelledStreamExchange).toHaveBeenCalledWith(
-      expect.any(Object),
-      expect.any(Object),
-      'partial answer',
-    );
+    expect(chatService.saveCancelledStreamExchange).not.toHaveBeenCalled();
   });
 
   it('does not save cancelled exchange when final event was received', async () => {
@@ -201,7 +196,7 @@ describe('ChatController stream relay', () => {
     expect(chatService.saveCancelledStreamExchange).not.toHaveBeenCalled();
   });
 
-  it('accumulates answer_delta text and passes it to saveCancelledStreamExchange', async () => {
+  it('does not turn an interrupted client connection into a cancelled exchange', async () => {
     const chatService = {
       saveCancelledStreamExchange: jest.fn().mockResolvedValue(undefined),
       streamAgentic: jest.fn().mockReturnValue(
@@ -262,11 +257,7 @@ describe('ChatController stream relay', () => {
     emitter.emit('close');
     await relay;
 
-    expect(chatService.saveCancelledStreamExchange).toHaveBeenCalledWith(
-      expect.any(Object),
-      expect.any(Object),
-      'Hello world',
-    );
+    expect(chatService.saveCancelledStreamExchange).not.toHaveBeenCalled();
   });
 
   it('writes heartbeat comments while an Agent stream is active', async () => {

@@ -36,11 +36,14 @@ class HarnessRunContext:
     user_id: str | None
     case_id: str | None = None
     runtime_scopes: set[str] = field(default_factory=set)
+    workflow_id: str | None = None
+    allowed_tools: frozenset[str] | None = None
     confirmed_authorizations: set[str] = field(default_factory=set)
     deadline_expired: bool = False
     application_context: dict[str, Any] | None = None
     searched_case_refs: set[str] = field(default_factory=set)
     application_read_receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
+    application_snapshots: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class ToolInvocationResult(BaseModel):
@@ -235,6 +238,8 @@ class AgentHarness:
     ) -> tuple[ConstraintDecision, str]:
         if context.deadline_expired:
             return ConstraintDecision.DENIED, "run_deadline_exceeded"
+        if context.allowed_tools is not None and definition.name not in context.allowed_tools:
+            return ConstraintDecision.DENIED, "workflow_tool_not_allowed"
         if context.handler_id not in definition.allowed_handlers:
             return ConstraintDecision.DENIED, "handler_tool_not_allowed"
         if definition.authorization_mode == AuthorizationMode.ADMIN_ONLY:

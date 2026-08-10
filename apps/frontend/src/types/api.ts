@@ -37,6 +37,9 @@ export type PublicAgentTool =
   | 'application_case_search'
   | 'application_context_read'
   | 'application_change_propose'
+  | 'application_template_resolve'
+  | 'success_pattern_search'
+  | 'template_compare'
 
 export type PublicActivityStatus = 'started' | 'completed' | 'failed' | 'skipped'
 
@@ -92,7 +95,7 @@ type PublicAgentEventBase = {
   schemaVersion: 'agent-event.v1'
   runId: string
   sequence: number
-  timestamp: string
+  timestamp?: string
 }
 
 export type PublicAgentEvent =
@@ -120,7 +123,6 @@ export type PublicAgentEvent =
   | (PublicAgentEventBase & {
       type: 'answer_delta'
       delta: string
-      answerId?: string | null
       offset?: number | null
     })
   | (PublicAgentEventBase & {
@@ -234,7 +236,7 @@ export type QueryResponse = {
   applicationProposal?: ApplicationProposal | null
   applicationProposalUnavailable?: { code: string; message: string } | null
   selectedApplicationCaseRef?: string | null
-  applicationTaskMode?: 'inspect' | 'propose_change' | 'clarify' | null
+  applicationTaskMode?: 'inspect' | 'compare_template' | 'propose_change' | 'clarify' | null
   applicationCaseSelection?: {
     type: 'case_selection_required'
     candidates: Array<{

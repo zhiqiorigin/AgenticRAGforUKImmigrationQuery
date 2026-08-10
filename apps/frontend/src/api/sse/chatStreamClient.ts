@@ -3,7 +3,7 @@ import type { ChatStreamEvent } from './streamParser'
 import type { ChatImageAttachment, ChatMode, ConnectionStatus, ConversationContext } from '../../types/api'
 import { emitTelemetry } from '../../features/telemetry'
 
-const API_BASE = import.meta.env.VITE_BFF_URL ?? 'http://localhost:3001/api'
+const API_BASE = import.meta.env.VITE_BFF_URL ?? '/api'
 
 export { NonRetryableStreamError }
 
@@ -50,6 +50,7 @@ export function streamVisaAssistant(input: {
   const startedAt = performance.now()
   const runId = input.runId ?? crypto.randomUUID()
   let hasReceivedAgentEvent = false
+  let firstByteMs: number | undefined
 
   const payload = toAgenticChatPayload({
     question: input.question,
@@ -63,7 +64,13 @@ export function streamVisaAssistant(input: {
   return startManagedStream(
     {
       url: `${API_BASE}/chat/agentic/stream`,
-      body: JSON.stringify(payload),
+      bodyForAttempt: (afterSequence) =>
+        JSON.stringify({
+          ...payload,
+          // -1 is the initial subscription; later attempts resume after the
+          // highest public event already applied by this client.
+          afterSequence,
+        }),
       headers: {
         'content-type': 'application/json',
         accept: 'text/event-stream',
@@ -76,21 +83,17 @@ export function streamVisaAssistant(input: {
         if ('schemaVersion' in event && event.schemaVersion === 'agent-event.v1') {
           if (!hasReceivedAgentEvent) {
             hasReceivedAgentEvent = true
-            emitTelemetry(
-              'sse.started',
-              { operation: 'chat.agentic', mode: input.mode },
-              { requestId, runId },
-            )
+            firstByteMs = Math.round(performance.now() - startedAt)
           }
         }
 
         if (event.type === 'final') {
           emitTelemetry(
-            'sse.completed',
+            'sse.performance',
             {
-              operation: 'chat.agentic',
+              operation: 'chat.agentic', phase: 'completed',
               durationMs: Math.round(performance.now() - startedAt),
-              mode: input.mode,
+              ...(firstByteMs === undefined ? {} : { firstByteMs }), mode: input.mode,
             },
             { requestId, runId },
           )

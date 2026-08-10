@@ -359,6 +359,65 @@ describe('ChatService', () => {
     );
   });
 
+  it('accepts a resumed stream beginning immediately after its cursor', async () => {
+    const conversations = new ConversationsService();
+    const monitoring = new TrafficMonitoringService();
+    const stream = (async function* () {
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'resume-run',
+        sequence: 4,
+        timestamp: '2026-07-23T12:00:00.000Z',
+        type: 'activity' as const,
+        activityId: 'stage-1',
+        kind: 'stage' as const,
+        name: 'understanding_question' as const,
+        status: 'completed' as const,
+        label: 'Question understood',
+      };
+      yield {
+        schemaVersion: 'agent-event.v1' as const,
+        runId: 'resume-run',
+        sequence: 5,
+        timestamp: '2026-07-23T12:00:01.000Z',
+        type: 'error' as const,
+        error: {
+          status: 'timed_out' as const,
+          code: 'timeout' as const,
+          message: 'The request timed out.',
+          retryable: true,
+        },
+      };
+    })();
+    const pythonAgentClient = {
+      streamAgentic: jest.fn().mockReturnValue(stream),
+    } as unknown as PythonAgentClient;
+    const service = new ChatService(
+      pythonAgentClient,
+      new ChatResponseMapper(),
+      conversations,
+      monitoring,
+      new CasesService(),
+      new AuditLogService(),
+    );
+
+    const events = [];
+    for await (const event of service.streamAgentic({
+      question: 'Hello',
+      runId: 'resume-run',
+      afterSequence: 3,
+    })) {
+      events.push(event);
+    }
+
+    expect(events.map((event) => event.sequence)).toEqual([4, 5]);
+    expect(events.map((event) => event.type)).toEqual(['activity', 'error']);
+    expect(pythonAgentClient.streamAgentic).toHaveBeenCalledWith(
+      expect.objectContaining({ run_id: 'resume-run', after_sequence: 3 }),
+      expect.any(Object),
+    );
+  });
+
   it('preserves a valid Python terminal error without storing an exchange', async () => {
     const conversations = new ConversationsService();
     const monitoring = new TrafficMonitoringService();

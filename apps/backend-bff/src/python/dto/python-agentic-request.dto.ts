@@ -5,6 +5,7 @@ export interface PythonAgenticRequest {
   user_id?: string;
   case_id?: string;
   run_id?: string;
+  after_sequence?: number;
   application_context?: Record<string, unknown>;
   image_attachments?: Array<{
     id: string;

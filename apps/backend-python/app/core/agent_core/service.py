@@ -24,10 +24,23 @@ from app.core.agent_core.router import (
 )
 from app.core.agent_core.tools.catalog import build_tool_catalog
 from app.core.agent_core.application_assistant import ApplicationAssistantHandler
+from app.core.agent_core.general_qa import GeneralQAHandler
+from app.core.agent_core.graph import AgentCoreGraph
+from app.core.agent_core.redis_persistence import (
+    RedisPublicEventStore,
+    RedisRunCheckpointStore,
+    build_redis_client,
+)
+from app.core.agent_core.runtime.events import configure_public_event_store
 from app.core.agent_core.tools.application_context import (
     application_case_search_definition,
     application_change_propose_definition,
     application_context_read_definition,
+)
+from app.core.agent_core.tools.application_review import (
+    application_template_resolve_definition,
+    success_pattern_search_definition,
+    template_compare_definition,
 )
 from app.core.memory.conversation_memory import ConversationMemoryService
 from app.core.model_providers.registry import ModelProviderRegistry, get_model_provider_registry
@@ -56,7 +69,9 @@ class AgentCoreService:
         self.route_agent = route_agent or ModelDomainRouteAgent(self.providers.chat)
         self.workflows = workflows or WorkflowHandlerRegistry()
         self.context_builder = ContextBuilder()
-        self.checkpoints = checkpoints or InMemoryCheckpointStore()
+        self._redis_client = None
+        self._langgraph_checkpointer_context = None
+        self.checkpoints = checkpoints or self._build_run_checkpoint_store()
         search_tool = knowledge_search or KnowledgeBaseSearchTool()
         self.catalog = build_tool_catalog(
             [
@@ -64,6 +79,9 @@ class AgentCoreService:
                 application_case_search_definition(),
                 application_context_read_definition(),
                 application_change_propose_definition(),
+                application_template_resolve_definition(),
+                success_pattern_search_definition(),
+                template_compare_definition(),
             ]
         )
         self.harness = AgentHarness(self.catalog)
@@ -77,8 +95,57 @@ class AgentCoreService:
             self.harness,
             self.providers.chat,
         )
+        self.general_qa = GeneralQAHandler(self.providers.chat)
         if workflows is None:
             self.workflows.register("application", self.application_assistant)
+        self.graph = AgentCoreGraph(
+            route_agent=self.route_agent,
+            basic_qa=self.basic_qa,
+            application_assistant=self.application_assistant,
+            general_qa=self.general_qa,
+            workflows=self.workflows,
+        )
+
+    def _build_run_checkpoint_store(self):
+        if settings.agent_event_store_backend != "redis":
+            return InMemoryCheckpointStore()
+        self._redis_client = build_redis_client(settings.redis_url)
+        event_store = RedisPublicEventStore(
+            self._redis_client,
+            ttl_seconds=settings.agent_runtime_ttl_seconds,
+        )
+        configure_public_event_store(event_store)
+        return RedisRunCheckpointStore(
+            self._redis_client,
+            ttl_seconds=settings.agent_runtime_ttl_seconds,
+        )
+
+    async def initialize_persistence(self) -> None:
+        """Enable durable stores after FastAPI has initialized its dependencies."""
+
+        if self._redis_client is not None:
+            self._redis_client.ping()
+        if settings.agent_graph_checkpointer_backend != "postgres":
+            return
+        try:
+            from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+        except ImportError as exc:
+            raise RuntimeError(
+                "PostgreSQL LangGraph checkpointing requires langgraph-checkpoint-postgres"
+            ) from exc
+        self._langgraph_checkpointer_context = AsyncPostgresSaver.from_conn_string(
+            settings.database_url
+        )
+        checkpointer = await self._langgraph_checkpointer_context.__aenter__()
+        await checkpointer.setup()
+        self.graph.configure_checkpointer(checkpointer)
+
+    async def shutdown_persistence(self) -> None:
+        if self._langgraph_checkpointer_context is not None:
+            await self._langgraph_checkpointer_context.__aexit__(None, None, None)
+            self._langgraph_checkpointer_context = None
+        if self._redis_client is not None:
+            self._redis_client.close()
 
     async def query(
         self,
@@ -131,42 +198,23 @@ class AgentCoreService:
             raise ValueError("A resumed run must use the original question")
         usage_recorder = RunUsageRecorder(request.run_id)
         with bind_run_usage(usage_recorder):
-            route_candidate = self.route_agent.decide(envelope)
-            route = (
-                await route_candidate
-                if asyncio.iscoroutine(route_candidate)
-                else route_candidate
-            )
-            if route.handler_id != self.basic_qa.handler_id:
-                handler = self.workflows.get(route.workflow_id or route.handler_id)
-            else:
-                handler = self.basic_qa
-            runtime_scopes = (
-                {
-                    "tool:application_case_search",
-                    "tool:application_context_read",
-                    "tool:application_change_propose",
-                }
-                if route.handler_id == self.application_assistant.handler_id
-                else set()
-            )
             async with asyncio.timeout(request.budget.deadline_seconds):
-                result = await handler.run(
+                graph_state = await self.graph.ainvoke(
                     envelope=envelope,
-                    route=route,
                     runtime=HarnessRunContext(
                         run_id=request.run_id,
-                        handler_id=route.handler_id,
+                        handler_id="unrouted",
                         db=db,
                         top_k=settings.retrieval_evidence_limit,
                         knowledge_base_id=knowledge_base_id,
                         category=current_category,
                         user_id=user_id,
                         case_id=case_id,
-                        runtime_scopes=runtime_scopes,
                         application_context=application_context,
                     ),
                 )
+            result = graph_state["result"]
+            route = graph_state["route"]
         citations = [
             Citation(
                 source_id=item.source_id,

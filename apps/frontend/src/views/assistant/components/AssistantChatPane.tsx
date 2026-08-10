@@ -1,4 +1,5 @@
 import { ChatWindow } from '../../../components/chat'
+import { useTranslation } from '../../../i18n/useTranslation'
 import type { Conversation } from '../../../store/useConversationStore'
 import type { ChatImageAttachment, ConnectionStatus, Message } from '../../../types/api'
 import { AssistantWelcomePanel } from './AssistantWelcomePanel'
@@ -32,6 +33,7 @@ export function AssistantChatPane({
   onErrorDismiss: () => void
   onSubmit: (conversation: Conversation) => void
 }) {
+  const { t } = useTranslation()
   const messages: Message[] = conversation?.messages ?? []
 
   return (
@@ -68,7 +70,7 @@ export function AssistantChatPane({
           />
         )}
       </section>
-      <p className="assistant-privacy-note">您的对话内容将在隐私保护下处理，仅用于提供专业建议。</p>
+      <p className="assistant-privacy-note">{t('chat.privacyNote')}</p>
     </div>
   )
 }

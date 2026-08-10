@@ -50,15 +50,13 @@ export class ChatController {
     @Res() response: Response,
     @Req() request?: Request & { requestId?: string },
   ): Promise<void> {
-    const streamController = new AbortController();
     let clientDisconnected = false;
-    let finalReceived = false;
-    let streamedText = '';
 
     response.on('close', () => {
       clientDisconnected = true;
       this.monitoring.recordChatLifecycle('client_disconnect');
-      streamController.abort();
+      // Keep consuming the upstream run. The reconnecting client uses the same
+      // runId and receives Redis-backed replay instead of starting it again.
     });
 
     this.prepareSse(response);
@@ -72,19 +70,10 @@ export class ChatController {
     try {
       for await (const event of this.chatService.streamAgentic(body, {
         user,
-        signal: streamController.signal,
         requestId: request?.requestId,
         traceparent: request?.header('traceparent'),
         tracestate: request?.header('tracestate'),
       })) {
-        if (event.type === 'answer_delta') {
-          streamedText += event.delta;
-        }
-
-        if (event.type === 'final') {
-          finalReceived = true;
-        }
-
         if (clientDisconnected) {
           if (event.type === 'final' || event.type === 'error') {
             break;
@@ -101,22 +90,6 @@ export class ChatController {
       );
     } finally {
       clearInterval(heartbeat);
-
-      if (clientDisconnected && !finalReceived) {
-        try {
-          await this.chatService.saveCancelledStreamExchange(
-            body,
-            user,
-            streamedText,
-          );
-        } catch (err) {
-          this.logger.warn(
-            `Failed to persist cancelled exchange: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
-        }
-      }
 
       if (!response.writableEnded) {
         response.end();
@@ -136,7 +109,14 @@ export class ChatController {
   }
 
   private writeEvent(response: Response, event: ChatStreamEventDto): void {
-    response.write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
+    const browserEvent =
+      event.type === 'answer_delta' || event.type === 'thinking.delta'
+        ? (() => {
+            const { timestamp: _timestamp, ...compactEvent } = event;
+            return compactEvent;
+          })()
+        : event;
+    response.write(`id: ${event.sequence}\ndata: ${JSON.stringify(browserEvent)}\n\n`);
     (response as Response & { flush?: () => void }).flush?.();
   }
 }

@@ -36,6 +36,7 @@ function MessageTimelineItem({
   onRetry,
   connectionStatus,
   reconnectAttempt,
+  isLatest,
 }: {
   message: Message
   previousMessage?: Message
@@ -46,10 +47,11 @@ function MessageTimelineItem({
   onRetry: (question: string, attachments: ChatImageAttachment[]) => void
   connectionStatus?: ConnectionStatus
   reconnectAttempt?: number
+  isLatest: boolean
 }) {
   const showDate = !previousMessage || dayStamp(previousMessage.createdAt) !== dayStamp(message.createdAt)
   return (
-    <div className="message-timeline-item">
+    <div className={`message-timeline-item${isLatest ? ' is-latest' : ''}`}>
       {showDate ? <div className="message-date-divider"><span>{dateDividerLabel(message.createdAt, locale)}</span></div> : null}
       <ChatMessage
         message={message}
@@ -207,6 +209,7 @@ export function ChatWindow({
                       onRetry={handleRetry}
                       connectionStatus={connectionStatus}
                       reconnectAttempt={reconnectAttempt}
+                      isLatest={virtualRow.index === messages.length - 1}
                     />
                   </div>
                 )
@@ -223,6 +226,7 @@ export function ChatWindow({
               onRetry={handleRetry}
               connectionStatus={connectionStatus}
               reconnectAttempt={reconnectAttempt}
+              isLatest={index === messages.length - 1}
               key={message.id}
             />
           ))}

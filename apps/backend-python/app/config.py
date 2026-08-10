@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     
     # Database
     database_url: str = "postgresql://postgres:postgres@localhost:5432/uk_immigration_rag_db"
+    redis_url: str = "redis://localhost:6379/0"
+    agent_runtime_ttl_seconds: int = 1800
+    agent_event_store_backend: str = "memory"
+    agent_graph_checkpointer_backend: str = "memory"
     
     # LLM — supports ollama | openai | deepseek
     llm_provider: str = "ollama"

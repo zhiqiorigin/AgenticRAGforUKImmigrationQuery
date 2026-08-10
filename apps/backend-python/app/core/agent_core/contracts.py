@@ -67,6 +67,16 @@ class RouteDecision(BaseModel):
     workflow_id: str | None = None
 
 
+class WorkflowOutcome(BaseModel):
+    """The only business-level handoff returned by a workflow node."""
+
+    workflow: Literal["policy", "application", "general_qa", "clarify"]
+    status: Literal["completed", "needs_user_input", "needs_human_review", "blocked"]
+    answer_draft: str
+    fallback_reason: str | None = None
+    proposal_allowed: bool = False
+
+
 class AnswerPoint(BaseModel):
     id: str
     requirement: str
@@ -172,3 +182,4 @@ class AgentRunResult(BaseModel):
     selected_application_case_ref: str | None = None
     application_task_mode: str | None = None
     application_case_selection: dict[str, Any] | None = None
+    workflow_outcome: WorkflowOutcome | None = None

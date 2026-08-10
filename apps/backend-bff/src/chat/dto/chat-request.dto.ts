@@ -7,6 +7,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  Min,
   MaxLength,
   MinLength,
   ValidateNested,
@@ -66,6 +67,12 @@ export class AgenticChatRequestDto {
   @IsString()
   @IsOptional()
   runId?: string;
+
+  /** Last public Agent event successfully applied by the client. */
+  @IsInt()
+  @Min(-1)
+  @IsOptional()
+  afterSequence?: number;
 
   @IsArray()
   @ArrayMaxSize(4)

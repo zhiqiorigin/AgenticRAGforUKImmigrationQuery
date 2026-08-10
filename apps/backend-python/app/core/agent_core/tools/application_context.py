@@ -163,6 +163,9 @@ class ApplicationContextReadTool:
             "materials": snapshot.get("materials", []) if request.section in {"summary", "materials"} else [],
             "readReceipt": receipt,
         }
+        # Review tools only receive this structured projection, never the BFF
+        # bundle or an uploaded file's content.
+        context.application_snapshots[request.caseRef] = projection
         return ApplicationContextSnapshot.model_validate(projection)
 
 

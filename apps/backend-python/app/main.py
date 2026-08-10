@@ -45,7 +45,9 @@ async def startup_event():
 
     # Fail fast for duplicate/invalid tool definitions and unsafe policy
     # combinations before the API accepts Agent runs.
-    get_agent_core_service().catalog.validate()
+    agent_core = get_agent_core_service()
+    agent_core.catalog.validate()
+    await agent_core.initialize_persistence()
 
     logger.info("LLM Provider: %s", settings.llm_provider)
     logger.info("LLM Model: %s", settings.llm_model)
@@ -56,6 +58,7 @@ async def startup_event():
 @app.on_event("shutdown")
 async def shutdown_event():
     logger.info("Shutting down UK Immigration Agentic RAG Backend...")
+    await get_agent_core_service().shutdown_persistence()
 
 
 app.include_router(health.router)

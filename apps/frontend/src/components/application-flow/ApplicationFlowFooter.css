@@ -38,3 +38,27 @@
   .application-page .guided-flow-footer .secondary-action,
   .application-page .guided-flow-footer .primary-action { min-width: 0; }
 }
+
+@container (max-width: 620px) {
+  .application-page .guided-flow-footer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding-inline: 16px;
+  }
+
+  .application-page .guided-flow-footer > span {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    padding-left: 0;
+  }
+
+  .application-page .guided-flow-footer .primary-action {
+    grid-column: auto;
+  }
+
+  .application-page .guided-flow-footer .secondary-action,
+  .application-page .guided-flow-footer .primary-action {
+    min-width: 0;
+    width: 100%;
+  }
+}

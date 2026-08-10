@@ -7,6 +7,13 @@
 - Objective: reduce initial JavaScript executed for public and workspace routes
   by converting non-shell route components to React Router lazy modules.
 
+## Active Deployment Simplification Slice
+
+- Directory: `stage-05-production-foundations/docker-one-command-startup`
+- Status: In progress
+- Objective: make the complete local production-style stack start with one
+  Docker Compose command and use a same-origin browser API path.
+
 ## Next Performance Optimisation Plan
 
 - Directory: `stage-05-production-foundations/frontend-performance-optimisation`

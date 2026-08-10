@@ -26,6 +26,11 @@ COPY packages/doc-parser/        packages/doc-parser/
 COPY apps/frontend/    apps/frontend/
 COPY apps/backend-bff/ apps/backend-bff/
 
+# The BFF serves both the UI and /api in production, so browser API calls must
+# stay on the deployed origin rather than pointing at a developer's localhost.
+ARG VITE_BFF_URL=/api
+ENV VITE_BFF_URL=${VITE_BFF_URL}
+
 # -------------------------------------------------------------------------
 # 4. Install ALL dependencies (dev + prod) so builds succeed
 # -------------------------------------------------------------------------
@@ -41,6 +46,7 @@ RUN pnpm --filter frontend build \
 # 6. Build NestJS BFF
 # -------------------------------------------------------------------------
 RUN pnpm --filter backend build
+RUN pnpm --filter backend deploy --prod /bff-runtime
 
 # =============================================================================
 # Stage 2 — Production runtime
@@ -52,11 +58,10 @@ WORKDIR /app
 # -------------------------------------------------------------------------
 # Copy BFF built artifacts
 # -------------------------------------------------------------------------
-COPY --from=builder /monorepo/apps/backend-bff/dist       ./dist
-COPY --from=builder /monorepo/apps/backend-bff/package.json ./
+COPY --from=builder /bff-runtime ./
 
 # -------------------------------------------------------------------------
-# Copy frontend dist for SSR + static asset serving.
+# Copy frontend dist for SSR + static asset serving in the workspace layout.
 # The SSR service resolves __dirname + '../../../frontend/dist'
 #   __dirname = /app/dist  →  /frontend/dist
 # -------------------------------------------------------------------------
@@ -66,15 +71,6 @@ COPY --from=builder /monorepo/apps/frontend/dist /frontend/dist
 # Copy pnpm node_modules — must preserve the hoisted .pnpm/ store and
 # workspace symlinks so that workspace:* packages resolve at runtime.
 # -------------------------------------------------------------------------
-COPY --from=builder /monorepo/node_modules                ./node_modules
-COPY --from=builder /monorepo/apps/backend-bff/node_modules ./node_modules
-COPY --from=builder /monorepo/package.json                ./package.json
-COPY --from=builder /monorepo/pnpm-workspace.yaml         ./pnpm-workspace.yaml
-
-# Workspace packages (needed at runtime by BFF)
-COPY --from=builder /monorepo/packages/application-domain ./packages/application-domain
-COPY --from=builder /monorepo/packages/utils              ./packages/utils
-COPY --from=builder /monorepo/packages/doc-parser         ./packages/doc-parser
 
 # -------------------------------------------------------------------------
 # Create runtime directories

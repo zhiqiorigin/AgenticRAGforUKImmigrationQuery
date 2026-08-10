@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_BFF_URL ?? 'http://localhost:3001/api'
+const API_BASE = import.meta.env.VITE_BFF_URL ?? '/api'
 
 type UploadResult = {
   fileId: string

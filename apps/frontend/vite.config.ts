@@ -20,6 +20,16 @@ export default defineConfig(({ mode, isSsrBuild }) => ({
       ),
     },
   },
+  server: {
+    // Keep browser API calls same-origin during local development. This avoids
+    // CORS preflights while forwarding the request to the local BFF.
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+      },
+    },
+  },
   // SSR build outputs a Node.js-compatible bundle consumed by the NestJS BFF.
   // Workspace packages must be bundled (not externalized) since they live
   // outside the frontend's node_modules tree.

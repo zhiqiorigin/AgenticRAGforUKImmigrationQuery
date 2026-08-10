@@ -42,6 +42,9 @@ class PublicAgentTool(str, Enum):
     APPLICATION_CASE_SEARCH = "application_case_search"
     APPLICATION_CONTEXT_READ = "application_context_read"
     APPLICATION_CHANGE_PROPOSE = "application_change_propose"
+    APPLICATION_TEMPLATE_RESOLVE = "application_template_resolve"
+    SUCCESS_PATTERN_SEARCH = "success_pattern_search"
+    TEMPLATE_COMPARE = "template_compare"
 
 
 class PublicActivityKind(str, Enum):
@@ -115,7 +118,6 @@ class PublicActivityEvent(PublicAgentEventBase):
 class PublicAnswerDeltaEvent(PublicAgentEventBase):
     type: Literal["answer_delta"] = "answer_delta"
     delta: str
-    answer_id: str | None = Field(default=None, max_length=128)
     offset: int | None = Field(default=None, ge=0)
 
 
@@ -222,3 +224,9 @@ def public_agent_event_payload(event: PublicAgentEvent) -> dict[str, Any]:
     """Serialize the only supported public wire shape for SSE/NDJSON transport."""
 
     return _public_agent_event_adapter.dump_python(event, by_alias=True, mode="json")
+
+
+def parse_public_agent_event_payload(value: dict[str, Any]) -> PublicAgentEvent:
+    """Validate an event loaded from a durable replay store."""
+
+    return _public_agent_event_adapter.validate_python(value)

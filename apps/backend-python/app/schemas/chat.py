@@ -40,6 +40,7 @@ class AgenticQueryRequest(BaseModel):
     user_id: str | None = None
     case_id: str | None = None
     run_id: str | None = Field(default=None, min_length=1, max_length=128)
+    after_sequence: int = Field(default=-1, ge=-1)
     application_context: dict[str, Any] | None = None
     image_attachments: list["ImageAttachmentInput"] = Field(default_factory=list, max_length=4)
 

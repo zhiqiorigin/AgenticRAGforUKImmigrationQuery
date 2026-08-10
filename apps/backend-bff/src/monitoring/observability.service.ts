@@ -582,6 +582,7 @@ export class ObservabilityService implements OnModuleInit, OnModuleDestroy {
           'p75Value',
         )
         .andWhere("event.name = 'web_vital'")
+        .andWhere("COALESCE(event.dimensions->>'metricName', '') NOT IN ('LCP', 'FCP', 'TTFB') OR COALESCE(NULLIF(event.dimensions->>'durationMs', '')::double precision, 0) <= 15000")
         .groupBy("COALESCE(event.dimensions->>'metricName', 'unknown')")
         .addGroupBy(
           "COALESCE(event.dimensions->>'unit', CASE WHEN event.dimensions->>'metricName' = 'CLS' THEN 'score' ELSE 'ms' END)",
@@ -612,6 +613,7 @@ export class ObservabilityService implements OnModuleInit, OnModuleDestroy {
           'p75Value',
         )
         .andWhere("event.name = 'web_vital'")
+        .andWhere("COALESCE(event.dimensions->>'metricName', '') NOT IN ('LCP', 'FCP', 'TTFB') OR COALESCE(NULLIF(event.dimensions->>'durationMs', '')::double precision, 0) <= 15000")
         .groupBy("COALESCE(NULLIF(event.dimensions->>'route', ''), 'unknown')")
         .addGroupBy("COALESCE(event.dimensions->>'metricName', 'unknown')")
         .addGroupBy(

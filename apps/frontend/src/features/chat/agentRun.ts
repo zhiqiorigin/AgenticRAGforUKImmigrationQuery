@@ -1,5 +1,9 @@
 import type { AgentActivity, AgentRun, PublicAgentEvent } from '../../types/api'
 
+function eventTimestamp(event: PublicAgentEvent): string {
+  return event.timestamp ?? new Date().toISOString()
+}
+
 export function normalizeAgentRun(run: AgentRun): AgentRun {
   return {
     ...run,
@@ -16,8 +20,8 @@ function createRun(event: PublicAgentEvent): AgentRun {
     runId: event.runId,
     status: 'running',
     label: event.type === 'run_started' ? event.label : 'Preparing your answer',
-    startedAt: event.timestamp,
-    updatedAt: event.timestamp,
+    startedAt: eventTimestamp(event),
+    updatedAt: eventTimestamp(event),
     lastSequence: event.sequence,
     activities: [],
     thinkingSteps: [],
@@ -46,8 +50,8 @@ function upsertActivity(
         detail: event.detail,
         firstSequence: event.sequence,
         lastSequence: event.sequence,
-        startedAt: event.timestamp,
-        updatedAt: event.timestamp,
+        startedAt: eventTimestamp(event),
+        updatedAt: eventTimestamp(event),
       },
     ]
   }
@@ -60,7 +64,7 @@ function upsertActivity(
     displayName: event.displayName ?? existing.displayName,
     detail: event.detail,
     lastSequence: event.sequence,
-    updatedAt: event.timestamp,
+    updatedAt: eventTimestamp(event),
   }
 
   return activities.map((activity, index) => (index === existingIndex ? updated : activity))
@@ -77,7 +81,7 @@ export function applyPublicAgentEvent(
   const run = currentRun ? normalizeAgentRun(currentRun) : createRun(event)
   const nextRun: AgentRun = {
     ...run,
-    updatedAt: event.timestamp,
+    updatedAt: eventTimestamp(event),
     lastSequence: event.sequence,
   }
 

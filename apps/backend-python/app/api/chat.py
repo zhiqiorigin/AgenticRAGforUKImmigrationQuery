@@ -1,5 +1,4 @@
 import asyncio
-from contextlib import suppress
 import json
 import logging
 
@@ -16,7 +15,8 @@ from app.core.agent_core.runtime.events import (
 )
 from app.core.llm.service import get_llm_service
 from app.core.rag.service import get_rag_service
-from app.database import get_db
+from app.database import SessionLocal, get_db
+from app.core.agent_core.runtime.run_registry import get_active_run_registry
 from app.schemas.agent_events import (
     PublicActivityEvent,
     PublicActivityKind,
@@ -114,10 +114,9 @@ async def agentic_query(request: AgenticQueryRequest, db: Session = Depends(get_
 @router.post("/agentic/stream")
 async def agentic_query_stream(
     request: AgenticQueryRequest,
-    db: Session = Depends(get_db),
 ):
     return StreamingResponse(
-        _stream_agentic_query(request=request, db=db),
+        _stream_agentic_query(request=request),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",
@@ -126,16 +125,19 @@ async def agentic_query_stream(
     )
 
 
-async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
-    emitter = AgentRunEventEmitter(
-        run_id=request.run_id,
-        store=get_public_event_store(),
-    )
+async def _stream_agentic_query(request: AgenticQueryRequest):
     agent_service = get_agent_core_service()
-    replay_events = emitter.replay()
+    store = get_public_event_store()
+    emitter_factory = lambda: AgentRunEventEmitter(run_id=request.run_id, store=store)
+    probe = emitter_factory()
+    # A reconnect carries the last event the browser actually applied.  Replay
+    # only subsequent events, rather than replaying the whole run and relying
+    # on the browser to discard it all.
+    replay_events = probe.replay(after_sequence=request.after_sequence)
+    all_stored_events = probe.replay()
     replay_is_terminal = bool(
-        replay_events
-        and isinstance(replay_events[-1], (PublicFinalEvent, PublicErrorEvent))
+        all_stored_events
+        and isinstance(all_stored_events[-1], (PublicFinalEvent, PublicErrorEvent))
     )
 
     if replay_is_terminal:
@@ -148,10 +150,9 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
             yield f"id: {event.sequence}\ndata: {payload}\n\n"
         return
 
-    transport_closed = False
-
-    async def run_agent() -> None:
-        if not replay_events:
+    async def run_agent(emitter: AgentRunEventEmitter) -> None:
+        worker_db = SessionLocal()
+        if not all_stored_events:
             emitter.emit_run_started()
         else:
             emitter.emit_status(
@@ -161,7 +162,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
         with bind_agent_event_emitter(emitter):
             try:
                 response = await agent_service.query(
-                    db=db,
+                    db=worker_db,
                     question=request.question,
                     knowledge_base_id=request.knowledge_base_id,
                     conversation_id=request.conversation_id,
@@ -171,21 +172,20 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                     application_context=request.application_context,
                     image_attachments=request.image_attachments,
                 )
-                db.commit()
+                worker_db.commit()
             except asyncio.CancelledError:
                 runtime_metrics.record_agent("cancelled")
-                db.rollback()
-                if not transport_closed:
-                    emitter.emit_error(
-                        status=PublicRunErrorStatus.CANCELLED,
-                        code=PublicRunErrorCode.CANCELLED,
-                        message="The request was cancelled.",
-                        retryable=True,
-                    )
+                worker_db.rollback()
+                emitter.emit_error(
+                    status=PublicRunErrorStatus.CANCELLED,
+                    code=PublicRunErrorCode.CANCELLED,
+                    message="The request was cancelled.",
+                    retryable=True,
+                )
                 raise
             except InvalidConversationIdError:
                 runtime_metrics.record_agent("failed")
-                db.rollback()
+                worker_db.rollback()
                 emitter.emit_error(
                     status=PublicRunErrorStatus.FAILED,
                     code=PublicRunErrorCode.INTERNAL_ERROR,
@@ -194,7 +194,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                 )
             except ConversationNotFoundError:
                 runtime_metrics.record_agent("failed")
-                db.rollback()
+                worker_db.rollback()
                 emitter.emit_error(
                     status=PublicRunErrorStatus.FAILED,
                     code=PublicRunErrorCode.INTERNAL_ERROR,
@@ -203,7 +203,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                 )
             except asyncio.TimeoutError:
                 runtime_metrics.record_agent("timeout")
-                db.rollback()
+                worker_db.rollback()
                 emitter.emit_error(
                     status=PublicRunErrorStatus.TIMED_OUT,
                     code=PublicRunErrorCode.TIMEOUT,
@@ -212,7 +212,7 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                 )
             except Exception:
                 runtime_metrics.record_agent("failed")
-                db.rollback()
+                worker_db.rollback()
                 logger.exception("Agentic stream failed")
                 emitter.emit_error(
                     status=PublicRunErrorStatus.FAILED,
@@ -223,8 +223,15 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
             else:
                 runtime_metrics.record_agent("completed")
                 emitter.emit_verified_answer_stream(response)
+            finally:
+                worker_db.close()
 
-    task = asyncio.create_task(run_agent())
+    emitter, is_run_owner = await get_active_run_registry().get_or_start(
+        run_id=request.run_id,
+        create=run_agent,
+        emitter_factory=emitter_factory,
+    )
+    cursor = request.after_sequence
     try:
         for event in replay_events:
             payload = json.dumps(
@@ -233,37 +240,36 @@ async def _stream_agentic_query(request: AgenticQueryRequest, db: Session):
                 separators=(",", ":"),
             )
             yield f"id: {event.sequence}\ndata: {payload}\n\n"
+            cursor = event.sequence
         while True:
-            event = await emitter.next_event()
-            payload = json.dumps(
-                public_agent_event_payload(event),
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            yield f"id: {event.sequence}\ndata: {payload}\n\n"
-            if (
-                isinstance(event, PublicThinkingEvent)
-                and event.type == "thinking.delta"
-            ):
-                await asyncio.sleep(PUBLIC_THINKING_DELTA_INTERVAL_SECONDS)
-            if isinstance(event, PublicAnswerDeltaEvent):
-                # Yield after each evidence-gated answer delta so the transport
-                # can flush it before a later delta or terminal event arrives.
-                await asyncio.sleep(PUBLIC_ANSWER_DELTA_INTERVAL_SECONDS)
-            if (
-                isinstance(event, PublicActivityEvent)
-                and event.kind == PublicActivityKind.TOOL
-                and event.status == PublicActivityStatus.STARTED
-            ):
-                await asyncio.sleep(PUBLIC_TOOL_STARTED_DISPLAY_SECONDS)
-            if isinstance(event, (PublicFinalEvent, PublicErrorEvent)):
-                break
+            if is_run_owner:
+                event = await emitter.next_event()
+                events = [event]
+            else:
+                events = emitter.replay(after_sequence=cursor)
+                if not events:
+                    await asyncio.sleep(0.1)
+                    continue
+            for event in events:
+                if event.sequence <= cursor:
+                    continue
+                payload = json.dumps(
+                    public_agent_event_payload(event), ensure_ascii=False, separators=(",", ":")
+                )
+                yield f"id: {event.sequence}\ndata: {payload}\n\n"
+                cursor = event.sequence
+                if isinstance(event, (PublicFinalEvent, PublicErrorEvent)):
+                    return
+                if isinstance(event, PublicThinkingEvent) and event.type == "thinking.delta":
+                    await asyncio.sleep(PUBLIC_THINKING_DELTA_INTERVAL_SECONDS)
+                if isinstance(event, PublicAnswerDeltaEvent):
+                    await asyncio.sleep(PUBLIC_ANSWER_DELTA_INTERVAL_SECONDS)
+                if isinstance(event, PublicActivityEvent) and event.kind == PublicActivityKind.TOOL and event.status == PublicActivityStatus.STARTED:
+                    await asyncio.sleep(PUBLIC_TOOL_STARTED_DISPLAY_SECONDS)
     finally:
-        if not task.done():
-            transport_closed = True
-            task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        # The run registry owns the worker lifetime. Closing this subscriber
+        # must not cancel an Agent that a reconnect can resume.
+        pass
 
 
 @router.post("/query", response_model=RAGQueryResponse)

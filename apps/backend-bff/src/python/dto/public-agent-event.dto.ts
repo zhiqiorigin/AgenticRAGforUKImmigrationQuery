@@ -28,7 +28,10 @@ export type PublicAgentTool =
   | 'knowledge_base_search'
   | 'application_case_search'
   | 'application_context_read'
-  | 'application_change_propose';
+  | 'application_change_propose'
+  | 'application_template_resolve'
+  | 'success_pattern_search'
+  | 'template_compare';
 
 export type PublicActivityStatus =
   | 'started'
@@ -77,7 +80,6 @@ export type PublicActivityEvent =
 export interface PublicAnswerDeltaEvent extends PublicAgentEventBase {
   type: 'answer_delta';
   delta: string;
-  answerId?: string | null;
   offset?: number | null;
 }
 

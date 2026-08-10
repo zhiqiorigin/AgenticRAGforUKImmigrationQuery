@@ -1,7 +1,8 @@
 import axios, { AxiosError } from 'axios'
 import { emitTelemetry, normalizeRoute } from '../features/telemetry'
 
-const API_BASE = import.meta.env.VITE_BFF_URL ?? 'http://localhost:3001/api'
+const API_BASE = import.meta.env.VITE_BFF_URL ?? '/api'
+const SLOW_API_THRESHOLD_MS = 1000
 
 export type ApiError = {
   type: 'network' | 'timeout' | 'server' | 'business' | 'unauthorized'
@@ -33,10 +34,10 @@ axiosClient.interceptors.response.use(
     if (!response.config.url?.includes('/telemetry/events')) {
       const started = (response.config as typeof response.config & { telemetryStartedAt?: number }).telemetryStartedAt
       const requestHeader = response.config.headers.get('x-request-id')
-      emitTelemetry('api.request.completed', {
+      const durationMs = started ? Math.round(performance.now() - started) : undefined
+      if (durationMs !== undefined && durationMs >= SLOW_API_THRESHOLD_MS) emitTelemetry('api.request.slow', {
         route: normalizeRoute(response.config.url ?? ''), method: response.config.method?.toUpperCase(),
-        statusCode: response.status, operation: 'axios', retryCount: 0,
-        ...(started ? { durationMs: Math.round(performance.now() - started) } : {}),
+        statusCode: response.status, operation: 'axios', durationMs,
       }, { requestId: typeof requestHeader === 'string' ? requestHeader : undefined })
     }
     return response.data?.data ?? response.data
@@ -61,7 +62,9 @@ axiosClient.interceptors.response.use(
       detail: payload,
     }
 
-    if (!error.config?.url?.includes('/telemetry/events')) {
+    // HTTP responses are measured by the BFF. The browser only reports
+    // delivery failures that never reached (or never received from) the BFF.
+    if (!error.response && !error.config?.url?.includes('/telemetry/events')) {
       const requestHeader = error.config?.headers.get('x-request-id')
       emitTelemetry('api.request.failed', {
         route: normalizeRoute(error.config?.url ?? ''), method: error.config?.method?.toUpperCase(),

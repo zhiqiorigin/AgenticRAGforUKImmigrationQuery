@@ -18,6 +18,11 @@ from app.core.agent_core.tools.application_context import (
     application_change_propose_definition,
     application_context_read_definition,
 )
+from app.core.agent_core.tools.application_review import (
+    application_template_resolve_definition,
+    success_pattern_search_definition,
+    template_compare_definition,
+)
 from app.core.agent_core.tools.catalog import build_tool_catalog
 
 
@@ -83,6 +88,9 @@ def harness_and_runtime():
                 application_case_search_definition(),
                 application_context_read_definition(),
                 application_change_propose_definition(),
+                application_template_resolve_definition(),
+                success_pattern_search_definition(),
+                template_compare_definition(),
             ]
         )
     )
@@ -325,6 +333,61 @@ async def test_application_workflow_decides_identity_inspection_then_reads_saved
     assert [call["tool"] for call in result.tool_calls] == [
         "application_case_search",
         "application_context_read",
+    ]
+
+
+@pytest.mark.anyio
+async def test_application_template_review_uses_only_structured_data_and_safe_fallbacks():
+    harness, runtime = harness_and_runtime()
+    runtime.runtime_scopes.update(
+        {
+            "tool:application_template_resolve",
+            "tool:success_pattern_search",
+            "tool:template_compare",
+        }
+    )
+    handler = ApplicationAssistantHandler(
+        harness,
+        PlanningChat(
+            [
+                '{"mode":"compare_template","inspect_focus":null,"case_query":null,'
+                '"reason_code":"template_comparison_requested"}',
+            ]
+        ),
+    )
+    route = RouteDecision(
+        route=AgentRoute.WORKFLOW,
+        handler_id="application_assistant",
+        workflow_id="application",
+        reason_code="application_assistance",
+    )
+    envelope = ContextBuilder().build(
+        request=AgentRunRequest(
+            question="Compare my application with the Student visa template",
+            image_attachments=[
+                {
+                    "id": "image-1",
+                    "name": "passport.png",
+                    "media_type": "image/png",
+                    "data_url": "data:image/png;base64,AA==",
+                    "size": 1,
+                }
+            ],
+        )
+    )
+
+    result = await handler.run(envelope=envelope, route=route, runtime=runtime)
+
+    assert result.application_task_mode == "compare_template"
+    assert result.application_proposal_draft is None
+    assert result.workflow_outcome.proposal_allowed is False
+    assert result.workflow_outcome.fallback_reason is None
+    assert [call["tool"] for call in result.tool_calls] == [
+        "application_case_search",
+        "application_context_read",
+        "application_template_resolve",
+        "success_pattern_search",
+        "template_compare",
     ]
 
 

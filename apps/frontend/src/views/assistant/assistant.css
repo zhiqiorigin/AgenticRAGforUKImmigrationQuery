@@ -993,14 +993,18 @@
 
 .assistant-view .message-list {
   padding-inline: clamp(48px, 6vw, 96px);
-  padding-bottom: 28px;
+  padding-bottom: 12px;
 }
 
 .assistant-view .assistant-chat-canvas .message-list {
-  margin-block: 12px;
+  margin: 12px 0 4px;
   padding-top: 24px;
-  padding-bottom: 28px;
+  padding-bottom: 12px;
   scrollbar-gutter: stable;
+}
+
+.assistant-view .message-timeline-item.is-latest > .message.assistant {
+  padding-bottom: 8px;
 }
 
 .assistant-view .assistant-chat-canvas .message-list::-webkit-scrollbar {

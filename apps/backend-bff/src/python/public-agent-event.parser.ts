@@ -33,6 +33,9 @@ const TOOLS = new Set<PublicAgentTool>([
   'application_case_search',
   'application_context_read',
   'application_change_propose',
+  'application_template_resolve',
+  'success_pattern_search',
+  'template_compare',
 ]);
 const ACTIVITY_STATUSES = new Set<PublicActivityStatus>([
   'started',
@@ -66,7 +69,7 @@ const KEYS_BY_TYPE = {
     'displayName',
     'detail',
   ]),
-  answer_delta: new Set([...BASE_KEYS, 'delta', 'answerId', 'offset']),
+  answer_delta: new Set([...BASE_KEYS, 'delta', 'offset']),
   'agent.status': new Set([...BASE_KEYS, 'phase', 'label']),
   thinking: new Set([
     ...BASE_KEYS,
@@ -171,9 +174,6 @@ export function parsePublicAgentEvent(value: unknown): PublicAgentEvent {
       if (
         !hasExactKeys(value, KEYS_BY_TYPE.answer_delta) ||
         typeof value.delta !== 'string' ||
-        (value.answerId !== undefined &&
-          value.answerId !== null &&
-          typeof value.answerId !== 'string') ||
         (value.offset !== undefined &&
           value.offset !== null &&
           typeof value.offset !== 'number')

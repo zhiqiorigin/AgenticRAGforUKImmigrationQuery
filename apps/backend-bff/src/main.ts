@@ -12,6 +12,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 const PUBLIC_SSR_ROUTES = ['/', '/services', '/evaluation', '/cases', '/about'];
+const REVALIDATE_CACHE_CONTROL = 'no-cache, max-age=0, must-revalidate';
 
 async function bootstrap() {
   await startOpenTelemetry();
@@ -53,12 +54,14 @@ async function bootstrap() {
         const html = await ssrService.renderPage(publicPath);
         if (html) {
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', REVALIDATE_CACHE_CONTROL);
           return res.send(html);
         }
         // Fall back to SPA shell
         const fallback = ssrService.getTemplateHtml();
         if (fallback) {
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', REVALIDATE_CACHE_CONTROL);
           return res.send(fallback);
         }
         res.status(503).send('Service Unavailable');
@@ -98,7 +101,10 @@ async function bootstrap() {
           'Content-Type',
           mimeTypes[ext] ?? 'application/octet-stream',
         );
-        res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+        // sendFile supplies ETag and Last-Modified. Revalidate every static
+        // resource so a browser can receive a lightweight 304 response when
+        // the file is unchanged instead of relying on a strong cache entry.
+        res.setHeader('Cache-Control', REVALIDATE_CACHE_CONTROL);
         res.sendFile(filePath);
       });
       logger.log(`Serving static files from ${frontendDist}`);
@@ -110,7 +116,8 @@ async function bootstrap() {
 
     // SPA fallback — catch-all for workspace routes and unknown paths.
     // Must be registered AFTER specific SSR routes and static middleware.
-    expressApp.get('*', (req: any, res: any, next: any) => {
+    // Express 5 requires wildcard paths to be named.
+    expressApp.get('/{*path}', (req: any, res: any, next: any) => {
       // Don't intercept API calls
       if (req.path.startsWith('/api/')) return next();
 
@@ -118,6 +125,7 @@ async function bootstrap() {
       const template = ssr.getTemplateHtml();
       if (template) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', REVALIDATE_CACHE_CONTROL);
         return res.send(template);
       }
       next();
@@ -148,6 +156,9 @@ async function bootstrap() {
       'X-Agent-Run-Id',
     ],
     exposedHeaders: ['X-Request-Id', 'traceparent'],
+    // Cache successful browser CORS preflights so telemetry POSTs do not each
+    // create a separate OPTIONS request during an active session.
+    maxAge: 600,
   });
   app.useGlobalPipes(
     new ValidationPipe({

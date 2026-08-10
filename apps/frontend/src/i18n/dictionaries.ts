@@ -4,6 +4,7 @@ type Dictionary = Record<string, string>
 
 export const dictionaries: Record<Locale, Dictionary> = {
   en: {
+    'chat.privacyNote': 'Your conversation is handled confidentially and used only to provide professional guidance.',
     'app.name': 'UKVisaCompass',
     'app.subtitle': 'UK immigration policy assistant',
     'nav.overview': 'Overview',
@@ -155,6 +156,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     'insight.noCitations': 'No citations yet.',
   },
   'zh-CN': {
+    'chat.privacyNote': '您的对话内容将在隐私保护下处理，仅用于提供专业建议。',
     'nav.operations': '运营监控',
     'nav.operationsMeta': '健康状态与使用情况',
     'policy.searchLabel': '搜索移民政策', 'policy.searchPlaceholder': '搜索政策', 'policy.searchResults': '政策搜索结果', 'policy.graph': '图谱', 'policy.hierarchy': '层级',

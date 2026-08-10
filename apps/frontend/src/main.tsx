@@ -3,10 +3,12 @@ import { createRoot, hydrateRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import App from './App.tsx'
-import { startWebVitalsTelemetry } from './features/telemetry'
+import { startNavigationTelemetry, startWebVitalsTelemetry } from './features/telemetry'
 import { applicationQueryClient } from './api/applicationQueries'
+import { router } from './routes/router'
 
 startWebVitalsTelemetry()
+startNavigationTelemetry(router)
 
 const rootElement = document.getElementById('root')!
 

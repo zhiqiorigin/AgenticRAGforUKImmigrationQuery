@@ -116,6 +116,24 @@ _TOOL_LABELS: dict[PublicAgentTool, PublicToolPresentation] = {
         completed_label="Suggested changes were prepared",
         failed_label="Suggested changes could not be prepared",
     ),
+    PublicAgentTool.APPLICATION_TEMPLATE_RESOLVE: PublicToolPresentation(
+        display_name="Template check",
+        started_label="Checking the application template",
+        completed_label="Application template was checked",
+        failed_label="The application template could not be checked",
+    ),
+    PublicAgentTool.SUCCESS_PATTERN_SEARCH: PublicToolPresentation(
+        display_name="Reference patterns",
+        started_label="Checking approved reference patterns",
+        completed_label="Approved reference patterns were checked",
+        failed_label="Reference patterns could not be checked",
+    ),
+    PublicAgentTool.TEMPLATE_COMPARE: PublicToolPresentation(
+        display_name="Form comparison",
+        started_label="Comparing structured form information",
+        completed_label="Structured form information was compared",
+        failed_label="Structured form information could not be compared",
+    ),
 }
 
 DEFAULT_VERIFIED_ANSWER_CHUNK_CHARS = 18
@@ -158,6 +176,13 @@ _PUBLIC_EVENT_STORE = PublicEventStore()
 
 def get_public_event_store() -> PublicEventStore:
     return _PUBLIC_EVENT_STORE
+
+
+def configure_public_event_store(store) -> None:
+    """Install the process-wide durable store during application startup."""
+
+    global _PUBLIC_EVENT_STORE
+    _PUBLIC_EVENT_STORE = store
 
 
 class PublicEventProjector:
@@ -471,7 +496,6 @@ class AgentRunEventEmitter:
         self,
         delta: str,
         *,
-        answer_id: str | None = None,
         offset: int | None = None,
     ) -> None:
         if not delta:
@@ -482,7 +506,6 @@ class AgentRunEventEmitter:
                 sequence=self._next_sequence(),
                 timestamp=self._now(),
                 delta=delta,
-                answer_id=answer_id,
                 offset=offset,
             )
         )
@@ -509,7 +532,6 @@ class AgentRunEventEmitter:
             raise RuntimeError("No active answer stream")
         self.emit_answer_delta(
             delta,
-            answer_id=self._active_answer_id,
             offset=self._published_answer_offset,
         )
         self._published_answer_offset += len(delta)

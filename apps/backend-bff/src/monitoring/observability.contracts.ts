@@ -2,7 +2,9 @@ export const TELEMETRY_SCHEMA_VERSION = 'telemetry.v1' as const;
 export const AGENT_RUN_SCHEMA_VERSION = 'agent-run.v1' as const;
 
 export const PRODUCT_EVENT_NAMES = [
+  // Accepted during the client migration; new frontend code no longer emits it.
   'api.request.completed',
+  'api.request.slow',
   'api.request.failed',
   'sse.started',
   'sse.completed',
@@ -18,6 +20,8 @@ export const PRODUCT_EVENT_NAMES = [
   'citation.opened',
   'route.error',
   'web_vital',
+  'sse.performance',
+  'navigation.changed',
 ] as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT_NAMES)[number];
@@ -67,6 +71,9 @@ export const SAFE_EVENT_DIMENSIONS = new Set([
   'retryCount',
   'attachmentCount',
   'citationCount',
+  'phase',
+  'navigationType',
+  'firstByteMs',
 ]);
 
 const FORBIDDEN_KEY =

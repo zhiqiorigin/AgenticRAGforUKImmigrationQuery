@@ -45,6 +45,7 @@ export function ApplicationFlowRenderer({
         onSelectStep={flow.selectStep}
       />
       <ApplicationFlowStepPanel
+        key={flow.selectedStep.id}
         caseId={application.id}
         step={flow.selectedStep}
         stepIndex={flow.selectedIndex}

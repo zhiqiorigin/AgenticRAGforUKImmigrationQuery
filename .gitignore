@@ -92,6 +92,8 @@ apps/backend/node_modules/
 
 
 apps/backend/uploads/
+# BFF runtime uploads, generated exports, and chat image files (may contain PII)
+apps/backend-bff/data/
 # ======================================
 # Optional: frontend specific
 # ======================================

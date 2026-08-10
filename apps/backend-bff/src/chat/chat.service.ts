@@ -121,9 +121,19 @@ export class ChatService {
     const requestedConversationId =
       request.conversationId ?? request.conversation_id;
     const fallbackRunId = randomUUID();
-    let runId: string = fallbackRunId;
-    let expectedSequence = 0;
-    let runStarted = false;
+    const afterSequence = request.afterSequence ?? -1;
+    const isResume = afterSequence >= 0;
+    if (isResume && !request.runId) {
+      throw new BadRequestException({
+        code: 'invalid_stream_cursor',
+        message: 'afterSequence requires the runId of the stream being resumed.',
+      });
+    }
+    let runId: string = isResume && request.runId ? request.runId : fallbackRunId;
+    let expectedSequence = afterSequence + 1;
+    // A resumed subscription intentionally begins at the next unseen event,
+    // rather than replaying run_started from sequence zero.
+    let runStarted = isResume;
 
     this.recordStarted(request, options.user);
     try {
@@ -277,6 +287,9 @@ export class ChatService {
           width: attachment.width,
           height: attachment.height,
         })),
+        ...(request.afterSequence === undefined
+          ? {}
+          : { after_sequence: request.afterSequence }),
       },
     };
   }

@@ -40,6 +40,68 @@ function synchronizeApplicationProposal(response: QueryResponse) {
   }
 }
 
+const STREAM_TEXT_FLUSH_INTERVAL_MS = 50
+
+/**
+ * Coalesces high-frequency stream chunks into at most one UI update per 50ms.
+ * The source text remains up to date outside this scheduler; only the costly
+ * store write and Markdown render are deferred.
+ */
+function createStreamTextBatcher(onFlush: () => void) {
+  let frameId: number | undefined
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+  let lastFlushAt = -Infinity
+  let dirty = false
+
+  const clearScheduledFlush = () => {
+    if (frameId !== undefined) {
+      cancelAnimationFrame(frameId)
+      frameId = undefined
+    }
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId)
+      timeoutId = undefined
+    }
+  }
+
+  const flush = () => {
+    clearScheduledFlush()
+    if (!dirty) return
+    dirty = false
+    lastFlushAt = performance.now()
+    onFlush()
+  }
+
+  const requestFrame = () => {
+    frameId = requestAnimationFrame(() => {
+      frameId = undefined
+      flush()
+    })
+  }
+
+  return {
+    schedule() {
+      dirty = true
+      if (frameId !== undefined || timeoutId !== undefined) return
+
+      const delay = Math.max(0, STREAM_TEXT_FLUSH_INTERVAL_MS - (performance.now() - lastFlushAt))
+      if (delay > 0) {
+        timeoutId = setTimeout(() => {
+          timeoutId = undefined
+          requestFrame()
+        }, delay)
+      } else {
+        requestFrame()
+      }
+    },
+    flush,
+    cancel() {
+      clearScheduledFlush()
+      dirty = false
+    },
+  }
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   mode: 'agentic',
   input: '',
@@ -106,6 +168,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let finalResponseReceived = false
     let streamError: ApiError | null = null
     let agentRun: AgentRun | undefined
+    const streamTextBatcher = createStreamTextBatcher(() => {
+      if (controller.signal.aborted) return
+      conversationStore.updateMessage(conversationId, assistantMessageId, {
+        text: streamedText,
+        agentRun,
+      })
+    })
 
     try {
       await streamVisaAssistant({
@@ -153,14 +222,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
               } else {
                 streamedText += event.delta
               }
-              conversationStore.updateMessage(conversationId, assistantMessageId, {
-                text: streamedText,
-                agentRun,
-              })
+              streamTextBatcher.schedule()
               return
             }
 
             if (event.type === 'final') {
+              streamTextBatcher.flush()
               finalResponseReceived = true
               conversationStore.updateMessage(conversationId, assistantMessageId, {
                 text: event.response.answer,
@@ -174,6 +241,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             }
 
             if (event.type === 'error') {
+              streamTextBatcher.flush()
               streamError = {
                 type: 'server',
                 message: event.error.message,
@@ -205,10 +273,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
           if (event.type === 'message_delta') {
             streamedText += event.delta
-            conversationStore.updateMessage(conversationId, assistantMessageId, { text: streamedText })
+            streamTextBatcher.schedule()
           }
 
           if (event.type === 'final') {
+            streamTextBatcher.flush()
             finalResponseReceived = true
             agentRun = finishAgentRun(agentRun, 'completed', 'Answer ready')
             conversationStore.updateMessage(conversationId, assistantMessageId, {
@@ -226,6 +295,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           }
 
           if (event.type === 'error') {
+            streamTextBatcher.flush()
             streamError = event.error
             conversationStore.updateMessage(conversationId, assistantMessageId, {
               status: 'failed',
@@ -235,6 +305,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           }
         },
       })
+
+      streamTextBatcher.flush()
 
       if (streamError) {
         throw streamError
@@ -270,6 +342,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         })
       }
     } catch (cause) {
+      if (controller.signal.aborted) {
+        streamTextBatcher.cancel()
+      } else {
+        streamTextBatcher.flush()
+      }
+
       if (!controller.signal.aborted && !streamedText && !streamError) {
         try {
           const response = await queryVisaAssistant({
@@ -320,6 +398,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       })
       set({ error: message })
     } finally {
+      streamTextBatcher.cancel()
       set({ isStreaming: false, abortController: undefined, streamingConversationId: undefined, streamingMessageId: undefined, connectionStatus: 'idle', reconnectAttempt: 0 })
     }
   },

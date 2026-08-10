@@ -17,7 +17,8 @@ import type { ConnectionStatus } from '../../types/api'
 
 export type StreamRequest = {
   url: string
-  body: string
+  /** Builds a request body for each connection attempt from the last applied event. */
+  bodyForAttempt: (afterSequence: number) => string
   headers: Record<string, string>
   runId: string
   signal: AbortSignal
@@ -151,7 +152,9 @@ export async function startManagedStream(
       signal,
       openWhenHidden: true,
       headers: request.headers,
-      body: request.body,
+      // A reconnect asks the server only for events that have not reached the
+      // UI. The dedup layer below remains a safety net for overlap/races.
+      body: request.bodyForAttempt(dedupState.lastAgentSequence),
       async onopen(response) {
         if (!response.ok) {
           const message =
