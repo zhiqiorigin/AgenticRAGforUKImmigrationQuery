@@ -18,7 +18,18 @@ class LLMFactory:
                 reasoning=settings.llm_reasoning,
             )
         if provider == "openai":
-            return OpenAIProvider(settings.llm_model, settings.llm_api_key, temperature=settings.llm_temperature)
+            return OpenAIProvider(
+                settings.llm_model,
+                settings.llm_api_key,
+                base_url=settings.llm_base_url,
+                temperature=settings.llm_temperature,
+                max_output_tokens=settings.llm_max_output_tokens,
+            )
         if provider == "deepseek":
-            return DeepSeekProvider(settings.llm_model, settings.llm_api_key, temperature=settings.llm_temperature)
+            return DeepSeekProvider(
+                settings.llm_model,
+                settings.llm_api_key,
+                temperature=settings.llm_temperature,
+                max_output_tokens=settings.llm_max_output_tokens,
+            )
         raise ValueError(f"Unsupported LLM provider: {settings.llm_provider}")

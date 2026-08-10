@@ -46,10 +46,12 @@ export function ApplicationReviewAction({
           <span>未就绪的必需材料</span>
           <strong>{missingRequiredMaterials}</strong>
         </button>
-        <button type="button" onClick={onOpenProposals}>
-          <span>待确认变更</span>
-          <strong>{pendingProposals}</strong>
-        </button>
+        {pendingProposals > 0 ? (
+          <button type="button" onClick={onOpenProposals}>
+            <span>待确认变更</span>
+            <strong>{pendingProposals}</strong>
+          </button>
+        ) : null}
       </div>
       {complete ? (
         <div className="guided-completion-result" role="status">

@@ -23,6 +23,14 @@ export interface CasesPersistence {
     snapshot: Record<string, unknown>,
     source: string,
   ): Promise<void>;
+  saveFormDataRevision(
+    userId: string,
+    caseId: string,
+    baseApplicationRevision: number,
+    nextApplicationRevision: number,
+    workflow: Record<string, unknown>,
+    fieldRevisions: Record<string, number>,
+  ): Promise<VisaCaseRecord | null>;
 }
 
 @Injectable()
@@ -82,6 +90,11 @@ export class CasesRepository implements CasesPersistence {
           dependants: value.dependants ?? null,
           workflow: value.workflow ?? null,
           workflowVersion: value.workflowVersion ?? 1,
+          applicationRevision:
+            value.applicationRevision ?? value.workflowVersion ?? 1,
+          applicationVersion:
+            value.applicationVersion ?? value.workflowVersion ?? 1,
+          fieldRevisions: value.fieldRevisions ?? {},
           archivedAt: value.archivedAt ? new Date(value.archivedAt) : null,
           createdAt: value.createdAt ? new Date(value.createdAt) : undefined,
           updatedAt: value.updatedAt ? new Date(value.updatedAt) : undefined,
@@ -115,5 +128,35 @@ export class CasesRepository implements CasesPersistence {
             : null,
       }),
     );
+  }
+
+  async saveFormDataRevision(
+    userId: string,
+    caseId: string,
+    baseApplicationRevision: number,
+    nextApplicationRevision: number,
+    workflow: Record<string, unknown>,
+    fieldRevisions: Record<string, number>,
+  ) {
+    return this.cases.manager.transaction(async (manager) => {
+      const update = await manager
+        .createQueryBuilder()
+        .update(VisaCaseRecord)
+        .set({
+          workflow: () => 'CAST(:workflow AS jsonb)',
+          applicationRevision: nextApplicationRevision,
+          fieldRevisions: () => 'CAST(:fieldRevisions AS jsonb)',
+        })
+        .where('id = :caseId', { caseId })
+        .andWhere('user_id = :userId', { userId })
+        .andWhere('application_revision = :baseApplicationRevision', {
+          baseApplicationRevision,
+        })
+        .setParameter('workflow', JSON.stringify(workflow))
+        .setParameter('fieldRevisions', JSON.stringify(fieldRevisions))
+        .execute();
+      if (update.affected !== 1) return null;
+      return manager.findOneByOrFail(VisaCaseRecord, { id: caseId, userId });
+    });
   }
 }

@@ -10,14 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import { existsSync } from 'fs';
-import {
-  mkdir,
-  readFile,
-  rm,
-  stat,
-  unlink,
-  writeFile,
-} from 'fs/promises';
+import { mkdir, readFile, rm, stat, unlink, writeFile } from 'fs/promises';
 import { basename, extname, resolve, sep } from 'path';
 import { Mutex } from 'async-mutex';
 import JSZip from 'jszip';
@@ -197,8 +190,10 @@ export class ApplicationFilesService {
 
     return this.mutex.runExclusive(async () => {
       const existingFiles = await this.artifacts.listFiles(userId, caseId);
-      const existingSize = existingFiles
-        .reduce((total, file) => total + file.size, 0);
+      const existingSize = existingFiles.reduce(
+        (total, file) => total + file.size,
+        0,
+      );
       const incomingSize = prepared.reduce(
         (total, file) => total + file.upload.size,
         0,
@@ -252,9 +247,9 @@ export class ApplicationFilesService {
       } catch (error) {
         await Promise.all(
           created.map((file) =>
-            unlink(this.resolveInsideStorage(...file.storedName.split('/'))).catch(
-              () => undefined,
-            ),
+            unlink(
+              this.resolveInsideStorage(...file.storedName.split('/')),
+            ).catch(() => undefined),
           ),
         );
         throw error;
@@ -267,8 +262,9 @@ export class ApplicationFilesService {
   async listFiles(userId: string, caseId: string, materialId?: string) {
     await this.assertOwnedCase(userId, caseId);
     if (materialId) this.assertSafeSegment(materialId, 'materialId');
-    return (await this.artifacts.listFiles(userId, caseId, materialId))
-      .map((file) => this.publicMaterialFile(file));
+    return (await this.artifacts.listFiles(userId, caseId, materialId)).map(
+      (file) => this.publicMaterialFile(file),
+    );
   }
 
   async getMaterialDownload(
@@ -385,8 +381,9 @@ export class ApplicationFilesService {
 
   async listExports(userId: string, caseId: string) {
     await this.assertOwnedCase(userId, caseId);
-    return (await this.artifacts.listExports(userId, caseId))
-      .map((item) => this.publicExport(item));
+    return (await this.artifacts.listExports(userId, caseId)).map((item) =>
+      this.publicExport(item),
+    );
   }
 
   async getExportDownload(
@@ -463,9 +460,7 @@ export class ApplicationFilesService {
           doc.page.height - doc.page.margins.bottom - 10,
           {
             width:
-              doc.page.width -
-              doc.page.margins.left -
-              doc.page.margins.right,
+              doc.page.width - doc.page.margins.left - doc.page.margins.right,
             align: 'right',
             height: 9,
           },
@@ -639,22 +634,25 @@ export class ApplicationFilesService {
 
   private parseForm(value: Record<string, unknown>): ApplicationFormSnapshot {
     const form = value as Partial<ApplicationFormSnapshot>;
-    const valid = typeof form.title === 'string'
-      && Array.isArray(form.sections)
-      && form.sections.every((section) =>
-        Boolean(section)
-        && typeof section === 'object'
-        && typeof section.id === 'string'
-        && typeof section.title === 'string'
-        && Array.isArray(section.fields)
-        && section.fields.every((field) =>
-          Boolean(field)
-          && typeof field === 'object'
-          && typeof field.id === 'string'
-          && typeof field.label === 'string'
-          && typeof field.value === 'string'
-          && typeof field.required === 'boolean',
-        ),
+    const valid =
+      typeof form.title === 'string' &&
+      Array.isArray(form.sections) &&
+      form.sections.every(
+        (section) =>
+          Boolean(section) &&
+          typeof section === 'object' &&
+          typeof section.id === 'string' &&
+          typeof section.title === 'string' &&
+          Array.isArray(section.fields) &&
+          section.fields.every(
+            (field) =>
+              Boolean(field) &&
+              typeof field === 'object' &&
+              typeof field.id === 'string' &&
+              typeof field.label === 'string' &&
+              typeof field.value === 'string' &&
+              typeof field.required === 'boolean',
+          ),
       );
     if (!valid) {
       throw new BadRequestException({
@@ -724,7 +722,10 @@ export class ApplicationFilesService {
       .update(payload)
       .digest();
     const actual = Buffer.from(signature, 'base64url');
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+    if (
+      actual.length !== expected.length ||
+      !timingSafeEqual(actual, expected)
+    ) {
       this.throwInvalidToken();
     }
   }
@@ -802,9 +803,9 @@ export class ApplicationFilesService {
     }
     if (
       buffer.length >= 8 &&
-      buffer.subarray(0, 8).equals(
-        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      )
+      buffer
+        .subarray(0, 8)
+        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
     ) {
       return { mimeType: 'image/png', extension: '.png' };
     }
@@ -820,6 +821,7 @@ export class ApplicationFilesService {
 
   private sanitizeOriginalName(name: string) {
     const safe = basename(name || 'material')
+      // eslint-disable-next-line no-control-regex
       .replace(/[\u0000-\u001f\u007f]/g, '')
       .replace(/[<>:"/\\|?*]/g, '_')
       .trim();
@@ -829,6 +831,7 @@ export class ApplicationFilesService {
   private safeArchiveName(value: string) {
     return (
       value
+        // eslint-disable-next-line no-control-regex
         .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
         .replace(/\s+/g, ' ')
         .trim()
@@ -877,11 +880,7 @@ export class ApplicationFilesService {
     doc.moveDown(0.35);
   }
 
-  private pdfKeyValue(
-    doc: PDFKit.PDFDocument,
-    label: string,
-    value: string,
-  ) {
+  private pdfKeyValue(doc: PDFKit.PDFDocument, label: string, value: string) {
     this.ensurePdfSpace(doc, 32);
     const startX = doc.page.margins.left;
     const startY = doc.y;
@@ -900,11 +899,9 @@ export class ApplicationFilesService {
       .fillColor('#111111')
       .fontSize(9)
       .text(label, startX, startY, { width: labelWidth, lineBreak: false });
-    doc
-      .fillColor('#111111')
-      .text(value, startX + labelWidth + 10, startY, {
-        width: contentWidth,
-      });
+    doc.fillColor('#111111').text(value, startX + labelWidth + 10, startY, {
+      width: contentWidth,
+    });
     doc.y = startY + Math.max(11, valueHeight) + 4;
   }
 

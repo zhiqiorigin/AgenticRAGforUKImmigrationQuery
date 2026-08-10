@@ -1,7 +1,9 @@
+import { useEffect } from 'react'
 import { ApplicationFlowNavigation } from './ApplicationFlowNavigation'
 import { ApplicationFlowStepPanel } from './ApplicationFlowStepPanel'
 import type { ApplicationFlowRendererProps } from './types'
 import { useApplicationFlow } from './useApplicationFlow'
+import './ApplicationFlowRenderer.css'
 
 export function ApplicationFlowRenderer({
   application,
@@ -12,10 +14,23 @@ export function ApplicationFlowRenderer({
   onMaterialFileSelect,
   onMaterialFilesCleared,
   onStepStatusChange,
+  onSaveProgress,
+  onFlowProgressChange,
   onOpenProposals,
   onOpenOfficialGuidance,
 }: ApplicationFlowRendererProps) {
   const flow = useApplicationFlow(application, template)
+  const progressSignature = flow?.progressSteps
+    .map((step) => `${step.id}:${step.status}`)
+    .join('|') ?? ''
+
+  useEffect(() => {
+    if (flow) onFlowProgressChange(flow.progressSteps)
+    // progressSignature acts as a stable serialisation of the progress shape,
+    // avoiding a `flow` dependency that would fire on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onFlowProgressChange, progressSignature])
+
   if (!flow) return null
 
   return (
@@ -30,6 +45,7 @@ export function ApplicationFlowRenderer({
         onSelectStep={flow.selectStep}
       />
       <ApplicationFlowStepPanel
+        key={flow.selectedStep.id}
         caseId={application.id}
         step={flow.selectedStep}
         stepIndex={flow.selectedIndex}
@@ -54,7 +70,11 @@ export function ApplicationFlowRenderer({
         onOpenProposals={onOpenProposals}
         onOpenOfficialGuidance={onOpenOfficialGuidance}
         onPrevious={flow.goPrevious}
-        onNext={flow.goNext}
+        onNext={async () => {
+          const saved = await onSaveProgress()
+          if (saved) flow.goNext()
+          return saved
+        }}
       />
     </div>
   )

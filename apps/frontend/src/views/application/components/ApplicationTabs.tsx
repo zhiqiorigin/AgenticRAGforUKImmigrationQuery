@@ -1,13 +1,4 @@
-export type ApplicationTab = 'profile' | 'steps' | 'materials' | 'proposals' | 'history'
-
-export const APPLICATION_TABS: Array<{
-  id: ApplicationTab
-  label: string
-}> = [
-  { id: 'profile', label: '申请流程' },
-  { id: 'proposals', label: '待确认变更' },
-  { id: 'history', label: '版本记录' },
-]
+import { APPLICATION_TABS, type ApplicationTab } from './applicationTabs.config'
 
 type ApplicationTabsProps = {
   activeTab: ApplicationTab
@@ -22,7 +13,9 @@ export function ApplicationTabs({
 }: ApplicationTabsProps) {
   return (
     <nav className="application-tabs" aria-label="申请流程导航">
-      {APPLICATION_TABS.map((item) => (
+      {APPLICATION_TABS.filter(
+        (item) => item.id !== 'proposals' || pendingProposalCount > 0,
+      ).map((item) => (
         <button
           type="button"
           data-active={activeTab === item.id}

@@ -27,9 +27,9 @@ describe('ConversationsController', () => {
   it('rejects a case owned by another user', async () => {
     const visaCase = await cases.create('user-2', { route: 'Family' });
 
-    await expect(controller.create({ caseId: visaCase.id }, user)).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(
+      controller.create({ caseId: visaCase.id }, user),
+    ).rejects.toThrow(NotFoundException);
     expect((await conversations.list({}, user.id)).items).toHaveLength(0);
   });
 });

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { WorkflowVersion } from '../../../features/application/types'
+import './ApplicationHistoryPanel.css'
 
 type ApplicationHistoryPanelProps = {
   versions: WorkflowVersion[]

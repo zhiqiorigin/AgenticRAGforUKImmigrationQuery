@@ -98,8 +98,12 @@ export class CreateApplicationPersistence1785189000000
 
   async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query('DROP TABLE IF EXISTS "application_exports"');
-    await queryRunner.query('DROP TABLE IF EXISTS "application_material_files"');
-    await queryRunner.query('DROP TABLE IF EXISTS "application_workflow_versions"');
+    await queryRunner.query(
+      'DROP TABLE IF EXISTS "application_material_files"',
+    );
+    await queryRunner.query(
+      'DROP TABLE IF EXISTS "application_workflow_versions"',
+    );
     await queryRunner.query('DROP TABLE IF EXISTS "visa_cases"');
   }
 }

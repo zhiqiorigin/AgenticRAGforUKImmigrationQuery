@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { CacheService } from '../common/cache';
 
 export type ChatLifecycleStatus =
   | 'started'
@@ -17,6 +18,14 @@ type RouteStats = {
   totalDurationMs: number;
   maxDurationMs: number;
   lastStatusCode: number | null;
+  lastSeenAt: string | null;
+};
+
+type CircuitState = 'open' | 'close' | 'halfOpen' | 'reject';
+
+type CircuitStats = {
+  state: CircuitState;
+  count: number;
   lastSeenAt: string | null;
 };
 
@@ -50,12 +59,19 @@ type UpstreamStats = {
 
 @Injectable()
 export class TrafficMonitoringService {
+  constructor(
+    @Optional()
+    @Inject(CacheService)
+    private readonly cache?: CacheService,
+  ) {}
+
   private readonly startedAt = new Date();
   private readonly routeStats = new Map<string, RouteStats>();
   private readonly chatStats = new Map<ChatLifecycleStatus, LifecycleStats>();
   private readonly upstreamStats = new Map<string, UpstreamStats>();
   private readonly recentRequests: RecentRequest[] = [];
   private readonly recentLimit = 50;
+  private readonly circuitStats = new Map<CircuitState, CircuitStats>();
 
   recordHttpRequest(input: {
     method: string;
@@ -112,6 +128,17 @@ export class TrafficMonitoringService {
     this.chatStats.set(status, existing);
   }
 
+  recordCircuitEvent(state: CircuitState): void {
+    const existing = this.circuitStats.get(state) ?? {
+      state,
+      count: 0,
+      lastSeenAt: null,
+    };
+    existing.count += 1;
+    existing.lastSeenAt = new Date().toISOString();
+    this.circuitStats.set(state, existing);
+  }
+
   recordPythonUpstream(input: {
     operation: string;
     statusCode?: number | null;
@@ -153,7 +180,10 @@ export class TrafficMonitoringService {
       .sort((first, second) => second.count - first.count);
 
     const totalRequests = routes.reduce((sum, route) => sum + route.count, 0);
-    const totalErrors = routes.reduce((sum, route) => sum + route.errorCount, 0);
+    const totalErrors = routes.reduce(
+      (sum, route) => sum + route.errorCount,
+      0,
+    );
 
     return {
       service: 'uk-visa-helper-bff',
@@ -171,9 +201,54 @@ export class TrafficMonitoringService {
         avgDurationMs: this.average(stats.totalDurationMs, stats.count),
         errorRate: this.rate(stats.errorCount, stats.count),
       })),
+      circuit: Array.from(this.circuitStats.values()).sort((a, b) =>
+        a.state.localeCompare(b.state),
+      ),
+      cache: this.cache?.stats() ?? null,
       recentRequests: this.recentRequests,
       note: 'In-memory monitoring for Stage 03 development; not a production source of truth.',
     };
+  }
+
+  prometheus(): string {
+    const snapshot = this.snapshot();
+    const lines = [
+      '# HELP ukvc_bff_http_requests_total Total BFF HTTP requests.',
+      '# TYPE ukvc_bff_http_requests_total counter',
+      `ukvc_bff_http_requests_total ${snapshot.totalRequests}`,
+      '# HELP ukvc_bff_http_errors_total Total BFF HTTP errors.',
+      '# TYPE ukvc_bff_http_errors_total counter',
+      `ukvc_bff_http_errors_total ${snapshot.totalErrors}`,
+    ];
+    for (const status of snapshot.chat) {
+      lines.push(
+        `ukvc_agent_lifecycle_total{status="${status.status}"} ${status.count}`,
+      );
+    }
+    if (snapshot.cache) {
+      lines.push(
+        `ukvc_cache_hits_total ${snapshot.cache.hits}`,
+        `ukvc_cache_misses_total ${snapshot.cache.misses}`,
+        `ukvc_cache_sets_total ${snapshot.cache.sets}`,
+        `ukvc_cache_evictions_total ${snapshot.cache.evictions}`,
+        `ukvc_cache_entries ${snapshot.cache.size}`,
+      );
+    }
+    for (const circuit of snapshot.circuit) {
+      lines.push(
+        `ukvc_circuit_events_total{state="${circuit.state}"} ${circuit.count}`,
+      );
+    }
+    for (const upstream of snapshot.upstream) {
+      const operation = upstream.operation.replace(/[^a-zA-Z0-9_ /.-]/g, '_');
+      lines.push(
+        `ukvc_python_upstream_requests_total{operation="${operation}"} ${upstream.count}`,
+      );
+      lines.push(
+        `ukvc_python_upstream_errors_total{operation="${operation}"} ${upstream.errorCount}`,
+      );
+    }
+    return `${lines.join('\n')}\n`;
   }
 
   private average(total: number, count: number): number {

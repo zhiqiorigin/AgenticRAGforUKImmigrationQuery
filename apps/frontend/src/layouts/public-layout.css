@@ -1,3 +1,5 @@
+/* ─── Public Layout ─── */
+
 .public-layout {
   min-height: 100vh;
   background: #f6f8fa;
@@ -9,126 +11,149 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  background: #f6f8fa;
-  color: #102033;
 }
+
+/* ─── Header — transparent at top, solid on scroll ─── */
 
 .public-header {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 12px;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 50;
-  width: auto;
-  border-bottom: 1px solid rgba(188, 202, 220, 0.72);
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 8px 24px rgba(9, 31, 66, 0.06);
-  backdrop-filter: blur(18px) saturate(1.12);
+  width: min(1100px, calc(100% - 32px));
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
   transition:
-    box-shadow 180ms ease,
-    background 180ms ease;
+    background 250ms ease,
+    border-color 250ms ease,
+    box-shadow 250ms ease;
 }
 
 .public-header.is-scrolled {
-  background: rgba(255, 255, 255, 0.98);
-  box-shadow: 0 10px 28px rgba(9, 31, 66, 0.1);
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(0, 0, 0, 0.1);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
 }
+
+/* ─── Nav inner ─── */
 
 .public-nav {
-  display: grid;
-  grid-template-columns: minmax(210px, 1fr) auto minmax(210px, 1fr);
-  align-items: center;
-  gap: 24px;
-  width: min(1180px, calc(100% - 56px));
-  min-height: 64px;
-  margin: 0 auto;
-}
-
-.public-brand,
-.public-nav-links,
-.public-nav-actions {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 14px;
 }
 
+/* ─── Brand ─── */
+
 .public-brand {
-  gap: 10px;
-  color: #123b78;
-  font-size: 18px;
-  font-weight: 850;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #0b2e59;
+  font-size: 13.5px;
+  font-weight: 750;
   text-decoration: none;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .public-brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 18px;
+  height: 18px;
   object-fit: contain;
 }
 
+/* ─── Nav links ─── */
+
 .public-nav-links {
-  justify-content: center;
-  gap: 42px;
+  display: flex;
+  align-items: center;
+  gap: 36px;
 }
 
-.public-nav-links a,
-.public-login {
+.public-nav-links a {
   position: relative;
-  color: #18345f;
-  font-size: 14px;
-  font-weight: 780;
-  line-height: 1;
+  color: #3a5070;
+  font-size: 12.5px;
+  font-weight: 650;
   text-decoration: none;
   white-space: nowrap;
+  transition: color 180ms ease;
+  padding: 3px 0;
 }
 
-.public-nav-links a::after,
-.public-login::after {
+.public-nav-links a:hover,
+.public-nav-links a.active {
+  color: #0b63ce;
+}
+
+.public-nav-links a::after {
+  content: '';
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -10px;
+  bottom: -2px;
   height: 2px;
   border-radius: 999px;
-  background: #0f62fe;
+  background: #0b63ce;
   opacity: 0;
-  transform: scaleX(0.4);
-  transition:
-    opacity 160ms ease,
-    transform 160ms ease;
-  content: "";
+  transform: scaleX(0.5);
+  transition: opacity 180ms ease, transform 180ms ease;
 }
 
 .public-nav-links a:hover::after,
-.public-login:hover::after,
 .public-nav-links a.active::after {
   opacity: 1;
   transform: scaleX(1);
 }
 
-.public-nav-links a.active {
-  color: #0f62fe;
-}
+/* ─── Actions (right side) ─── */
 
 .public-nav-actions {
-  justify-content: flex-end;
-  gap: 24px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
 }
+
+.public-login {
+  position: relative;
+  color: #3a5070;
+  font-size: 13.5px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 180ms ease;
+  padding: 4px 0;
+}
+
+.public-login:hover {
+  color: #0b63ce;
+}
+
+/* ─── CTA Button ─── */
 
 .public-workspace {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 38px;
-  padding: 0 20px;
-  border: 1px solid rgba(7, 74, 199, 0.42);
+  min-height: 30px;
+  padding: 0 14px;
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: linear-gradient(180deg, #1268ff 0%, #0757e6 100%);
+  background: linear-gradient(135deg, #0b63ce 0%, #084fad 100%);
   color: #ffffff;
-  font-size: 14px;
-  font-weight: 850;
+  font-size: 12.5px;
+  font-weight: 700;
   text-decoration: none;
-  box-shadow: 0 8px 18px rgba(7, 87, 230, 0.28);
+  white-space: nowrap;
   transition:
     transform 160ms ease,
     box-shadow 160ms ease,
@@ -136,37 +161,45 @@
 }
 
 .public-workspace:hover {
-  background: linear-gradient(180deg, #2677ff 0%, #0f62fe 100%);
-  box-shadow: 0 10px 22px rgba(7, 87, 230, 0.34);
+  background: linear-gradient(135deg, #1a78e8 0%, #0b63ce 100%);
+  box-shadow: 0 4px 16px rgba(11, 99, 206, 0.3);
   transform: translateY(-1px);
 }
 
+/* ─── Responsive ─── */
+
 @media (max-width: 860px) {
-  .public-nav {
-    grid-template-columns: 1fr auto;
-    width: calc(100% - 28px);
-    gap: 14px;
-    min-height: 58px;
+  .public-header {
+    top: 0;
+    border-radius: 0;
+    width: 100%;
+    border-left: none;
+    border-right: none;
+    border-top: none;
   }
 
   .public-nav-links {
     display: none;
   }
 
-  .public-nav-actions {
-    gap: 14px;
+  .public-nav {
+    min-height: 48px;
+    padding: 0 16px;
   }
 }
 
-@media (max-width: 560px) {
-  .public-nav {
-    grid-template-columns: 1fr;
-    align-items: start;
-    padding: 10px 0;
+@media (max-width: 480px) {
+  .public-brand span {
+    display: none;
   }
 
   .public-nav-actions {
-    width: 100%;
-    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .public-workspace {
+    padding: 0 14px;
+    font-size: 12px;
+    min-height: 32px;
   }
 }

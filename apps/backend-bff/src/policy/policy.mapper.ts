@@ -45,27 +45,36 @@ export class PolicyMapper {
         if (!node.id || !node.label || !node.type) {
           return [];
         }
-        return [{
-          id: node.id,
-          label: node.label,
-          type: node.type,
-          parentId: node.parent_id ?? null,
-          category: node.category ?? null,
-          ...(node.url ? { url: node.url } : {}),
-          childCount: Number(node.child_count ?? 0),
-          depth: Number(node.depth ?? 1),
-        }];
+        return [
+          {
+            id: node.id,
+            label: node.label,
+            type: node.type,
+            parentId: node.parent_id ?? null,
+            category: node.category ?? null,
+            ...(node.url ? { url: node.url } : {}),
+            childCount: Number(node.child_count ?? 0),
+            depth: Number(node.depth ?? 1),
+          },
+        ];
       }),
       edges: (input.edges ?? []).flatMap((edge) => {
-        if (!edge.id || !edge.source || !edge.target || !edge.relationship_type) {
+        if (
+          !edge.id ||
+          !edge.source ||
+          !edge.target ||
+          !edge.relationship_type
+        ) {
           return [];
         }
-        return [{
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          relationshipType: edge.relationship_type,
-        }];
+        return [
+          {
+            id: edge.id,
+            source: edge.source,
+            target: edge.target,
+            relationshipType: edge.relationship_type,
+          },
+        ];
       }),
     };
   }

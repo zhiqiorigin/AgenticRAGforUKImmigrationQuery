@@ -1,0 +1,146 @@
+.application-page .guided-flow-stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 610px;
+  border: 1px solid #e0e9f2;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 12px 30px rgba(35, 71, 109, 0.045);
+  animation: guided-flow-step-enter 220ms ease-out both;
+}
+
+@keyframes guided-flow-step-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .application-page .guided-flow-stage {
+    animation: none;
+  }
+}
+
+.application-page .guided-flow-stage-content {
+  padding: clamp(24px, 3vw, 34px) clamp(26px, 3.4vw, 46px) 34px;
+}
+
+.application-page .guided-flow-stage-header { padding-bottom: 20px; }
+.application-page .guided-flow-stage-header > div > span,
+.application-page .guided-section-heading span { font-size: 13px; }
+
+.application-page .guided-flow-stage-header h2 {
+  margin-top: 8px;
+  font-size: clamp(25px, 2.1vw, 32px);
+  font-weight: 720;
+  letter-spacing: -0.035em;
+}
+
+.application-page .guided-flow-stage-header p { margin-top: 8px; font-size: 14px; }
+
+.application-page .guided-stage-status {
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.application-page .guided-stage-section { margin-top: 22px; }
+.application-page .guided-section-heading { margin-bottom: 13px; }
+.application-page .guided-section-heading h3 { font-size: 18px; }
+.application-page .guided-section-heading strong { font-size: 14px; }
+
+.application-page .application-field,
+.application-page .flow-material-item {
+  border-color: #d8e3ef;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.application-page .field-heading label { font-size: 15px; }
+.application-page .field-heading span,
+.application-page .application-field p { font-size: 12px; }
+
+@media (max-width: 860px) {
+  .application-page .guided-flow-stage { min-height: 0; }
+  .application-page .guided-flow-stage-content { padding: 22px 18px 26px; }
+}
+
+/* The application content pane can be narrow even on a wide monitor when the
+   workspace navigation is open, so these rules follow its container width. */
+@container (max-width: 680px) {
+  .application-page .guided-flow-stage-content {
+    padding: 20px 16px 24px;
+  }
+
+  .application-page .guided-flow-stage-header,
+  .application-page .guided-section-heading,
+  .application-page .flow-material-heading,
+  .application-page .flow-material-actions {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .application-page .guided-stage-status,
+  .application-page .flow-status-pill {
+    align-self: flex-start;
+  }
+
+  .application-page .guided-stage-section .field-list,
+  .application-page .schema-radio-group {
+    grid-template-columns: 1fr;
+  }
+
+  .application-page .field-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .application-page .flow-upload-action,
+  .application-page .flow-preview-action,
+  .application-page .flow-material-actions select {
+    width: 100%;
+  }
+
+  .application-page .flow-uploaded-file-list li {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .application-page .flow-uploaded-file-list li > div:last-child {
+    flex-wrap: wrap;
+  }
+}
+
+@container (max-width: 420px) {
+  .application-page .guided-flow-stage-content {
+    padding: 18px 12px 22px;
+  }
+
+  .application-page .application-field,
+  .application-page .flow-material-card {
+    padding: 12px;
+  }
+
+  .application-page .guided-flow-stage-header h2 {
+    font-size: 23px;
+  }
+
+  .application-page .flow-uploaded-file-list li > div:last-child {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .application-page .flow-uploaded-file-list button {
+    width: 100%;
+    padding-inline: 5px;
+  }
+}

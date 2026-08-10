@@ -9,6 +9,15 @@ import {
 
 export type VisaCaseStatus = 'active' | 'archived';
 
+export interface ApplicationFormDataV1 {
+  schemaVersion: 1;
+  templateId: string;
+  templateVersion: number;
+  applicationRevision: number;
+  applicationVersion: number;
+  values: Record<string, string | null>;
+}
+
 export interface VisaCase {
   id: string;
   userId: string;
@@ -23,6 +32,9 @@ export interface VisaCase {
   missingFacts: string[];
   workflow?: Record<string, unknown>;
   workflowVersion?: number;
+  applicationRevision: number;
+  applicationVersion: number;
+  formData?: ApplicationFormDataV1;
   createdAt: string;
   updatedAt: string;
   archivedAt?: string | null;
@@ -61,7 +73,11 @@ export class VisaCaseRecord {
   @Column({ name: 'known_facts', type: 'jsonb', default: () => "'{}'::jsonb" })
   knownFacts!: Record<string, unknown>;
 
-  @Column({ name: 'missing_facts', type: 'jsonb', default: () => "'[]'::jsonb" })
+  @Column({
+    name: 'missing_facts',
+    type: 'jsonb',
+    default: () => "'[]'::jsonb",
+  })
   missingFacts!: string[];
 
   @Column({ type: 'jsonb', nullable: true })
@@ -69,6 +85,19 @@ export class VisaCaseRecord {
 
   @Column({ name: 'workflow_version', type: 'int', default: 1 })
   workflowVersion!: number;
+
+  @Column({ name: 'application_revision', type: 'int', default: 1 })
+  applicationRevision!: number;
+
+  @Column({ name: 'application_version', type: 'int', default: 1 })
+  applicationVersion!: number;
+
+  @Column({
+    name: 'field_revisions',
+    type: 'jsonb',
+    default: () => "'{}'::jsonb",
+  })
+  fieldRevisions!: Record<string, number>;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

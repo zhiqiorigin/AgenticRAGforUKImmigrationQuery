@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { AgentActivity, AgentRun } from '../../types/api'
 import { getCurrentAgentActivity, normalizeAgentRun } from '../../features/chat/agentRun'
 
@@ -44,6 +45,14 @@ function getToolCallCount(tools: ReturnType<typeof getVisibleTools>) {
   return tools.reduce((total, tool) => total + tool.count, 0)
 }
 
+function getLiveTools(tools: ReturnType<typeof getVisibleTools>) {
+  const runningTools = tools.filter(({ activity }) => activity.status === 'started')
+  if (runningTools.length) return runningTools
+
+  const latestTool = tools.at(-1)
+  return latestTool ? [latestTool] : []
+}
+
 function formatRunDuration(startedAt: string, updatedAt: string) {
   const elapsedMilliseconds = Date.parse(updatedAt) - Date.parse(startedAt)
   if (!Number.isFinite(elapsedMilliseconds) || elapsedMilliseconds < 0) return ''
@@ -74,7 +83,7 @@ function ToolSummary({
       {tools.map(({ activity, count }) => (
         <li data-status={activity.status} key={activity.name}>
           <span className="agent-thinking-tool-mark" aria-hidden="true" />
-          <code>{activity.name}</code>
+          <span>{activity.displayName || 'Assistant tool'}</span>
           {count > 1 ? <small>×{count}</small> : null}
           <span>{toolStatusLabel[activity.status]}</span>
         </li>
@@ -86,11 +95,21 @@ function ToolSummary({
 export function AgentActivityTimeline({ run }: { run: AgentRun }) {
   const normalizedRun = normalizeAgentRun(run)
   const visibleTools = getVisibleTools(normalizedRun)
+  const liveTools = getLiveTools(visibleTools)
   const toolCallCount = getToolCallCount(visibleTools)
   const isActivelyThinking =
     normalizedRun.status === 'running' && normalizedRun.phase !== 'streaming'
 
+  const [, forceTick] = useState(0)
+
+  useEffect(() => {
+    if (!isActivelyThinking) return
+    const interval = setInterval(() => forceTick((t) => t + 1), 1000)
+    return () => clearInterval(interval)
+  }, [isActivelyThinking])
+
   if (isActivelyThinking) {
+    const duration = formatRunDuration(normalizedRun.startedAt, new Date().toISOString())
     return (
       <section
         className="agent-thinking-live"
@@ -108,10 +127,11 @@ export function AgentActivityTimeline({ run }: { run: AgentRun }) {
               <i />
             </span>
           </strong>
-          <span className="agent-thinking-active-label">Working</span>
+          {duration ? <time className="agent-thinking-duration">{duration}</time> : null}
+          <span className="agent-thinking-active-label">Searching</span>
         </div>
         <p>{getLiveReasoningSummary(normalizedRun)}</p>
-        <ToolSummary tools={visibleTools} />
+        <ToolSummary tools={liveTools} />
       </section>
     )
   }

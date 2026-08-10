@@ -1,18 +1,231 @@
-version: '3.8'
+# =============================================================================
+# UKImmigrationCompass — Docker Compose
+#
+# Start the complete local production-style stack:
+#   docker compose up -d --build
+#
+# Stop it while keeping database and observability data:
+#   docker compose down
+# =============================================================================
+
+x-common-env: &common-env
+  # OTEL collector (shared by all instrumented services)
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_SDK_DISABLED: "false"
 
 services:
+  # ===========================================================================
+  # ── Infrastructure ─────────────────────────────────────────────────────────
+  # ===========================================================================
+
   db:
     image: pgvector/pgvector:pg16
-    container_name: ukimmigrationcompass_db
+    container_name: memora-db
     ports:
       - "5432:5432"
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: uk_immigration_rag_db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-uk_immigration_rag_dev}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    restart: always
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d uk_immigration_rag_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: memora-redis
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.116.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8889:8889"   # Prometheus exporter
+    depends_on:
+      - tempo
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=30d"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - otel-collector
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.7.1
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    ports:
+      - "3200:3200"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3002:3000"
+    depends_on:
+      - prometheus
+      - tempo
+    restart: unless-stopped
+
+  # ===========================================================================
+  # ── Application Services ───────────────────────────────────────────────────
+  # ===========================================================================
+  #
+  # The application services intentionally have no profile: the default
+  # `docker compose up -d --build` command starts a usable end-to-end system.
+
+  python-backend:
+    build:
+      context: ./apps/backend-python
+      dockerfile: Dockerfile
+    container_name: memora-python
+    ports:
+      - "8000:8000"
+    environment:
+      <<: *common-env
+      OTEL_SERVICE_NAME: ukvisacompass-python
+      # Database
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-uk_immigration_rag_dev}
+      REDIS_URL: redis://redis:6379/0
+      AGENT_RUNTIME_TTL_SECONDS: "1800"
+      AGENT_EVENT_STORE_BACKEND: redis
+      AGENT_GRAPH_CHECKPOINTER_BACKEND: postgres
+      # LLM — override with actual model / API key via an env file or docker compose override
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.5:9b}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      # Embedding
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-ollama}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://host.docker.internal:11434}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      # App
+      DEBUG: "false"
+      PORT: "8000"
+      CORS_ORIGINS: '["http://localhost:3001","http://bff:3001"]'
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  bff:
+    build:
+      context: .                        # root — needs entire monorepo for workspace packages
+      dockerfile: apps/backend-bff/Dockerfile
+    container_name: memora-bff
+    ports:
+      - "3001:3001"
+    environment:
+      <<: *common-env
+      OTEL_SERVICE_NAME: ukvisacompass-bff
+      NODE_ENV: production
+      PORT: "3001"
+      # BFF upstream
+      PYTHON_BACKEND_URL: http://python-backend:8000
+      PYTHON_BACKEND_TIMEOUT_MS: "120000"
+      # Database
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-uk_immigration_rag_dev}
+      # Storage
+      STORAGE_TYPE: local
+      APPLICATION_STORAGE_DIR: ./data/application-files
+      APPLICATION_MAX_FILE_BYTES: "15728640"
+      APPLICATION_MAX_CASE_BYTES: "104857600"
+      APPLICATION_EXPORT_TOKEN_TTL_SECONDS: "900"
+      APPLICATION_EXPORT_RETENTION_SECONDS: "86400"
+      APPLICATION_EXPORT_SIGNING_SECRET: ${APPLICATION_EXPORT_SIGNING_SECRET:-change-me-in-production}
+      APPLICATION_MALWARE_SCAN_REQUIRED: "false"
+      # Chat image storage
+      CHAT_IMAGE_STORAGE_DIR: ./data/chat-images
+      CHAT_IMAGE_MAX_BYTES: "4194304"
+      # AI
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_EMBEDDING_MODEL: text-embedding-3-small
+      AI_CHAT_MODEL: gpt-4o-mini
+      # Security
+      DEV_SINGLE_USER_MODE: "true"
+      DEFAULT_USER_ID: 00000000-0000-4000-8000-000000000001
+      DEFAULT_USER_NAME: Workspace user
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      # CORS
+      CORS_ORIGINS: http://localhost:3001,http://127.0.0.1:3001
+    depends_on:
+      db:
+        condition: service_healthy
+      python-backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # Standalone frontend (SPA only, no SSR).
+  # Use this when you have an external API gateway or want to preview
+  # the UI in isolation.  For full SSR, use the "bff" service instead.
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+    container_name: memora-frontend
+    profiles:
+      - frontend-only    # not started by default; use --profile frontend-only
+    ports:
+      - "8080:80"
+    restart: unless-stopped
 
 volumes:
   postgres_data:
+    name: ${POSTGRES_VOLUME_NAME:-memora_postgres_dev}
+  prometheus_data:
+  tempo_data:
+  grafana_data:
+  redis_data:

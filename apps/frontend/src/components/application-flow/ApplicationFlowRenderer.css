@@ -1,0 +1,34 @@
+.application-page .application-tab-content {
+  container-type: inline-size;
+  padding: 4px 18px 36px;
+  background: #f5f8fc;
+}
+
+.application-page .guided-flow-layout {
+  grid-template-columns: 288px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  max-width: 1440px;
+  min-height: calc(100dvh - 92px);
+  margin: 0 auto;
+}
+
+/* Keep the progress rail on normal desktop layouts; only remove it once the
+   application pane itself reaches a genuinely narrow width. */
+@container (max-width: 760px) {
+  .application-page .guided-flow-layout {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
+
+  .application-page .guided-flow-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .application-page .guided-flow-layout {
+    min-height: auto;
+  }
+}

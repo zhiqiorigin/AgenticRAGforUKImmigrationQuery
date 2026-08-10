@@ -4,7 +4,10 @@ import {
   type ApplicationFlowMaterialConfig,
   type ApplicationFlowStepConfig,
 } from '../../features/application/workflow-schema'
-import type { CaseWorkflow } from '../../features/application/types'
+import {
+  isWorkflowFieldComplete,
+  type CaseWorkflow,
+} from '../../features/application/types'
 
 export function getApplicationFieldValues(application: CaseWorkflow) {
   return Object.fromEntries(application.fields.map((field) => [field.id, field.value]))
@@ -58,8 +61,7 @@ export function isFlowStepComplete(
     .every((config) =>
       application.fields.some((field) =>
         field.id === config.fieldId
-        && field.status === 'confirmed'
-        && Boolean(field.value.trim()),
+        && isWorkflowFieldComplete(field),
       ),
     )
 

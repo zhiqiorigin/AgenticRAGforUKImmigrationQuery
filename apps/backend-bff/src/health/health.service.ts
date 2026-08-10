@@ -21,6 +21,10 @@ export interface PythonHealth {
     code: string;
     message: string;
   };
+  circuit: {
+    requestBreaker: { opened: boolean; halfOpen: boolean; closed: boolean };
+    streamBreaker: { opened: boolean; halfOpen: boolean; closed: boolean };
+  };
 }
 
 @Injectable()
@@ -38,6 +42,7 @@ export class HealthService {
 
   async pythonHealth(): Promise<PythonHealth> {
     const startedAt = Date.now();
+    const circuit = this.pythonBackend.circuitStatus();
     try {
       const upstream = await this.pythonBackend.get('/health', undefined, {
         timeoutMs: 2000,
@@ -50,6 +55,7 @@ export class HealthService {
         latencyMs: Date.now() - startedAt,
         timestamp: new Date().toISOString(),
         upstream,
+        circuit,
       };
     } catch (error) {
       return {
@@ -58,6 +64,7 @@ export class HealthService {
         reachable: false,
         latencyMs: Date.now() - startedAt,
         timestamp: new Date().toISOString(),
+        circuit,
         error: {
           code: this.errorCode(error),
           message: this.errorMessage(error),
@@ -92,6 +99,8 @@ export class HealthService {
     if (response && typeof response === 'object' && 'message' in response) {
       return String((response as { message: unknown }).message);
     }
-    return error instanceof Error ? error.message : 'Python health check failed';
+    return error instanceof Error
+      ? error.message
+      : 'Python health check failed';
   }
 }

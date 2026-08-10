@@ -107,8 +107,10 @@ function DateInputControl({
 
   useLayoutEffect(() => {
     if (!open) return
+    /* eslint-disable react-hooks/set-state-in-effect */
     updateCalendarPosition()
     const handlePositionChange = () => updateCalendarPosition()
+    /* eslint-enable react-hooks/set-state-in-effect */
     window.addEventListener('resize', handlePositionChange)
     document.addEventListener('scroll', handlePositionChange, true)
     return () => {

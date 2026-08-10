@@ -7,6 +7,7 @@ from app.api import chat, documents, health, import_runs, knowledge_base, policy
 from app.config import settings
 from app.core.agent_core.service import get_agent_core_service
 from app.database import init_db
+from app.observability import configure_observability
 
 logging.basicConfig(
     level=logging.INFO if settings.debug else logging.WARNING,
@@ -22,6 +23,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
 )
+configure_observability(app)
 
 app.add_middleware(
     CORSMiddleware,
@@ -43,7 +45,9 @@ async def startup_event():
 
     # Fail fast for duplicate/invalid tool definitions and unsafe policy
     # combinations before the API accepts Agent runs.
-    get_agent_core_service().catalog.validate()
+    agent_core = get_agent_core_service()
+    agent_core.catalog.validate()
+    await agent_core.initialize_persistence()
 
     logger.info("LLM Provider: %s", settings.llm_provider)
     logger.info("LLM Model: %s", settings.llm_model)
@@ -54,6 +58,7 @@ async def startup_event():
 @app.on_event("shutdown")
 async def shutdown_event():
     logger.info("Shutting down UK Immigration Agentic RAG Backend...")
+    await get_agent_core_service().shutdown_persistence()
 
 
 app.include_router(health.router)

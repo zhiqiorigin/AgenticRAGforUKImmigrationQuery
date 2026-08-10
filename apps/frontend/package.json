@@ -6,15 +6,20 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:server": "vite build --ssr src/entry-server.tsx --outDir dist/server",
+    "analyze": "tsc -b && vite build --mode analyze",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "dependencies": {
     "@microsoft/fetch-event-source": "^2.0.1",
+    "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-virtual": "^3.14.9",
+    "@ukimmigrationcompass/application-domain": "workspace:*",
     "@ukimmigrationcompass/utils": "workspace:*",
     "axios": "^1.16.0",
     "clsx": "^2.1.1",
+    "echarts": "^6.1.0",
     "graphology": "^0.26.0",
     "graphology-layout-forceatlas2": "^0.10.1",
     "gsap": "^3.15.0",
@@ -39,6 +44,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "rollup-plugin-visualizer": "^7.0.1",
     "tailwindcss": "^4.3.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.3",

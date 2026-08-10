@@ -11,9 +11,13 @@ describe('PythonAgentClient', () => {
     await expect(client.agentic({ question: 'q' })).resolves.toEqual({
       answer: 'ok',
     });
-    expect(backend.post).toHaveBeenCalledWith('/api/chat/agentic', {
-      question: 'q',
-    }, {});
+    expect(backend.post).toHaveBeenCalledWith(
+      '/api/chat/agentic',
+      {
+        question: 'q',
+      },
+      {},
+    );
   });
 
   it('uses the Python agentic stream endpoint and validates public events', async () => {
@@ -42,9 +46,13 @@ describe('PythonAgentClient', () => {
       schemaVersion: 'agent-event.v1',
       type: 'run_started',
     });
-    expect(backend.stream).toHaveBeenCalledWith('/api/chat/agentic/stream', {
-      question: 'q',
-    }, {});
+    expect(backend.stream).toHaveBeenCalledWith(
+      '/api/chat/agentic/stream',
+      {
+        question: 'q',
+      },
+      {},
+    );
   });
 
   it('accepts activity events with a null detail from the Python API', async () => {

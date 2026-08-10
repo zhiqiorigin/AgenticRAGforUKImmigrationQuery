@@ -1,5 +1,8 @@
 # Stage 05 Authentication and Tenant Isolation Analysis
 
+Status: Preserved as Round 3 planning input; implementation is deferred until
+the Round 2 observability and monitoring foundations are complete.
+
 ## Scope Inspected
 
 - Stage 04 checkpoint and Agent Core substage records.
@@ -27,10 +30,10 @@ There is no database foreign-key relationship to a durable users table.
 
 ### Product proposals
 
-The frontend converts extracted facts from one assistant response into a local
-`WorkflowProposal`, requires user review, and saves it inside the full workflow
-JSONB. There is no server-owned rolling conversation summary or proposal
-service, so this contract remains a separate product follow-up.
+Round 1 replaced frontend-derived proposals with a server-authoritative proposal
+service. The Agent can suggest value-only changes, while BFF persistence,
+version checks, idempotency, explicit user review, and atomic apply protect the
+formal application.
 
 ### Audit and monitoring
 
@@ -41,8 +44,12 @@ privacy requirement and must be corrected before production auth is enabled.
 ## Progress Assessment
 
 The system is beyond the old Stage 05 persistence plan but is not multi-user.
-The next coherent vertical slice is authentication plus tenant isolation; doing
-only a login SDK integration would create a false security boundary.
+The original analysis identified authentication plus tenant isolation as the
+next coherent vertical slice after Application proposals. Product sequencing now
+places observability in Round 2 and authentication in Round 3 so that identity,
+tenant, quota, and audit behavior can be measured from its first production
+release. When Round 3 begins, doing only a login SDK integration would still
+create a false security boundary.
 
 ## Main Risks
 

@@ -30,6 +30,12 @@ const TOOLS = new Set<PublicAgentTool>([
   'section_lookup',
   'fee_rule_lookup',
   'knowledge_base_search',
+  'application_case_search',
+  'application_context_read',
+  'application_change_propose',
+  'application_template_resolve',
+  'success_pattern_search',
+  'template_compare',
 ]);
 const ACTIVITY_STATUSES = new Set<PublicActivityStatus>([
   'started',
@@ -60,9 +66,10 @@ const KEYS_BY_TYPE = {
     'name',
     'status',
     'label',
+    'displayName',
     'detail',
   ]),
-  answer_delta: new Set([...BASE_KEYS, 'delta', 'answerId', 'offset']),
+  answer_delta: new Set([...BASE_KEYS, 'delta', 'offset']),
   'agent.status': new Set([...BASE_KEYS, 'phase', 'label']),
   thinking: new Set([
     ...BASE_KEYS,
@@ -84,11 +91,7 @@ const KEYS_BY_TYPE = {
     'remainingGapCount',
   ]),
   verification: new Set([...BASE_KEYS]),
-  'answer.started': new Set([
-    ...BASE_KEYS,
-    'answerId',
-    'draftVersion',
-  ]),
+  'answer.started': new Set([...BASE_KEYS, 'answerId', 'draftVersion']),
   'answer.completed': new Set([
     ...BASE_KEYS,
     'answerId',
@@ -157,6 +160,8 @@ export function parsePublicAgentEvent(value: unknown): PublicAgentEvent {
         !ACTIVITY_STATUSES.has(value.status as PublicActivityStatus) ||
         typeof value.label !== 'string' ||
         !value.label ||
+        (value.displayName !== undefined &&
+          typeof value.displayName !== 'string') ||
         (value.detail !== undefined &&
           value.detail !== null &&
           typeof value.detail !== 'string')
@@ -169,9 +174,6 @@ export function parsePublicAgentEvent(value: unknown): PublicAgentEvent {
       if (
         !hasExactKeys(value, KEYS_BY_TYPE.answer_delta) ||
         typeof value.delta !== 'string' ||
-        (value.answerId !== undefined &&
-          value.answerId !== null &&
-          typeof value.answerId !== 'string') ||
         (value.offset !== undefined &&
           value.offset !== null &&
           typeof value.offset !== 'number')
@@ -210,9 +212,13 @@ export function parsePublicAgentEvent(value: unknown): PublicAgentEvent {
         !Number.isInteger(value.iteration) ||
         value.iteration < 1 ||
         typeof value.summaryKind !== 'string' ||
-        !['goal', 'action_reason', 'evidence_gap', 'observation', 'next_step'].includes(
-          value.summaryKind,
-        ) ||
+        ![
+          'goal',
+          'action_reason',
+          'evidence_gap',
+          'observation',
+          'next_step',
+        ].includes(value.summaryKind) ||
         typeof value.delta !== 'string' ||
         typeof value.isFinal !== 'boolean'
       ) {

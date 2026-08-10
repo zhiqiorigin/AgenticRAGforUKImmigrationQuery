@@ -36,8 +36,14 @@ class HarnessRunContext:
     user_id: str | None
     case_id: str | None = None
     runtime_scopes: set[str] = field(default_factory=set)
+    workflow_id: str | None = None
+    allowed_tools: frozenset[str] | None = None
     confirmed_authorizations: set[str] = field(default_factory=set)
     deadline_expired: bool = False
+    application_context: dict[str, Any] | None = None
+    searched_case_refs: set[str] = field(default_factory=set)
+    application_read_receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
+    application_snapshots: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class ToolInvocationResult(BaseModel):
@@ -62,6 +68,40 @@ class AgentHarness:
         return self.catalog.provider_tools(handler_id)
 
     async def execute(
+        self,
+        *,
+        context: HarnessRunContext,
+        call_id: str,
+        tool_name: str,
+        arguments: dict[str, Any],
+    ) -> ToolInvocationResult:
+        try:
+            from opentelemetry import trace
+            tracer = trace.get_tracer("ukvisacompass.agent")
+            with tracer.start_as_current_span("agent.tool") as span:
+                span.set_attribute("agent.handler", context.handler_id)
+                span.set_attribute("tool.name", tool_name)
+                result = await self._execute(
+                    context=context, call_id=call_id, tool_name=tool_name,
+                    arguments=arguments,
+                )
+                span.set_attribute("tool.status", result.status)
+                span.set_attribute("tool.attempts", result.attempts)
+                try:
+                    from opentelemetry import metrics
+                    metrics.get_meter("ukvisacompass.agent").create_counter("ukvc_tool_calls").add(
+                        1, {"tool": tool_name, "status": result.status}
+                    )
+                except ImportError:
+                    pass
+                return result
+        except ImportError:
+            return await self._execute(
+                context=context, call_id=call_id, tool_name=tool_name,
+                arguments=arguments,
+            )
+
+    async def _execute(
         self,
         *,
         context: HarnessRunContext,
@@ -198,6 +238,8 @@ class AgentHarness:
     ) -> tuple[ConstraintDecision, str]:
         if context.deadline_expired:
             return ConstraintDecision.DENIED, "run_deadline_exceeded"
+        if context.allowed_tools is not None and definition.name not in context.allowed_tools:
+            return ConstraintDecision.DENIED, "workflow_tool_not_allowed"
         if context.handler_id not in definition.allowed_handlers:
             return ConstraintDecision.DENIED, "handler_tool_not_allowed"
         if definition.authorization_mode == AuthorizationMode.ADMIN_ONLY:

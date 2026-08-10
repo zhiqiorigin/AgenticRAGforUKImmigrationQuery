@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 
 
-CORE_SYSTEM_PROMPT_VERSION = "agent-core-system.v2"
+CORE_SYSTEM_PROMPT_VERSION = "agent-core-system.v3"
 
 CORE_SYSTEM_PROMPT = """You are UKVisaCompass, an assistant for UK immigration information.
 Use only accepted GOV.UK evidence supplied during this run for policy, eligibility, fee,
@@ -32,7 +32,9 @@ ANSWER_PHASE_CONTRACT = """Produce the canonical answer from accepted evidence o
 Do not mention retrieval or internal evidence numbering. If facts are conditional, state
 the condition. If evidence cannot support the requested conclusion, say so plainly.
 Answer in the primary language of current_request unless the user explicitly asks for a
-different language. English evidence does not require an English answer."""
+different language. English evidence does not require an English answer. Return only the
+user-facing answer: never output planning narration, public_reasoning_summary field names,
+tool names, function-call syntax, tool arguments, or raw tool results."""
 
 
 @dataclass(frozen=True)

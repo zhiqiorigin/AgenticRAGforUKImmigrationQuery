@@ -2,16 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { ukvisacompassLogoMark } from '../assets'
 import { useTranslation } from '../i18n/useTranslation'
+import { isActionableWorkflowProposal } from '../features/application/types'
 import { useApplicationStore } from '../store/useApplicationStore'
 
-type NavIconType = 'overview' | 'assistant' | 'application' | 'policy'
+type NavIconType = 'overview' | 'assistant' | 'application' | 'policy' | 'operations'
 
 function NavIcon({ type }: { type: NavIconType }) {
   const common = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
   if (type === 'overview') return <svg {...common}><rect x="4" y="4" width="6" height="6" rx="2" /><rect x="14" y="4" width="6" height="6" rx="2" /><rect x="4" y="14" width="6" height="6" rx="2" /><path d="m14.5 17 2 2 3.5-4" /></svg>
   if (type === 'assistant') return <svg {...common}><path d="M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15Z" /><path d="M9 12h.1m5.8 0h.1M9.5 15c1.6 1 3.4 1 5 0" /><path d="m17.2 17.2 2.3 2.3" /></svg>
   if (type === 'application') return <svg {...common}><path d="M7 3.8h7l3 3v13.4H7V3.8Z" /><path d="M14 4v3h3M9.5 11h5M9.5 14h5M9.5 17h3" /></svg>
-  return <svg {...common}><path d="M6.5 4.5h9A2.5 2.5 0 0 1 18 7v12.5H6.5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2Z" /><path d="M8 4.5v15M11 9h4M11 12.5h4" /></svg>
+  if (type === 'policy') return <svg {...common}><path d="M6.5 4.5h9A2.5 2.5 0 0 1 18 7v12.5H6.5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2Z" /><path d="M8 4.5v15M11 9h4M11 12.5h4" /></svg>
+  return <svg {...common}><path d="M4 19V9m5 10V5m5 14v-7m5 7V3" /><path d="M3 19.5h18" /></svg>
 }
 
 function SidebarToggleIcon({ isCollapsed }: { isCollapsed: boolean }) {
@@ -29,6 +31,7 @@ const NAV_ITEMS: Array<{ to: string; labelKey: string; metaKey: string; icon: Na
   { to: '/workspace/assistant', labelKey: 'nav.assistant', metaKey: 'nav.assistantMeta', icon: 'assistant' },
   { to: '/workspace/application', labelKey: 'nav.application', metaKey: 'nav.applicationMeta', icon: 'application' },
   { to: '/workspace/policies', labelKey: 'nav.policy', metaKey: 'nav.policyMeta', icon: 'policy' },
+  ...(import.meta.env.VITE_OPERATIONS_ENABLED === 'true' ? [{ to: '/workspace/operations', labelKey: 'nav.operations', metaKey: 'nav.operationsMeta', icon: 'operations' as const }] : []),
 ]
 
 export function Sidebar({
@@ -44,7 +47,11 @@ export function Sidebar({
   const isChinese = locale === 'zh-CN'
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
   const accountMenuRef = useRef<HTMLDivElement>(null)
-  const pendingProposalCount = useApplicationStore((state) => state.application?.proposals.filter((proposal) => proposal.status === 'pending_review' || proposal.status === 'partially_reviewed').length ?? 0)
+  const pendingProposalCount = useApplicationStore(
+    (state) => state.application?.proposals.filter(
+      isActionableWorkflowProposal,
+    ).length ?? 0,
+  )
 
   useEffect(() => {
     if (!isAccountMenuOpen) return
@@ -104,9 +111,17 @@ export function Sidebar({
           aria-controls="workspace-account-menu"
           onClick={() => setIsAccountMenuOpen((value) => !value)}
         >
-          <span className="sidebar-avatar" aria-hidden="true">U</span>
-          <span className="sidebar-account-copy"><strong>Workspace user</strong><em>Local product session</em></span>
-          <span className="sidebar-account-chevron" aria-hidden="true">›</span>
+          <span className="sidebar-avatar-wrap" aria-hidden="true">
+            <span className="sidebar-avatar">U</span>
+            <span className="sidebar-avatar-status" />
+          </span>
+          <span className="sidebar-account-copy">
+            <strong title="Workspace user">Workspace user</strong>
+            <em title="Local product session">Local product session</em>
+          </span>
+          <svg className="sidebar-account-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m6 3 4 5-4 5" />
+          </svg>
         </button>
         {isAccountMenuOpen ? (
           <div className="sidebar-account-menu" id="workspace-account-menu" role="menu">

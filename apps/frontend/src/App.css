@@ -8,3 +8,5 @@
 @import './styles/stage03-product.css';
 @import './styles/design-system.css';
 @import './styles/scrollbars.css';
+@import './views/operations/operations.css';
+@import './styles/mature-workspace.css';

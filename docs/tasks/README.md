@@ -1,5 +1,40 @@
 # UKImmigrationCompass 任务阶段索引
 
+## Active Performance Slice
+
+- Directory: `stage-05-production-foundations/route-level-code-splitting`
+- Status: In progress
+- Objective: reduce initial JavaScript executed for public and workspace routes
+  by converting non-shell route components to React Router lazy modules.
+
+## Active Deployment Simplification Slice
+
+- Directory: `stage-05-production-foundations/docker-one-command-startup`
+- Status: In progress
+- Objective: make the complete local production-style stack start with one
+  Docker Compose command and use a same-origin browser API path.
+
+## Next Performance Optimisation Plan
+
+- Directory: `stage-05-production-foundations/frontend-performance-optimisation`
+- Status: Planned
+- Objective: improve first-load and interaction performance with dependency
+  splitting, route-specific data loading, and rendering containment before any
+  SSR/SSG migration.
+
+## Stage 05 Current Checkpoint
+
+- Directory: `stage-05-production-foundations/observability-monitoring-center`
+- Status: Round 1 completed; Round 2 observability completed baseline
+- Current working branch: `codex/stage-05-application-optimization`
+- Recommended Round 2 branch: `codex/stage-05-observability-monitoring`
+- Objective: add end-to-end observability, durable Token/cost accounting,
+  privacy-safe product telemetry, and a protected frontend monitoring centre.
+- Round 1 completed: authoritative Application Agent proposal workflow.
+- Round 2: production observability, Token/cost monitoring, product telemetry,
+  and a protected frontend monitoring centre.
+- Round 3 deferred: real users, OIDC/JWT authentication and tenant isolation.
+
 本目录用于记录 UKImmigrationCompass 的阶段性需求、分析、计划、任务清单和验收记录。
 
 ## 阶段列表
@@ -10,7 +45,7 @@
 | 02 | `stage-02-backend-rebuild` | Active backend quality work | Agentic RAG、检索、证据控制、评估与回答质量优化 |
 | 03 | `stage-03-ai-chat-integration` | Active frontend product definition | 概览、AI 助手、我的申请、政策导航四入口及申请流程闭环 |
 | 04 | `stage-04-end-to-end-agentic-workflows` | Checkpoint complete; follow-ups remain | Agent Core、真实 SSE、对话记忆、多签证申请与政策知识展示基线 |
-| 05 | `stage-05-production-foundations` | Active next | PostgreSQL 数据基线之上推进真实认证、租户隔离、持久审计和生产监控 |
+| 05 | `stage-05-production-foundations` | Round 2 completed baseline | Application proposal 与可观测性、Token/流量监控和前端监控中心已完成基线，之后推进认证与租户隔离 |
 | 06 | `stage-06-commercial-agentic-product-evolution` | Reserved future | 商业化 agentic 产品演进，例如 readiness、evidence hub、human review、orchestration |
 | 07 | `stage-07-production-hardening` | Draft direction | Accessibility、browser QA、evals、docs 和部署准备 |
 
@@ -23,7 +58,9 @@ Stage 03 已经完成 BFF 模块化和部分前端接入基础；当前以 `stag
 2026-08-01 源码复核确认：Stage 04 已形成 Agent Core、真实 SSE、混合检索、conversation/case
 持久化、多签证申请流程、材料处理和政策导航的统一 checkpoint。Stage 05 的申请与对话
 PostgreSQL 持久化也已提前落地，但真实身份认证尚未实现；登录/注册页面仍为静态 UI，
-BFF 仍依赖固定开发用户。下一项主工作因此是 Stage 05 的真实认证与租户隔离纵向切片。
+BFF 仍依赖固定开发用户。Stage 05 已拆为三轮：Round 1 完成 Application Agent 的
+服务端 proposal、用户确认和版本化 apply；Round 2 建设生产可观测性、Token/成本账本、
+产品埋点和前端监控中心；Round 3 再替换固定开发用户并实现租户隔离。
 
 Stage 04 尚有一个独立产品后续：把当前前端本地生成的 AI 申请建议升级为服务端权威的
 conversation summary / workflow proposal contract。它不阻塞认证基础设施的开工，但应在
@@ -33,14 +70,19 @@ conversation summary / workflow proposal contract。它不阻塞认证基础设�
 
 - Stage 03：`stage/03-ai-chat-integration`
 - Stage 04：当前沿用 `stage/04-bff-production-readiness`，推荐后续改名为 `stage/04-end-to-end-agentic-workflows`
-- Stage 05：`codex/stage-05-auth-tenant-isolation`
+- Stage 05 Round 1：`codex/stage-05-application-optimization`
+- Stage 05 Round 2：`codex/stage-05-observability-monitoring`
+- Stage 05 Round 3：`codex/stage-05-auth-tenant-isolation`
 
 ## Next Active Stage
 
 - Directory: `stage-05-production-foundations`
-- Branch: `codex/stage-05-auth-tenant-isolation`
-- Active slice: real authentication and tenant isolation
-- Commit message suggestion: `feat(auth): enforce authenticated tenant boundaries`
+- Branch suggestion: `codex/stage-05-auth-tenant-isolation`
+- Completed slice: observability, Token/cost monitoring, product telemetry, and
+  the protected operations page
+- Next slice: real users, authentication, roles, and tenant isolation
+- Commit message suggestion for the current checkpoint:
+  `feat(observability): add monitoring foundations`
 
 ## Stage 03 Objective Accuracy Extension
 

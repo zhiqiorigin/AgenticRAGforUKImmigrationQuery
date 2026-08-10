@@ -20,6 +20,11 @@ class ChatModelProvider(Protocol):
         system_prompt: str | None = None,
     ) -> AsyncIterator[str]: ...
 
+    def astream_messages(
+        self,
+        messages: Sequence[BaseMessage],
+    ) -> AsyncIterator[str]: ...
+
     async def ainvoke(
         self,
         messages: Sequence[BaseMessage],

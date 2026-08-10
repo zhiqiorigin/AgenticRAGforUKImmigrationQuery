@@ -5,9 +5,11 @@ import {
   HttpStatus,
   Logger,
   Post,
+  Req,
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import type { Request } from 'express';
 import { CurrentUserContext } from '../auth/decorators/current-user.decorator';
 import type { CurrentUser } from '../auth/types/current-user.type';
 import { TrafficMonitoringService } from '../monitoring/traffic-monitoring.service';
@@ -31,8 +33,14 @@ export class ChatController {
   agentic(
     @Body() body: AgenticChatRequestDto,
     @CurrentUserContext() user: CurrentUser,
+    @Req() request?: Request & { requestId?: string },
   ): Promise<AgenticChatResponseDto> {
-    return this.chatService.agentic(body, { user });
+    return this.chatService.agentic(body, {
+      user,
+      requestId: request?.requestId,
+      traceparent: request?.header('traceparent'),
+      tracestate: request?.header('tracestate'),
+    });
   }
 
   @Post('agentic/stream')
@@ -40,17 +48,15 @@ export class ChatController {
     @Body() body: AgenticChatRequestDto,
     @CurrentUserContext() user: CurrentUser,
     @Res() response: Response,
+    @Req() request?: Request & { requestId?: string },
   ): Promise<void> {
-    const controller = new AbortController();
     let clientDisconnected = false;
-    let completed = false;
 
     response.on('close', () => {
-      if (!completed) {
-        clientDisconnected = true;
-        this.monitoring.recordChatLifecycle('client_disconnect');
-        controller.abort();
-      }
+      clientDisconnected = true;
+      this.monitoring.recordChatLifecycle('client_disconnect');
+      // Keep consuming the upstream run. The reconnecting client uses the same
+      // runId and receives Redis-backed replay instead of starting it again.
     });
 
     this.prepareSse(response);
@@ -64,10 +70,15 @@ export class ChatController {
     try {
       for await (const event of this.chatService.streamAgentic(body, {
         user,
-        signal: controller.signal,
+        requestId: request?.requestId,
+        traceparent: request?.header('traceparent'),
+        tracestate: request?.header('tracestate'),
       })) {
         if (clientDisconnected) {
-          break;
+          if (event.type === 'final' || event.type === 'error') {
+            break;
+          }
+          continue;
         }
         this.writeEvent(response, event);
       }
@@ -79,7 +90,7 @@ export class ChatController {
       );
     } finally {
       clearInterval(heartbeat);
-      completed = true;
+
       if (!response.writableEnded) {
         response.end();
       }
@@ -98,7 +109,14 @@ export class ChatController {
   }
 
   private writeEvent(response: Response, event: ChatStreamEventDto): void {
-    response.write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
+    const browserEvent =
+      event.type === 'answer_delta' || event.type === 'thinking.delta'
+        ? (() => {
+            const { timestamp: _timestamp, ...compactEvent } = event;
+            return compactEvent;
+          })()
+        : event;
+    response.write(`id: ${event.sequence}\ndata: ${JSON.stringify(browserEvent)}\n\n`);
     (response as Response & { flush?: () => void }).flush?.();
   }
 }

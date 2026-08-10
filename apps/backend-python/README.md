@@ -236,6 +236,13 @@ Run one question and print the full response JSON:
 python -m app.scripts.agentic_chat --question "How much does a Student visa cost?" --json
 ```
 
+Populate an existing local conversation with repeated messages for chat-list load testing.
+The command previews by default; add `--apply` to write the copies:
+
+```powershell
+python -m app.scripts.seed_conversation_messages --conversation-id <conversation-uuid> --target-count 5001 --apply
+```
+
 Use `--no-db` for quick deterministic fee-rule or clarification checks when a
 local PostgreSQL database is not available:
 

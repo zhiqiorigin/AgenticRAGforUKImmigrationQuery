@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { PythonBackendClient, PythonRequestOptions } from './python-backend.client';
+import {
+  PythonBackendClient,
+  PythonRequestOptions,
+} from './python-backend.client';
 import { PythonAgenticRequest } from './dto/python-agentic-request.dto';
 import { PythonAgenticResponse } from './dto/python-agentic-response.dto';
 import { PythonAgentStreamEvent } from './dto/python-stream-event.dto';

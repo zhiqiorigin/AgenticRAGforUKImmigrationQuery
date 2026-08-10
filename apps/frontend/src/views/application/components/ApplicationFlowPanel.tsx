@@ -23,15 +23,27 @@ export function ApplicationFlowPanel({
   const recordMaterialFile = useApplicationStore((state) => state.recordMaterialFile)
   const clearMaterialFiles = useApplicationStore((state) => state.clearMaterialFiles)
   const updateStepStatus = useApplicationStore((state) => state.updateStepStatus)
+  const saveApplicationProgress = useApplicationStore((state) => state.saveApplicationProgress)
+  const updateFlowProgress = useApplicationStore((state) => state.updateFlowProgress)
+  const formConflicts = useApplicationStore((state) => state.formConflicts)
   const navigate = useNavigate()
   const template = application
-    ? getApplicationFlowTemplate(application.route)
+    ? getApplicationFlowTemplate(
+        application.templateId,
+        application.templateVersion,
+      )
     : undefined
 
   if (!application || !template) return fallback
 
   return (
-    <ApplicationFlowRenderer
+    <>
+      {formConflicts.length ? (
+        <div className="proposal-warning" role="alert">
+          This application changed elsewhere. Review and save these fields again: {formConflicts.join(', ')}.
+        </div>
+      ) : null}
+      <ApplicationFlowRenderer
       application={application}
       template={template}
       materialStatusLabels={materialStatusLabels}
@@ -40,6 +52,8 @@ export function ApplicationFlowPanel({
       onMaterialFileSelect={recordMaterialFile}
       onMaterialFilesCleared={clearMaterialFiles}
       onStepStatusChange={(stepId, status) => updateStepStatus(stepId, status)}
+      onSaveProgress={saveApplicationProgress}
+      onFlowProgressChange={updateFlowProgress}
       onOpenProposals={() => {
         void navigate('/workspace/application?tab=proposals')
       }}
@@ -62,6 +76,7 @@ export function ApplicationFlowPanel({
         }
         void navigate('/workspace/policies')
       }}
-    />
+      />
+    </>
   )
 }

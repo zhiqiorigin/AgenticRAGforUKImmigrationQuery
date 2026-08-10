@@ -1,20 +1,46 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { createVisaCase, deleteVisaCase, getVisaCase, listVisaCases, updateVisaCase } from '../api/endpoints/cases.api'
+import {
+  createVisaCase,
+  deleteVisaCase,
+  getCaseFormData,
+  updateCaseFormData,
+  updateVisaCase,
+} from '../api/endpoints/cases.api'
+import {
+  applyApplicationProposal,
+  decideApplicationProposalChange,
+  rejectApplicationProposal,
+} from '../api/endpoints/application-proposals.api'
+import {
+  cacheVisaCase,
+  fetchApplicationMaterialFiles,
+  fetchApplicationProposals,
+  fetchVisaCase,
+  fetchVisaCaseList,
+  invalidateApplicationProposals,
+  removeVisaCaseFromCache,
+} from '../api/applicationQueries'
 import type { ApiError } from '../api/axiosClient'
 import { createWorkflowFromTemplate } from '../features/application/templates'
 import type {
   CaseWorkflow,
   CreateApplicationInput,
   WorkflowChangeDecision,
+  ApplicationFlowProgressStep,
   WorkflowMaterial,
   WorkflowMaterialStatus,
   WorkflowProposal,
   WorkflowStep,
   WorkflowStepStatus,
 } from '../features/application/types'
-import type { Citation } from '../types/api'
-import type { VisaCase, VisaCaseInput } from '../types/api'
+import {
+  getEffectiveWorkflowFieldStatus,
+  isWorkflowFieldComplete,
+} from '../features/application/types'
+import type { ApplicationProposal, VisaCase, VisaCaseInput } from '../types/api'
+import { useConversationStore } from './useConversationStore'
+import { emitTelemetry } from '../features/telemetry'
 
 export type ApplicationSyncStatus = 'idle' | 'syncing' | 'synced' | 'error'
 
@@ -26,6 +52,11 @@ type ApplicationState = {
   applicationsError: string | null
   syncStatus: ApplicationSyncStatus
   syncError: string | null
+  dismissSyncError: () => void
+  dirtyFieldIds: string[]
+  formConflicts: string[]
+  proposalActionStatus: Record<string, 'idle' | 'saving' | 'applying' | 'error'>
+  proposalApplyKeys: Record<string, string>
   createApplication: (input: CreateApplicationInput) => Promise<void>
   initializeApplication: () => Promise<void>
   loadApplications: () => Promise<void>
@@ -33,8 +64,11 @@ type ApplicationState = {
   startNewApplication: () => void
   deleteApplication: (caseId: string) => Promise<void>
   synchronizeApplication: () => Promise<void>
+  saveApplicationProgress: () => Promise<boolean>
+  updateFlowProgress: (steps: ApplicationFlowProgressStep[]) => void
   renameApplication: (title: string) => void
   updateField: (fieldId: string, value: string) => void
+  flushFormData: () => Promise<void>
   updateStepStatus: (stepId: string, status: WorkflowStepStatus, blockedReason?: string) => void
   addStep: (step: Omit<WorkflowStep, 'id' | 'source' | 'materialIds'>) => void
   updateMaterialStatus: (materialId: string, status: WorkflowMaterialStatus) => void
@@ -42,20 +76,16 @@ type ApplicationState = {
   recordMaterialFile: (materialId: string, fileName: string) => void
   clearMaterialFiles: (materialId: string) => void
   addMaterial: (material: Omit<WorkflowMaterial, 'id' | 'source' | 'updatedAt' | 'citations'>) => void
-  proposeAssistantFacts: (input: {
-    sourceConversationId?: string
-    sourceMessageId: string
-    facts: Record<string, unknown>
-    citations: Citation[]
-  }) => void
-  decideProposalChange: (proposalId: string, changeId: string, decision: WorkflowChangeDecision, editedValue?: string) => void
-  applyProposal: (proposalId: string) => void
-  rejectProposal: (proposalId: string) => void
+  upsertServerProposal: (proposal: ApplicationProposal) => void
+  decideProposalChange: (proposalId: string, changeId: string, decision: WorkflowChangeDecision, editedValue?: string) => Promise<void>
+  applyProposal: (proposalId: string) => Promise<void>
+  rejectProposal: (proposalId: string) => Promise<void>
 }
 
 let caseMutationQueue: Promise<void> = Promise.resolve()
 let applicationSyncTimer: ReturnType<typeof setTimeout> | undefined
 let pendingApplicationSync: CaseWorkflow | undefined
+let formDataSyncTimer: ReturnType<typeof setTimeout> | undefined
 
 function enqueueCaseMutation(task: () => Promise<void>) {
   const result = caseMutationQueue.then(task, task)
@@ -65,6 +95,7 @@ function enqueueCaseMutation(task: () => Promise<void>) {
 
 function scheduleApplicationSync(get: () => ApplicationState) {
   pendingApplicationSync = get().application
+  useApplicationStore.setState({ syncStatus: 'syncing', syncError: null })
   if (applicationSyncTimer) clearTimeout(applicationSyncTimer)
   applicationSyncTimer = setTimeout(() => {
     const snapshot = pendingApplicationSync
@@ -87,17 +118,6 @@ function scheduleApplicationSync(get: () => ApplicationState) {
   }, 500)
 }
 
-const FACT_LABELS: Record<string, string> = {
-  has_cas: 'CAS status',
-  application_location: 'Application location',
-  location: 'Application location',
-  dependants: 'Dependants',
-  nationality: 'Nationality',
-  job_offer: 'Job offer',
-  sponsor: 'Licensed sponsor',
-  relationship: 'Relationship',
-}
-
 function displayValue(value: unknown) {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (Array.isArray(value)) return value.join(', ')
@@ -105,9 +125,30 @@ function displayValue(value: unknown) {
   return String(value)
 }
 
-function resolveFieldId(key: string) {
-  if (key === 'location') return 'application_location'
-  return key
+function toWorkflowProposal(proposal: ApplicationProposal): WorkflowProposal {
+  return {
+    id: proposal.id,
+    baseApplicationRevision: proposal.baseApplicationRevision,
+    sourceConversationId: proposal.conversationId ?? undefined,
+    sourceMessageId: proposal.sourceMessageId,
+    sourceLabel: proposal.sourceLabel,
+    status: proposal.status,
+    changes: proposal.changes.map((change) => ({
+      id: change.id,
+      targetType: 'field',
+      targetId: change.fieldId,
+      operation: 'update',
+      severity: change.severity,
+      title: change.fieldLabel,
+      currentValue: change.currentValue ?? undefined,
+      proposedValue: change.proposedValue ?? undefined,
+      editedValue: change.editedValue ?? undefined,
+      reason: change.reason,
+      decision: change.decision,
+      citations: change.citations,
+    })),
+    createdAt: proposal.createdAt,
+  }
 }
 
 function getFieldValue(application: CaseWorkflow, fieldId: string) {
@@ -122,7 +163,7 @@ function parseDependants(value?: string) {
 
 function toVisaCaseInput(application: CaseWorkflow): VisaCaseInput {
   const knownFacts = application.fields.reduce<Record<string, unknown>>((facts, field) => {
-    if (field.status === 'confirmed' && field.value.trim()) {
+    if (isWorkflowFieldComplete(field)) {
       facts[field.id] = field.value.trim()
     }
     return facts
@@ -163,58 +204,6 @@ function isApplicationStage(value?: string): value is CaseWorkflow['stage'] {
   return value === 'exploring' || value === 'preparing' || value === 'needs_review' || value === 'ready' || value === 'submitted'
 }
 
-function reconcileApplicationTemplate(application: CaseWorkflow): CaseWorkflow {
-  const currentTemplate = createWorkflowFromTemplate({
-    route: toRouteInput(application.route),
-    location: toLocationInput(getFieldValue(application, 'application_location')),
-    goal: application.goal,
-  })
-  const templateFieldIds = new Set(currentTemplate.fields.map((field) => field.id))
-  const templateStepIds = new Set(currentTemplate.steps.map((step) => step.id))
-  const templateMaterialIds = new Set(currentTemplate.materials.map((material) => material.id))
-
-  return {
-    ...application,
-    templateId: currentTemplate.templateId,
-    templateVersion: currentTemplate.templateVersion,
-    fields: [
-      ...currentTemplate.fields.map((field) => {
-        const existing = application.fields.find((item) => item.id === field.id)
-        return existing
-          ? {
-              ...field,
-              value: existing.value,
-              status: existing.status,
-              source: existing.source,
-              updatedAt: existing.updatedAt,
-            }
-          : field
-      }),
-      ...application.fields.filter((field) => !templateFieldIds.has(field.id)),
-    ],
-    steps: [
-      ...currentTemplate.steps.map((step) => application.steps.find((item) => item.id === step.id) ?? step),
-      ...application.steps.filter((step) => !templateStepIds.has(step.id)),
-    ],
-    materials: [
-      ...currentTemplate.materials.map((material) => {
-        const existing = application.materials.find((item) => item.id === material.id)
-        return existing
-          ? {
-              ...material,
-              status: existing.status,
-              note: existing.note,
-              source: existing.source,
-              citations: existing.citations,
-              updatedAt: existing.updatedAt,
-            }
-          : material
-      }),
-      ...application.materials.filter((material) => !templateMaterialIds.has(material.id)),
-    ],
-  }
-}
-
 function workflowFromVisaCase(visaCase: VisaCase): CaseWorkflow {
   if (
     visaCase.workflow
@@ -223,7 +212,18 @@ function workflowFromVisaCase(visaCase: VisaCase): CaseWorkflow {
     && Array.isArray(visaCase.workflow.steps)
     && Array.isArray(visaCase.workflow.materials)
   ) {
-    return reconcileApplicationTemplate(visaCase.workflow as unknown as CaseWorkflow)
+    const workflow = visaCase.workflow as unknown as CaseWorkflow
+    return {
+      ...workflow,
+      fields: workflow.fields.map((field) => ({
+        ...field,
+        status: getEffectiveWorkflowFieldStatus(field),
+      })),
+      version: visaCase.applicationVersion,
+      applicationRevision: visaCase.applicationRevision,
+      applicationVersion: visaCase.applicationVersion,
+      proposals: [],
+    }
   }
   const goal = displayValue(visaCase.knownFacts.application_goal) || 'Prepare a UK visa application'
   const workflow = createWorkflowFromTemplate({
@@ -247,7 +247,7 @@ function workflowFromVisaCase(visaCase: VisaCase): CaseWorkflow {
       return {
         ...field,
         value,
-        status: 'uncertain',
+        status: 'confirmed',
         source: 'conversation',
         updatedAt: visaCase.updatedAt,
       }
@@ -262,6 +262,41 @@ function workflowFromVisaCase(visaCase: VisaCase): CaseWorkflow {
       ...workflow.activities,
     ],
     updatedAt: visaCase.updatedAt,
+    version: visaCase.applicationVersion,
+    applicationRevision: visaCase.applicationRevision,
+    applicationVersion: visaCase.applicationVersion,
+  }
+}
+
+async function workflowWithServerProposals(visaCase: VisaCase) {
+  let workflow = workflowFromVisaCase(visaCase)
+  const [proposals, materialFiles] = await Promise.all([
+    fetchApplicationProposals(visaCase.id),
+    fetchApplicationMaterialFiles(visaCase.id),
+  ])
+  const uploadedMaterialIds = new Set(materialFiles.map((file) => file.materialId))
+  const recoveredMaterials = workflow.materials.map((material) =>
+    uploadedMaterialIds.has(material.id) && material.status !== 'ready'
+      ? { ...material, status: 'ready' as const }
+      : material,
+  )
+  const recoveredUploadState = recoveredMaterials.some(
+    (material, index) => material !== workflow.materials[index],
+  )
+
+  if (recoveredUploadState) {
+    workflow = { ...workflow, materials: recoveredMaterials }
+    const recoveredCase = await updateVisaCase(
+      visaCase.id,
+      toVisaCaseInput(workflow),
+    )
+    cacheVisaCase(recoveredCase)
+    workflow = workflowFromVisaCase(recoveredCase)
+  }
+
+  return {
+    ...workflow,
+    proposals: proposals.map(toWorkflowProposal),
   }
 }
 
@@ -269,14 +304,11 @@ function syncErrorMessage(error: unknown) {
   return (error as ApiError)?.message || 'The application could not be synchronized with the development server.'
 }
 
-function nextVersion(application: CaseWorkflow, summary: string, source: 'user_edit' | 'ai_proposal') {
+function withApplicationActivity(application: CaseWorkflow, summary: string, source: 'user_edit' | 'ai_proposal') {
   const now = new Date().toISOString()
-  const version = application.version + 1
   return {
     ...application,
-    version,
     updatedAt: now,
-    versions: [{ version, summary, source, createdAt: now }, ...application.versions],
     activities: [
       { id: crypto.randomUUID(), label: source === 'ai_proposal' ? 'AI changes confirmed' : 'Application updated', detail: summary, createdAt: now },
       ...application.activities,
@@ -294,12 +326,18 @@ export const useApplicationStore = create<ApplicationState>()(
       applicationsError: null,
       syncStatus: 'idle',
       syncError: null,
+      dismissSyncError: () => set({ syncError: null }),
+      dirtyFieldIds: [],
+      formConflicts: [],
+      proposalActionStatus: {},
+      proposalApplyKeys: {},
       createApplication: (input) => enqueueCaseMutation(async () => {
         set({ syncStatus: 'syncing', syncError: null })
         const draft = createWorkflowFromTemplate(input)
         try {
           const visaCase = await createVisaCase(toVisaCaseInput(draft))
-          const application = workflowFromVisaCase(visaCase)
+          cacheVisaCase(visaCase)
+          const application = await workflowWithServerProposals(visaCase)
           set((state) => ({
             application,
             applications: [
@@ -322,11 +360,10 @@ export const useApplicationStore = create<ApplicationState>()(
         const current = get().application
         try {
           if (!current) {
-            const response = await listVisaCases({ status: 'active', limit: 20, offset: 0 })
+            const response = await fetchVisaCaseList({ status: 'active', limit: 100, offset: 0 })
             const visaCase = response.items[0]
-            const cached = visaCase ? get().workflowCache[visaCase.id] : undefined
             set({
-              application: cached ?? (visaCase ? workflowFromVisaCase(visaCase) : undefined),
+              application: visaCase ? await workflowWithServerProposals(visaCase) : undefined,
               applications: response.items,
               syncStatus: 'synced',
               syncError: null,
@@ -336,22 +373,24 @@ export const useApplicationStore = create<ApplicationState>()(
 
           let visaCase: VisaCase
           try {
-            visaCase = await getVisaCase(current.id)
+            visaCase = await fetchVisaCase(current.id)
             if (!visaCase.workflow) {
               visaCase = await updateVisaCase(current.id, toVisaCaseInput(current))
+              cacheVisaCase(visaCase)
             }
           } catch (error) {
             if ((error as ApiError)?.status !== 404) throw error
-            const response = await listVisaCases({ status: 'active', limit: 20, offset: 0 })
+            const response = await fetchVisaCaseList({ status: 'active', limit: 100, offset: 0 })
             const matching = response.items.find((item) => item.title === current.title && item.route === current.route)
               ?? response.items[0]
             visaCase = matching
               ? await updateVisaCase(matching.id, toVisaCaseInput(current))
               : await createVisaCase(toVisaCaseInput(current))
+            cacheVisaCase(visaCase)
           }
 
           set({
-            application: workflowFromVisaCase(visaCase),
+            application: await workflowWithServerProposals(visaCase),
             applications: [
               visaCase,
               ...get().applications.filter((item) => item.id !== visaCase.id),
@@ -366,7 +405,7 @@ export const useApplicationStore = create<ApplicationState>()(
       loadApplications: () => enqueueCaseMutation(async () => {
         set({ isApplicationsLoading: true, applicationsError: null })
         try {
-          const response = await listVisaCases({ status: 'active', limit: 100, offset: 0 })
+          const response = await fetchVisaCaseList({ status: 'active', limit: 100, offset: 0 })
           set({
             applications: response.items,
             isApplicationsLoading: false,
@@ -379,15 +418,17 @@ export const useApplicationStore = create<ApplicationState>()(
           })
         }
       }),
-      switchApplication: (caseId) => enqueueCaseMutation(async () => {
+      switchApplication: async (caseId) => {
+        await get().flushFormData()
+        return enqueueCaseMutation(async () => {
         const state = get()
         if (state.application?.id === caseId) return
 
         set({ isApplicationsLoading: true, applicationsError: null })
         try {
           const visaCase = state.applications.find((item) => item.id === caseId)
-            ?? await getVisaCase(caseId)
-          const target = workflowFromVisaCase(visaCase)
+            ?? await fetchVisaCase(caseId)
+          const target = await workflowWithServerProposals(visaCase)
           const current = state.application
 
           set((latest) => ({
@@ -412,7 +453,8 @@ export const useApplicationStore = create<ApplicationState>()(
             applicationsError: syncErrorMessage(error),
           })
         }
-      }),
+        })
+      },
       startNewApplication: () =>
         set((state) => ({
           application: undefined,
@@ -427,6 +469,7 @@ export const useApplicationStore = create<ApplicationState>()(
         set({ isApplicationsLoading: true, applicationsError: null })
         try {
           await deleteVisaCase(caseId)
+          removeVisaCaseFromCache(caseId)
           const state = get()
           const remaining = state.applications.filter((item) => item.id !== caseId)
           const nextCase = state.application?.id === caseId ? remaining[0] : undefined
@@ -460,8 +503,17 @@ export const useApplicationStore = create<ApplicationState>()(
         set({ syncStatus: 'syncing', syncError: null })
         try {
           const visaCase = await updateVisaCase(application.id, toVisaCaseInput(application))
+          cacheVisaCase(visaCase)
           set((state) => ({
-            application: state.application ? { ...state.application, id: visaCase.id } : undefined,
+            application: state.application
+              ? {
+                  ...state.application,
+                  id: visaCase.id,
+                  version: visaCase.applicationVersion,
+                  applicationRevision: visaCase.applicationRevision,
+                  applicationVersion: visaCase.applicationVersion,
+                }
+              : undefined,
             syncStatus: 'synced',
             syncError: null,
           }))
@@ -469,6 +521,7 @@ export const useApplicationStore = create<ApplicationState>()(
           if ((error as ApiError)?.status === 404) {
             try {
               const visaCase = await createVisaCase(toVisaCaseInput(application))
+              cacheVisaCase(visaCase)
               set((state) => ({
                 application: state.application ? { ...state.application, id: visaCase.id } : undefined,
                 syncStatus: 'synced',
@@ -483,10 +536,58 @@ export const useApplicationStore = create<ApplicationState>()(
           set({ syncStatus: 'error', syncError: syncErrorMessage(error) })
         }
       }),
+      saveApplicationProgress: async () => {
+        if (applicationSyncTimer) {
+          clearTimeout(applicationSyncTimer)
+          applicationSyncTimer = undefined
+        }
+        pendingApplicationSync = undefined
+
+        await get().flushFormData()
+        if (get().syncStatus === 'error') return false
+
+        await get().synchronizeApplication()
+        const saved = get().syncStatus === 'synced'
+        emitTelemetry('application.saved', { status: saved ? 'completed' : 'failed', operation: 'save_progress' })
+        return saved
+      },
+      updateFlowProgress: (steps) => {
+        const application = get().application
+        if (!application) return
+        const current = application.flowProgress?.steps ?? []
+        const unchanged =
+          current.length === steps.length
+          && current.every((item, index) =>
+            item.id === steps[index]?.id
+            && item.title === steps[index]?.title
+            && item.status === steps[index]?.status,
+          )
+        if (unchanged) return
+
+        const previousCompleted = current.filter((step) => step.status === 'completed').length
+        const nextCompleted = steps.filter((step) => step.status === 'completed').length
+        if (nextCompleted > previousCompleted) {
+          emitTelemetry('application.step.completed', { operation: 'next_step', status: 'completed' })
+        }
+
+        set((state) => ({
+          application: state.application
+            ? {
+                ...state.application,
+                flowProgress: {
+                  schemaVersion: 1,
+                  steps,
+                  updatedAt: new Date().toISOString(),
+                },
+              }
+            : undefined,
+        }))
+        scheduleApplicationSync(get)
+      },
       renameApplication: (title) => {
         set((state) => {
           if (!state.application || !title.trim()) return state
-          return { application: nextVersion({ ...state.application, title: title.trim() }, 'Application renamed.', 'user_edit') }
+          return { application: withApplicationActivity({ ...state.application, title: title.trim() }, 'Application renamed.', 'user_edit') }
         })
         scheduleApplicationSync(get)
       },
@@ -494,29 +595,122 @@ export const useApplicationStore = create<ApplicationState>()(
         set((state) => {
           if (!state.application) return state
           const now = new Date().toISOString()
-          const updated = {
-            ...state.application,
-            fields: state.application.fields.map((field) =>
-              field.id === fieldId
-                ? {
-                    ...field,
-                    value,
-                    status: value ? ('confirmed' as const) : ('missing' as const),
-                    source: 'user' as const,
-                    updatedAt: now,
-                  }
-                : field,
-            ),
+          return {
+            application: {
+              ...state.application,
+              fields: state.application.fields.map((field) =>
+                field.id === fieldId
+                  ? {
+                      ...field,
+                      value,
+                      status: value.trim() ? ('confirmed' as const) : ('missing' as const),
+                      source: 'user' as const,
+                      updatedAt: now,
+                    }
+                  : field,
+              ),
+              updatedAt: now,
+            },
+            syncStatus: 'syncing',
+            syncError: null,
+            dirtyFieldIds: state.dirtyFieldIds.includes(fieldId)
+              ? state.dirtyFieldIds
+              : [...state.dirtyFieldIds, fieldId],
+            formConflicts: state.formConflicts.filter((id) => id !== fieldId),
           }
-          return { application: nextVersion(updated, `Updated ${state.application.fields.find((field) => field.id === fieldId)?.label ?? 'application information'}.`, 'user_edit') }
         })
-        scheduleApplicationSync(get)
+        if (formDataSyncTimer) clearTimeout(formDataSyncTimer)
+        formDataSyncTimer = setTimeout(() => {
+          formDataSyncTimer = undefined
+          void get().flushFormData()
+        }, 500)
       },
+      flushFormData: () => enqueueCaseMutation(async () => {
+        if (formDataSyncTimer) {
+          clearTimeout(formDataSyncTimer)
+          formDataSyncTimer = undefined
+        }
+        const state = get()
+        const application = state.application
+        const dirtyFieldIds = [...state.dirtyFieldIds]
+        if (!application || !dirtyFieldIds.length) return
+        const values = Object.fromEntries(
+          dirtyFieldIds.map((fieldId) => [
+            fieldId,
+            application.fields.find((field) => field.id === fieldId)?.value || null,
+          ]),
+        )
+        set({ syncStatus: 'syncing', syncError: null })
+        try {
+          const formData = await updateCaseFormData(application.id, {
+            baseApplicationRevision: application.applicationRevision,
+            values,
+          })
+          set((latest) => {
+            if (!latest.application || latest.application.id !== application.id) return latest
+            const savedIds = dirtyFieldIds.filter((fieldId) => {
+              const currentValue = latest.application?.fields.find((field) => field.id === fieldId)?.value || null
+              return currentValue === values[fieldId]
+            })
+            return {
+              application: {
+                ...latest.application,
+                version: formData.applicationVersion,
+                applicationRevision: formData.applicationRevision,
+                applicationVersion: formData.applicationVersion,
+                templateId: formData.templateId,
+                templateVersion: formData.templateVersion,
+                updatedAt: new Date().toISOString(),
+              },
+              dirtyFieldIds: latest.dirtyFieldIds.filter((id) => !savedIds.includes(id)),
+              formConflicts: latest.formConflicts.filter((id) => !savedIds.includes(id)),
+              syncStatus: 'synced',
+              syncError: null,
+            }
+          })
+        } catch (error) {
+          if ((error as ApiError)?.status === 409) {
+            try {
+              const authoritative = await getCaseFormData(application.id)
+              set((latest) => {
+                if (!latest.application || latest.application.id !== application.id) return latest
+                const dirty = new Set(latest.dirtyFieldIds)
+                return {
+                  application: {
+                    ...latest.application,
+                    version: authoritative.applicationVersion,
+                    applicationRevision: authoritative.applicationRevision,
+                    applicationVersion: authoritative.applicationVersion,
+                    fields: latest.application.fields.map((field) =>
+                      dirty.has(field.id)
+                        ? field
+                        : {
+                            ...field,
+                            value: authoritative.values[field.id] ?? '',
+                          },
+                    ),
+                  },
+                  formConflicts: dirtyFieldIds,
+                  syncStatus: 'error',
+                  syncError: 'The application changed elsewhere. Review the highlighted fields and save again.',
+                }
+              })
+              return
+            } catch {
+              // Keep the local dirty values and report the original conflict.
+            }
+          }
+          set({
+            syncStatus: 'error',
+            syncError: syncErrorMessage(error),
+          })
+        }
+      }),
       updateStepStatus: (stepId, status, blockedReason) => {
         set((state) => {
           if (!state.application) return state
           return {
-            application: nextVersion(
+            application: withApplicationActivity(
               {
                 ...state.application,
                 steps: state.application.steps.map((step) =>
@@ -534,7 +728,7 @@ export const useApplicationStore = create<ApplicationState>()(
         set((state) => {
           if (!state.application) return state
           const nextStep: WorkflowStep = { ...step, id: crypto.randomUUID(), source: 'user', materialIds: [] }
-          return { application: nextVersion({ ...state.application, steps: [...state.application.steps, nextStep] }, `Added step: ${step.title}.`, 'user_edit') }
+          return { application: withApplicationActivity({ ...state.application, steps: [...state.application.steps, nextStep] }, `Added step: ${step.title}.`, 'user_edit') }
         })
         scheduleApplicationSync(get)
       },
@@ -543,7 +737,7 @@ export const useApplicationStore = create<ApplicationState>()(
           if (!state.application) return state
           const now = new Date().toISOString()
           return {
-            application: nextVersion(
+            application: withApplicationActivity(
               {
                 ...state.application,
                 materials: state.application.materials.map((material) =>
@@ -562,7 +756,7 @@ export const useApplicationStore = create<ApplicationState>()(
           if (!state.application) return state
           const now = new Date().toISOString()
           return {
-            application: nextVersion(
+            application: withApplicationActivity(
               {
                 ...state.application,
                 materials: state.application.materials.map((material) =>
@@ -581,7 +775,7 @@ export const useApplicationStore = create<ApplicationState>()(
           if (!state.application) return state
           const now = new Date().toISOString()
           return {
-            application: nextVersion(
+            application: withApplicationActivity(
               {
                 ...state.application,
                 materials: state.application.materials.map((material) =>
@@ -602,7 +796,7 @@ export const useApplicationStore = create<ApplicationState>()(
           if (!state.application) return state
           const now = new Date().toISOString()
           return {
-            application: nextVersion(
+            application: withApplicationActivity(
               {
                 ...state.application,
                 materials: state.application.materials.map((material) =>
@@ -628,126 +822,143 @@ export const useApplicationStore = create<ApplicationState>()(
             citations: [],
             updatedAt: new Date().toISOString(),
           }
-          return { application: nextVersion({ ...state.application, materials: [...state.application.materials, nextMaterial] }, `Added material: ${material.title}.`, 'user_edit') }
+          return { application: withApplicationActivity({ ...state.application, materials: [...state.application.materials, nextMaterial] }, `Added material: ${material.title}.`, 'user_edit') }
         })
         scheduleApplicationSync(get)
       },
-      proposeAssistantFacts: ({ sourceConversationId, sourceMessageId, facts, citations }) => {
+      upsertServerProposal: (serverProposal) => {
         set((state) => {
-          const application = state.application
-          if (!application || application.proposals.some((proposal) => proposal.sourceMessageId === sourceMessageId)) return state
-
-          const changes = Object.entries(facts)
-            .map(([key, rawValue]) => {
-              const fieldId = resolveFieldId(key)
-              const field = application.fields.find((item) => item.id === fieldId)
-              const proposedValue = displayValue(rawValue)
-              if (!field || !proposedValue || field.value === proposedValue) return null
-              return {
-                id: crypto.randomUUID(),
-                targetType: 'field' as const,
-                targetId: field.id,
-                operation: 'update' as const,
-                severity: field.status === 'confirmed' && field.value ? ('conflict' as const) : ('requires_confirmation' as const),
-                title: FACT_LABELS[key] ?? field.label,
-                currentValue: field.value || 'Not provided',
-                proposedValue,
-                reason: 'The assistant extracted this information from the latest conversation.',
-                impact: 'Accepting it may change related steps, materials or the application draft.',
-                decision: 'pending' as const,
-                citations: citations.filter((citation) => citation.url).slice(0, 2).map((citation) => ({ title: citation.title, url: citation.url })),
-              }
-            })
-            .filter((change): change is NonNullable<typeof change> => Boolean(change))
-
-          if (!changes.length) return state
-          const proposal: WorkflowProposal = {
-            id: crypto.randomUUID(),
-            baseWorkflowVersion: application.version,
-            sourceConversationId,
-            sourceMessageId,
-            sourceLabel: 'AI conversation',
-            status: 'pending_review',
-            changes,
-            createdAt: new Date().toISOString(),
-          }
-          return {
-            application: {
-              ...application,
-              proposals: [proposal, ...application.proposals],
-              activities: [
-                { id: crypto.randomUUID(), label: 'AI changes need review', detail: `${changes.length} suggested change${changes.length === 1 ? '' : 's'}.`, createdAt: proposal.createdAt },
-                ...application.activities,
-              ],
-            },
-          }
-        })
-        scheduleApplicationSync(get)
-      },
-      decideProposalChange: (proposalId, changeId, decision, editedValue) => {
-        set((state) => {
-          if (!state.application) return state
+          if (!state.application || state.application.id !== serverProposal.caseId) return state
+          const proposal = toWorkflowProposal(serverProposal)
+          const exists = state.application.proposals.some((item) => item.id === proposal.id)
           return {
             application: {
               ...state.application,
-              proposals: state.application.proposals.map((proposal) => {
-                if (proposal.id !== proposalId) return proposal
-                const changes = proposal.changes.map((change) =>
-                  change.id === changeId ? { ...change, decision, editedValue } : change,
-                )
-                const pending = changes.some((change) => change.decision === 'pending')
-                return { ...proposal, changes, status: pending ? 'partially_reviewed' : proposal.status }
-              }),
+              proposals: exists
+                ? state.application.proposals.map((item) => item.id === proposal.id ? proposal : item)
+                : [proposal, ...state.application.proposals],
             },
           }
         })
-        scheduleApplicationSync(get)
       },
-      applyProposal: (proposalId) => {
-        set((state) => {
-          const application = state.application
-          if (!application) return state
-          const proposal = application.proposals.find((item) => item.id === proposalId)
-          if (!proposal || proposal.baseWorkflowVersion !== application.version || proposal.changes.some((change) => change.decision === 'pending')) return state
-
-          const acceptedChanges = proposal.changes.filter((change) => change.decision === 'accept' || change.decision === 'edited')
-          const now = new Date().toISOString()
-          const updated: CaseWorkflow = {
-            ...application,
-            fields: application.fields.map((field) => {
-              const change = acceptedChanges.find((item) => item.targetType === 'field' && item.targetId === field.id)
-              if (!change) return field
-              return {
-                ...field,
-                value: change.decision === 'edited' ? change.editedValue ?? change.proposedValue ?? '' : change.proposedValue ?? '',
-                status: 'confirmed',
-                source: 'conversation',
+      decideProposalChange: async (proposalId, changeId, decision, editedValue) => {
+        if (decision === 'pending') return
+        set((state) => ({
+          proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'saving' },
+        }))
+        try {
+          const proposal = await decideApplicationProposalChange(proposalId, changeId, {
+            decision,
+            editedValue: decision === 'edited' ? editedValue ?? '' : undefined,
+          })
+          if (proposal.caseId) invalidateApplicationProposals(proposal.caseId)
+          get().upsertServerProposal(proposal)
+          set((state) => ({
+            proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'idle' },
+          }))
+        } catch (error) {
+          set((state) => ({
+            proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'error' },
+            syncError: syncErrorMessage(error),
+          }))
+        }
+      },
+      applyProposal: async (proposalId) => {
+        const proposal = get().application?.proposals.find((item) => item.id === proposalId)
+        if (!proposal) return
+        const caseId = get().application?.id
+        await get().flushFormData()
+        set((state) => ({
+          proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'applying' },
+          syncError: null,
+        }))
+        try {
+          const idempotencyKey =
+            get().proposalApplyKeys[proposalId] ?? crypto.randomUUID()
+          set((state) => ({
+            proposalApplyKeys: {
+              ...state.proposalApplyKeys,
+              [proposalId]: idempotencyKey,
+            },
+          }))
+          const result = await applyApplicationProposal(proposalId, idempotencyKey)
+          if (caseId) invalidateApplicationProposals(caseId)
+          emitTelemetry('application.proposal.reviewed', { proposalAction: 'accepted', status: 'completed' })
+          set((state) => {
+            if (!state.application) return state
+            const now = new Date().toISOString()
+            return {
+              application: {
+                ...state.application,
+                version: result.application.applicationVersion,
+                applicationRevision: result.application.applicationRevision,
+                applicationVersion: result.application.applicationVersion,
+                fields: state.application.fields.map((field) => ({
+                  ...field,
+                  value: result.application.formData[field.id] ?? '',
+                  status: result.application.formData[field.id] ? 'confirmed' : 'missing',
+                  updatedAt: now,
+                })),
+                proposals: state.application.proposals.map((item) =>
+                  item.id === proposalId ? { ...item, status: 'accepted' } : item,
+                ),
                 updatedAt: now,
-              }
-            }),
-            proposals: application.proposals.map((item) =>
-              item.id === proposalId ? { ...item, status: 'accepted' } : item,
-            ),
+              },
+              proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'idle' },
+              dirtyFieldIds: [],
+              formConflicts: [],
+              syncStatus: 'synced',
+            }
+          })
+          if (proposal.sourceConversationId) {
+            useConversationStore.getState().appendMessage(proposal.sourceConversationId, {
+              id: result.receipt.id,
+              role: 'system',
+              text: '',
+              status: 'completed',
+              createdAt: result.receipt.occurredAt,
+              applicationAction: result.receipt,
+            })
           }
-          return { application: nextVersion(updated, `Confirmed ${acceptedChanges.length} AI-suggested change${acceptedChanges.length === 1 ? '' : 's'}.`, 'ai_proposal') }
-        })
-        scheduleApplicationSync(get)
+        } catch (error) {
+          const code = (error as ApiError)?.code
+          set((state) => ({
+            application: state.application
+              ? {
+                  ...state.application,
+                  proposals: state.application.proposals.map((item) =>
+                    item.id === proposalId
+                      ? {
+                          ...item,
+                          status: code === 'proposal_stale' ? 'stale' : code === 'proposal_conflict' ? 'conflicted' : item.status,
+                        }
+                      : item,
+                  ),
+                }
+              : undefined,
+            proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'error' },
+            syncError: `${syncErrorMessage(error)} No changes were applied.`,
+          }))
+        }
       },
-      rejectProposal: (proposalId) => {
-        set((state) => {
-          if (!state.application) return state
-          return {
-            application: {
-              ...state.application,
-              proposals: state.application.proposals.map((proposal) =>
-                proposal.id === proposalId
-                  ? { ...proposal, status: 'rejected', changes: proposal.changes.map((change) => ({ ...change, decision: 'reject' })) }
-                  : proposal,
-              ),
-            },
-          }
-        })
-        scheduleApplicationSync(get)
+      rejectProposal: async (proposalId) => {
+        set((state) => ({
+          proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'saving' },
+        }))
+        try {
+          const proposal = await rejectApplicationProposal(proposalId)
+          if (proposal.caseId) invalidateApplicationProposals(proposal.caseId)
+          emitTelemetry('application.proposal.reviewed', { proposalAction: 'rejected', status: 'completed' })
+          get().upsertServerProposal(proposal)
+          set((state) => ({
+            proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'idle' },
+          }))
+        } catch (error) {
+          set((state) => ({
+            proposalActionStatus: { ...state.proposalActionStatus, [proposalId]: 'error' },
+            syncError: `${syncErrorMessage(error)} No changes were applied.`,
+          }))
+        }
       },
     }),
     {
@@ -756,17 +967,25 @@ export const useApplicationStore = create<ApplicationState>()(
       partialize: (state) => ({
         application: state.application,
         workflowCache: state.workflowCache,
+        proposalApplyKeys: state.proposalApplyKeys,
       }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<ApplicationState>
         const workflowCache = Object.fromEntries(
           Object.entries(persisted.workflowCache ?? {}).map(([caseId, workflow]) => [
             caseId,
-            reconcileApplicationTemplate(workflow),
+            workflow,
           ]),
         )
         const application = persisted.application
-          ? reconcileApplicationTemplate(persisted.application)
+          ? {
+              ...persisted.application,
+              applicationRevision:
+                persisted.application.applicationRevision ?? persisted.application.version ?? 1,
+              applicationVersion:
+                persisted.application.applicationVersion ?? persisted.application.version ?? 1,
+              proposals: [],
+            }
           : currentState.application
         return {
           ...currentState,

@@ -62,11 +62,7 @@ export class ApplicationFilesController {
     @Param('caseId') caseId: string,
     @Param('materialId') materialId: string,
   ) {
-    return this.applicationFilesService.listFiles(
-      user.id,
-      caseId,
-      materialId,
-    );
+    return this.applicationFilesService.listFiles(user.id, caseId, materialId);
   }
 
   @Get('materials/:materialId/files/:fileId')
@@ -145,9 +141,7 @@ export class ApplicationFilesController {
     );
     response.setHeader(
       'Content-Type',
-      result.export.format === 'pdf'
-        ? 'application/pdf'
-        : 'application/zip',
+      result.export.format === 'pdf' ? 'application/pdf' : 'application/zip',
     );
     response.setHeader(
       'Content-Disposition',

@@ -1,4 +1,5 @@
 import type { CaseWorkflow, CreateApplicationInput, WorkflowField, WorkflowMaterial, WorkflowStep } from './types'
+import { APPLICATION_TEMPLATE_IDENTITIES } from '@ukimmigrationcompass/application-domain'
 
 const ROUTES = {
   student: { label: 'Student visa', slug: 'student-visas' },
@@ -516,6 +517,7 @@ function baseSteps(): WorkflowStep[] {
 export function createWorkflowFromTemplate(input: CreateApplicationInput): CaseWorkflow {
   const route = ROUTES[input.route]
   const now = new Date().toISOString()
+  const templateIdentity = APPLICATION_TEMPLATE_IDENTITIES[input.route]
   return {
     id: crypto.randomUUID(),
     title: `My ${route.label} application`,
@@ -524,8 +526,10 @@ export function createWorkflowFromTemplate(input: CreateApplicationInput): CaseW
     goal: input.goal,
     stage: 'preparing',
     version: 1,
-    templateId: `${input.route}-application-template`,
-    templateVersion: input.route === 'student' || input.route === 'visitor' ? 3 : 2,
+    applicationRevision: 1,
+    applicationVersion: 1,
+    templateId: templateIdentity.id,
+    templateVersion: templateIdentity.version,
     fields: baseFields(input),
     steps: baseSteps(),
     materials: baseMaterials(input),

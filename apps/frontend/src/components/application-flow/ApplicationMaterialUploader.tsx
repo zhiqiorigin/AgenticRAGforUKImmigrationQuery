@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import {
   deleteApplicationMaterialFile,
   downloadApplicationMaterialFile,
-  listApplicationMaterialFiles,
   saveBlob,
   uploadApplicationMaterialFiles,
   type ApplicationMaterialFileRecord,
 } from '../../api/endpoints/application-files.api'
 import type { ApiError } from '../../api/axiosClient'
+import { fetchApplicationMaterialFiles, invalidateApplicationMaterialFiles } from '../../api/applicationQueries'
 import {
   ApplicationMaterialPreviewDialog,
   type LocalMaterialPreview,
@@ -57,8 +57,16 @@ export function ApplicationMaterialUploader({
     const controller = new AbortController()
     setIsLoading(true)
     setError(null)
-    void listApplicationMaterialFiles(caseId, material.id, controller.signal)
-      .then(setFiles)
+    void fetchApplicationMaterialFiles(caseId, material.id)
+      .then((storedFiles) => {
+        setFiles(storedFiles)
+        if (storedFiles.length && material.status !== 'ready') {
+          onFileSelect(
+            material.id,
+            storedFiles.map((file) => file.originalName).join('、'),
+          )
+        }
+      })
       .catch((requestError: unknown) => {
         if ((requestError as ApiError)?.code !== 'ERR_CANCELED') {
           setError(fileErrorMessage(requestError))
@@ -67,7 +75,11 @@ export function ApplicationMaterialUploader({
       .finally(() => setIsLoading(false))
 
     return () => controller.abort()
-  }, [caseId, material.id])
+    // material.status is read inside the effect but only used to decide whether
+    // to call onFileSelect; adding onFileSelect as a dep would re-fetch on every
+    // render when the parent passes an inline function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [caseId, material.id, material.status])
 
   useEffect(() => () => {
     previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
@@ -90,6 +102,7 @@ export function ApplicationMaterialUploader({
         selected,
         setUploadProgress,
       )
+      invalidateApplicationMaterialFiles(caseId, material.id)
       const nextFiles = [...uploaded, ...files]
       setFiles(nextFiles)
       onFileSelect(material.id, nextFiles.map((file) => file.originalName).join('、'))
@@ -148,6 +161,7 @@ export function ApplicationMaterialUploader({
     setError(null)
     try {
       await deleteApplicationMaterialFile(caseId, material.id, file.id)
+      invalidateApplicationMaterialFiles(caseId, material.id)
       const remainingFiles = files.filter((item) => item.id !== file.id)
       setFiles(remainingFiles)
       if (!remainingFiles.length) {

@@ -5,6 +5,7 @@ import type {
 } from '../../features/application/workflow-schema'
 import type {
   CaseWorkflow,
+  ApplicationFlowProgressStep,
   WorkflowField,
   WorkflowMaterial,
   WorkflowMaterialStatus,
@@ -19,6 +20,8 @@ export type ApplicationFlowRendererProps = {
   onMaterialFileSelect: (materialId: string, fileName: string) => void
   onMaterialFilesCleared: (materialId: string) => void
   onStepStatusChange: (stepId: string, status: 'completed') => void
+  onSaveProgress: () => Promise<boolean>
+  onFlowProgressChange: (steps: ApplicationFlowProgressStep[]) => void
   onOpenProposals: () => void
   onOpenOfficialGuidance: () => void
 }

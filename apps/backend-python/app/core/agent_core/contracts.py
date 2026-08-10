@@ -34,6 +34,16 @@ class RunBudget(BaseModel):
     deadline_seconds: float = Field(default=90, gt=0, le=300)
 
 
+class AgentImageAttachment(BaseModel):
+    id: str
+    name: str
+    media_type: Literal["image/jpeg", "image/png", "image/webp"]
+    data_url: str
+    size: int
+    width: int | None = None
+    height: int | None = None
+
+
 class AgentRunRequest(BaseModel):
     question: str = Field(min_length=1, max_length=5000)
     knowledge_base_id: str | None = None
@@ -44,6 +54,8 @@ class AgentRunRequest(BaseModel):
     known_facts: dict[str, Any] = Field(default_factory=dict)
     prior_intent: str | None = None
     additional_instructions: str | None = None
+    application_context: dict[str, Any] | None = None
+    image_attachments: list[AgentImageAttachment] = Field(default_factory=list, max_length=4)
     run_id: str = Field(default_factory=lambda: str(uuid4()))
     budget: RunBudget = Field(default_factory=RunBudget)
 
@@ -53,6 +65,16 @@ class RouteDecision(BaseModel):
     handler_id: str
     reason_code: str
     workflow_id: str | None = None
+
+
+class WorkflowOutcome(BaseModel):
+    """The only business-level handoff returned by a workflow node."""
+
+    workflow: Literal["policy", "application", "general_qa", "clarify"]
+    status: Literal["completed", "needs_user_input", "needs_human_review", "blocked"]
+    answer_draft: str
+    fallback_reason: str | None = None
+    proposal_allowed: bool = False
 
 
 class AnswerPoint(BaseModel):
@@ -156,3 +178,8 @@ class AgentRunResult(BaseModel):
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     retrieval_traces: list[dict[str, Any]] = Field(default_factory=list)
     started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    application_proposal_draft: dict[str, Any] | None = None
+    selected_application_case_ref: str | None = None
+    application_task_mode: str | None = None
+    application_case_selection: dict[str, Any] | None = None
+    workflow_outcome: WorkflowOutcome | None = None

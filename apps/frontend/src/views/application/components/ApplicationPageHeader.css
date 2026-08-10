@@ -1,0 +1,97 @@
+.application-page .workspace-page-header.application-header {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  height: 64px;
+  min-height: 64px;
+  gap: 12px;
+  padding: 0 18px;
+  border-bottom: 0 !important;
+  background: #f5f8fc !important;
+  box-shadow: none;
+  backdrop-filter: none !important;
+}
+
+.application-page .application-title-row {
+  gap: 10px;
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.application-page .application-title-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #d9e8f8;
+  border-radius: 11px;
+  background: #f5f9ff;
+  color: #1267df;
+}
+
+.application-page .application-title-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.application-page .application-title-row h1 {
+  font-size: clamp(18px, 1.25vw, 20px);
+  font-weight: 720;
+  letter-spacing: -0.035em;
+}
+
+.application-page .application-title-row > button {
+  min-height: 32px;
+  padding: 0 11px;
+  background: rgba(248, 251, 255, 0.94);
+  font-size: 12px;
+}
+
+.application-page .application-header-divider {
+  width: 1px;
+  height: 24px;
+  flex: 0 0 auto;
+  background: #d9e3ee;
+}
+
+.application-page .application-header-meta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin: 0 !important;
+  font-size: 12px;
+}
+
+.application-page .application-header .application-tabs {
+  padding: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.application-page .application-header .application-tabs button {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 12px;
+}
+
+.application-page .application-header .page-header-actions button {
+  min-height: 36px;
+  padding: 0 15px;
+  font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .application-page .workspace-page-header.application-header {
+    grid-template-columns: minmax(280px, 1fr) auto;
+  }
+
+  .application-page .application-header .application-tabs { display: none; }
+
+  .application-page .application-header-divider,
+  .application-page .application-header-meta { display: none; }
+}

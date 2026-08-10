@@ -41,6 +41,7 @@ logs/
 .env
 .env.*
 !.env.example
+!.env.docker
 
 # ======================================
 # OS / Editor
@@ -91,6 +92,8 @@ apps/backend/node_modules/
 
 
 apps/backend/uploads/
+# BFF runtime uploads, generated exports, and chat image files (may contain PII)
+apps/backend-bff/data/
 # ======================================
 # Optional: frontend specific
 # ======================================
@@ -107,3 +110,9 @@ docs/research/
 outputs/
 /test.js
 /tmp_llm_survey_extract.txt
+
+# Claude Code personal settings (skills and agents are shared)
+.claude/settings.local.json
+.claude/scheduled_tasks.json
+
+interview/

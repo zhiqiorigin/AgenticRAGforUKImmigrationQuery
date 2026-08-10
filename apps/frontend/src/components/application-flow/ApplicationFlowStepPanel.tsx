@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ApplicationFlowStepConfig } from '../../features/application/workflow-schema'
+import { isWorkflowFieldComplete } from '../../features/application/types'
 import { ApplicationFieldEditor } from './ApplicationFieldEditor'
 import {
   ApplicationOfficialGuidanceAction,
@@ -12,6 +13,7 @@ import type {
   ResolvedFlowField,
   ResolvedFlowMaterial,
 } from './types'
+import './ApplicationFlowStepPanel.css'
 
 type ApplicationFlowStepPanelProps = {
   caseId: string
@@ -38,7 +40,7 @@ type ApplicationFlowStepPanelProps = {
   onOpenProposals: ApplicationFlowRendererProps['onOpenProposals']
   onOpenOfficialGuidance: ApplicationFlowRendererProps['onOpenOfficialGuidance']
   onPrevious: () => void
-  onNext: () => void
+  onNext: () => Promise<boolean>
 }
 
 export function ApplicationFlowStepPanel({
@@ -70,8 +72,10 @@ export function ApplicationFlowStepPanel({
 }: ApplicationFlowStepPanelProps) {
   const stageRef = useRef<HTMLElement>(null)
   const [advanceAttempted, setAdvanceAttempted] = useState(false)
+  const [isSavingProgress, setIsSavingProgress] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
   const missingFields = fields.filter(({ field, required }) =>
-    required && (field.status !== 'confirmed' || !field.value.trim()),
+    required && !isWorkflowFieldComplete(field),
   )
   const missingMaterials = materials.filter(({ material, required }) =>
     required
@@ -111,9 +115,18 @@ export function ApplicationFlowStepPanel({
     }, 250)
   }
 
-  const handleNextAttempt = () => {
+  const handleNextAttempt = async () => {
     if (canGoForward) {
-      onNext()
+      setIsSavingProgress(true)
+      setSaveFailed(false)
+      try {
+        const saved = await onNext()
+        setSaveFailed(!saved)
+      } catch {
+        setSaveFailed(true)
+      } finally {
+        setIsSavingProgress(false)
+      }
       return
     }
     if (!hasNextStep) return
@@ -125,15 +138,19 @@ export function ApplicationFlowStepPanel({
     missingFields.length ? `${missingFields.length} 项必填信息` : '',
     missingMaterials.length ? `${missingMaterials.length} 项必需材料` : '',
   ].filter(Boolean)
-  const statusMessage = complete
-    ? hasNextStep
+  const statusMessage = isSavingProgress
+    ? '正在保存当前申请进度…'
+    : saveFailed
+      ? '保存失败，已停留在当前步骤。请检查页面顶部提示后重试。'
+      : complete
+        ? hasNextStep
       ? '本步骤已经完成，可以继续'
       : '申请准备流程已完成，可导出准备包或前往 GOV.UK'
-    : missingParts.length
-      ? `${advanceAttempted ? '尚未完成：' : '还需完成：'}${missingParts.join('、')}${advanceAttempted ? '。已定位第一项' : '；点击“下一步”查看'}`
-      : advanceAttempted
-        ? '请先完成本步骤中的确认操作'
-        : '完成本步骤中的确认操作后继续'
+        : missingParts.length
+          ? `${advanceAttempted ? '尚未完成：' : '还需完成：'}${missingParts.join('、')}${advanceAttempted ? '。已定位第一项' : '；点击“下一步”查看'}`
+          : advanceAttempted
+            ? '请先完成本步骤中的确认操作'
+            : '完成本步骤中的确认操作后继续'
 
   return (
     <section
@@ -167,7 +184,7 @@ export function ApplicationFlowStepPanel({
                 <h3>申请信息</h3>
               </div>
               <strong>
-                {fields.filter(({ field }) => field.status === 'confirmed').length}/{fields.length}
+                {fields.filter(({ field }) => isWorkflowFieldComplete(field)).length}/{fields.length}
               </strong>
             </div>
             <div className="field-list">
@@ -246,6 +263,8 @@ export function ApplicationFlowStepPanel({
         canGoForward={canGoForward}
         statusMessage={statusMessage}
         showMissingStatus={advanceAttempted && !complete}
+        isSaving={isSavingProgress}
+        saveFailed={saveFailed}
         onPrevious={onPrevious}
         onNextAttempt={handleNextAttempt}
       />

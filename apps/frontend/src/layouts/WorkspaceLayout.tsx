@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useNavigation } from 'react-router-dom'
 import { ukvisacompassLogoMark } from '../assets'
 import { Sidebar } from './Sidebar'
 import { useApplicationStore } from '../store/useApplicationStore'
 import { useTranslation } from '../i18n/useTranslation'
+import { NetworkErrorToast } from '../components/feedback/NetworkErrorToast'
+import { ContentSkeleton } from '../components/feedback/ContentSkeleton'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'ukvisacompass.workspace.sidebar-collapsed'
 
@@ -16,6 +18,7 @@ export type WorkspaceOutletContext = {
 export function WorkspaceLayout() {
   const { locale } = useTranslation()
   const location = useLocation()
+  const navigation = useNavigation()
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
   const [conversationDrawerPath, setConversationDrawerPath] = useState<string | null>(null)
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(() => {
@@ -25,6 +28,7 @@ export function WorkspaceLayout() {
   const initializeApplication = useApplicationStore((state) => state.initializeApplication)
   const syncError = useApplicationStore((state) => state.syncError)
   const syncStatus = useApplicationStore((state) => state.syncStatus)
+  const dismissSyncError = useApplicationStore((state) => state.dismissSyncError)
 
   useEffect(() => {
     void initializeApplication()
@@ -35,11 +39,12 @@ export function WorkspaceLayout() {
   }, [isDesktopSidebarCollapsed])
 
   const isAssistantRoute = location.pathname.startsWith('/workspace/assistant')
+  const isOverviewRoute = location.pathname === '/workspace/overview'
   const isConversationDrawerOpen = conversationDrawerPath === location.pathname
   const isChinese = locale === 'zh-CN'
 
   return (
-    <main className={`app-shell${isMobileSidebarOpen ? ' mobile-sidebar-open' : ''}${isDesktopSidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
+    <main className={`app-shell${isMobileSidebarOpen ? ' mobile-sidebar-open' : ''}${isDesktopSidebarCollapsed ? ' sidebar-collapsed' : ''}${isOverviewRoute ? ' overview-shell' : ''}`}>
       <header className="workspace-mobile-bar">
         <button
           className="mobile-menu-button"
@@ -82,18 +87,19 @@ export function WorkspaceLayout() {
       <section className="conversation-panel" aria-label="UK visa assistant">
         <div className="main-content">
           {syncError ? (
-            <div className="application-sync-banner" role="alert">
-              <span>{syncError}</span>
-              <button type="button" onClick={() => void initializeApplication()} disabled={syncStatus === 'syncing'}>
-                {syncStatus === 'syncing' ? 'Retrying...' : 'Retry'}
-              </button>
-            </div>
+            <NetworkErrorToast
+              message={syncError}
+              isRetrying={syncStatus === 'syncing'}
+              onRetry={() => void initializeApplication()}
+              onDismiss={dismissSyncError}
+            />
           ) : null}
           <Outlet context={{
             isConversationDrawerOpen,
             openConversationDrawer: () => setConversationDrawerPath(location.pathname),
             closeConversationDrawer: () => setConversationDrawerPath(null),
           } satisfies WorkspaceOutletContext} />
+          {navigation.state === 'loading' ? <div className="route-loading-overlay"><ContentSkeleton variant="route" label="Loading workspace page" /></div> : null}
         </div>
       </section>
     </main>

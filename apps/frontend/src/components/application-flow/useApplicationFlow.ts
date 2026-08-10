@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { evaluateApplicationFlowConditions } from '../../features/application/workflow-schema'
 import type { ApplicationFlowTemplate } from '../../features/application/workflow-schema'
-import type { CaseWorkflow } from '../../features/application/types'
+import {
+  type ApplicationFlowProgressStep,
+  isWorkflowFieldComplete,
+  isActionableWorkflowProposal,
+  type CaseWorkflow,
+} from '../../features/application/types'
 import {
   areFlowStepDependenciesComplete,
   getApplicationFieldValues,
@@ -27,6 +32,7 @@ type ApplicationFlowViewModel = {
   pendingProposals: number
   selectedComplete: boolean
   canGoForward: boolean
+  progressSteps: ApplicationFlowProgressStep[]
   selectStep: (stepId: string) => void
   openFirstMissingField: () => void
   openFirstMissingMaterial: () => void
@@ -61,10 +67,14 @@ export function useApplicationFlow(
     availableStepIds.has(step.id) && !completedStepIds.has(step.id),
   )?.id ?? applicableSteps.at(-1)?.id ?? ''
   const [selectedStepId, setSelectedStepId] = useState(resumeStepId)
+  const prevResumeStepIdRef = useRef(resumeStepId)
 
-  useEffect(() => {
+  // When the application or template identity changes, reset to the new
+  // resume step. Render-phase sync avoids the need for an effect.
+  if (prevResumeStepIdRef.current !== resumeStepId) {
+    prevResumeStepIdRef.current = resumeStepId
     setSelectedStepId(resumeStepId)
-  }, [application.id, template.id])
+  }
 
   const selectedIndex = Math.max(
     0,
@@ -119,8 +129,9 @@ export function useApplicationFlow(
       .filter((material) => isFlowMaterialRequired(material, values)),
   )
   const missingRequiredFields = requiredFields.filter((config) =>
-    application.fields.find((field) => field.id === config.fieldId)?.status
-      !== 'confirmed',
+    !application.fields.some((field) =>
+      field.id === config.fieldId && isWorkflowFieldComplete(field),
+    ),
   ).length
   const missingRequiredMaterials = requiredMaterials.filter((config) => {
     const status = application.materials.find(
@@ -128,20 +139,34 @@ export function useApplicationFlow(
     )?.status
     return status !== 'ready' && status !== 'not_applicable'
   }).length
-  const pendingProposals = application.proposals.filter((proposal) =>
-    proposal.status === 'pending_review'
-    || proposal.status === 'partially_reviewed',
+  const pendingProposals = application.proposals.filter(
+    isActionableWorkflowProposal,
   ).length
 
   const selectedComplete = completedStepIds.has(selectedStep.id)
   const nextStep = applicableSteps[selectedIndex + 1]
+  const firstIncompleteStepId = applicableSteps.find(
+    (step) => !completedStepIds.has(step.id) && availableStepIds.has(step.id),
+  )?.id
+  const progressSteps: ApplicationFlowProgressStep[] = applicableSteps.map((step) => ({
+    id: step.id,
+    title: step.title,
+    status: completedStepIds.has(step.id)
+      ? 'completed'
+      : !availableStepIds.has(step.id)
+        ? 'blocked'
+        : step.id === firstIncompleteStepId
+          ? 'in_progress'
+          : 'not_started',
+  }))
 
   const openFirstMissingField = () => {
     const step = applicableSteps.find((item) =>
       getVisibleFlowFields(item, values).some((config) =>
         isFlowFieldRequired(config, values)
-        && application.fields.find((field) => field.id === config.fieldId)?.status
-          !== 'confirmed',
+        && !application.fields.some((field) =>
+          field.id === config.fieldId && isWorkflowFieldComplete(field),
+        ),
       ),
     )
     if (step) setSelectedStepId(step.id)
@@ -178,6 +203,7 @@ export function useApplicationFlow(
       && selectedComplete
       && availableStepIds.has(nextStep.id),
     ),
+    progressSteps,
     selectStep: setSelectedStepId,
     openFirstMissingField,
     openFirstMissingMaterial,

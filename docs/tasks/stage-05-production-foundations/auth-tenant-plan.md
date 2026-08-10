@@ -1,5 +1,8 @@
 # Stage 05 Authentication and Tenant Isolation Plan
 
+Status: Deferred to Stage 05 Round 3. Do not start these workstreams during the
+active observability and monitoring round.
+
 ## Approach
 
 Implement one provider-neutral authentication and ownership boundary first,

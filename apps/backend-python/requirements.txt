@@ -20,6 +20,8 @@ langchain-ollama>=0.2.2
 langchain-community>=0.3.15
 langchain-text-splitters>=0.3.4
 langgraph>=1.0,<2.0
+langgraph-checkpoint-postgres
+psycopg[binary,pool]>=3.2.0
 ragas>=0.4.0
 datasets>=2.21.0
 sentence-transformers>=5.0.0,<6.0.0
@@ -34,6 +36,11 @@ pymongo>=4.6.0
 # Utilities
 python-dotenv>=1.0.1
 aiofiles>=24.1.0
+redis>=5.0.0,<7.0.0
+opentelemetry-api>=1.29.0
+opentelemetry-sdk>=1.29.0
+opentelemetry-exporter-otlp-proto-http>=1.29.0
+opentelemetry-instrumentation-fastapi>=0.50b0
 
 # Development
 pytest>=8.3.4

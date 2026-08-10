@@ -1,7 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { getPolicyGraph, getPolicyPage, listPolicyPages, type ApiError } from '../../api'
+import { type ApiError } from '../../api'
+import { fetchPolicyGraph, fetchPolicyPage, fetchPolicyPageList } from '../../api/applicationQueries'
 import type { PolicyGraph, PolicyPage } from '../../types/api'
+import { useTranslation } from '../../i18n/useTranslation'
+import { ContentSkeleton } from '../../components/feedback/ContentSkeleton'
 import {
   PolicyDocumentContent,
   type PolicyDocumentOrigin,
@@ -9,9 +12,10 @@ import {
 
 type PolicyViewMode = 'hierarchy' | 'graph'
 
-const PolicyGraphCanvas = lazy(() => import('../../features/policy-graph').then((module) => ({
+const loadPolicyGraphCanvas = () => import('../../features/policy-graph').then((module) => ({
   default: module.PolicyGraphCanvas,
-})))
+}))
+const PolicyGraphCanvas = lazy(loadPolicyGraphCanvas)
 
 const POLICY_CATEGORIES = [
   { slug: 'what-you-need-to-do', label: 'What you need to do', copy: 'Check visas, ETA, eVisa, status and practical immigration actions.' },
@@ -32,13 +36,30 @@ function categoryLabel(slug?: string | null) {
   return POLICY_CATEGORIES.find((category) => category.slug === slug)?.label ?? slug ?? 'GOV.UK policy'
 }
 
+function scheduleBackgroundTask(callback: () => void) {
+  window.requestAnimationFrame(() => {
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (task: () => void, options?: { timeout: number }) => number
+    }
+    if (idleWindow.requestIdleCallback) {
+      idleWindow.requestIdleCallback(callback, { timeout: 1200 })
+      return
+    }
+    window.setTimeout(callback, 120)
+  })
+}
+
 export function PolicyLibraryView() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [pages, setPages] = useState<PolicyPage[]>([])
   const [selectedPage, setSelectedPage] = useState<PolicyPage | null>(null)
   const [graph, setGraph] = useState<PolicyGraph | null>(null)
   const [search, setSearch] = useState('')
-  const [isLoading, setIsLoading] = useState(true)
+  const [isGraphLoading, setIsGraphLoading] = useState(true)
+  const [isListLoading, setIsListLoading] = useState(false)
+  const [graphError, setGraphError] = useState<string | null>(null)
+  const [listError, setListError] = useState<string | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [graphDetailOrigin, setGraphDetailOrigin] = useState<PolicyDocumentOrigin | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -48,6 +69,7 @@ export function PolicyLibraryView() {
   const requestedView = searchParams.get('view')
   const view: PolicyViewMode = requestedView === 'hierarchy' ? 'hierarchy' : 'graph'
   const isNavigatorHome = !category && !pageId
+  const isPolicyListPending = isGraphLoading || isListLoading
 
   const updateQuery = useCallback((next: { category?: string | null; pageId?: string | null; view?: PolicyViewMode }) => {
     const params = new URLSearchParams(searchParams)
@@ -55,31 +77,47 @@ export function PolicyLibraryView() {
     setSearchParams(params)
   }, [searchParams, setSearchParams])
 
-  const loadPolicies = useCallback(async (signal?: AbortSignal) => {
-    setIsLoading(true)
-    setError(null)
+  const loadPolicyLists = useCallback(async (signal?: AbortSignal) => {
+    setIsListLoading(true)
+    setListError(null)
     try {
-      const [firstPageList, graphData] = await Promise.all([
-        listPolicyPages({ limit: 100, offset: 0, signal }),
-        getPolicyGraph(signal),
-      ])
+      const firstPageList = await fetchPolicyPageList({ limit: 100, offset: 0 })
+      if (signal?.aborted) return
+      setPages(firstPageList.items)
       const remainingOffsets = Array.from(
         { length: Math.max(0, Math.ceil(firstPageList.total / 100) - 1) },
         (_, index) => (index + 1) * 100,
       )
       const remainingPageLists = await Promise.all(
-        remainingOffsets.map((offset) => listPolicyPages({ limit: 100, offset, signal })),
+        remainingOffsets.map((offset) => fetchPolicyPageList({ limit: 100, offset })),
       )
       if (signal?.aborted) return
       setPages([firstPageList, ...remainingPageLists].flatMap((pageList) => pageList.items))
-      setGraph(graphData)
     } catch (cause) {
       if (signal?.aborted) return
-      setError((cause as ApiError).message ?? 'Policy pages are temporarily unavailable.')
+      setListError((cause as ApiError).message ?? 'Policy pages are temporarily unavailable.')
     } finally {
-      if (!signal?.aborted) setIsLoading(false)
+      if (!signal?.aborted) setIsListLoading(false)
     }
   }, [])
+
+  const loadPolicies = useCallback(async (signal?: AbortSignal) => {
+    setIsGraphLoading(true)
+    setGraphError(null)
+    setError(null)
+    try {
+      const [graphData] = await Promise.all([fetchPolicyGraph(), loadPolicyGraphCanvas()])
+      if (!signal?.aborted) setGraph(graphData)
+    } catch (cause) {
+      if (!signal?.aborted) setGraphError((cause as ApiError).message ?? 'The policy graph is temporarily unavailable.')
+    } finally {
+      if (!signal?.aborted) {
+        setIsGraphLoading(false)
+        setIsListLoading(true)
+        scheduleBackgroundTask(() => void loadPolicyLists(signal))
+      }
+    }
+  }, [loadPolicyLists])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -95,7 +133,7 @@ export function PolicyLibraryView() {
     }
     setSelectedPage(null)
     setDetailLoading(true)
-    void getPolicyPage(pageId, controller.signal)
+    void fetchPolicyPage(pageId)
       .then((page) => {
         if (controller.signal.aborted) return
         setSelectedPage(page)
@@ -135,10 +173,8 @@ export function PolicyLibraryView() {
       return
     }
     const page = pages.find((candidate) => candidate.id === selectedPageId)
-    if (page) {
-      setGraphDetailOrigin(origin ?? null)
-      updateQuery({ category: (page.category ?? category) || null, pageId: page.id })
-    }
+    setGraphDetailOrigin(origin ?? null)
+    updateQuery({ category: (page?.category ?? category) || null, pageId: selectedPageId })
   }
   const switchView = (nextView: PolicyViewMode) => {
     setGraphDetailOrigin(null)
@@ -154,25 +190,26 @@ export function PolicyLibraryView() {
       <header className="workspace-page-header policy-page-header">
         <div className="policy-page-tools">
           <div className="policy-search-wrap">
-            <label><span className="sr-only">Search immigration policy</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search policies" /></label>
+            <label><span className="sr-only">{t('policy.searchLabel')}</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('policy.searchPlaceholder')} /></label>
             {normalizedSearch ? (
-              <div className="policy-search-results" role="listbox" aria-label="Policy search results">
+              <div className="policy-search-results" role="listbox" aria-label={t('policy.searchResults')}>
                 {searchResults.map((page) => <button type="button" role="option" key={page.id} onClick={() => { choosePage(page); setSearch('') }}><strong>{page.title}</strong><span>{categoryLabel(page.category)}{page.subcategory ? ` › ${page.subcategory}` : ''}</span></button>)}
-                {!searchResults.length && !isLoading ? <div><strong>No matching policy pages</strong><p>Try a broader phrase, or ask the AI assistant to help identify the topic.</p></div> : null}
+                {!searchResults.length && !isPolicyListPending ? <div><strong>No matching policy pages</strong><p>Try a broader phrase, or ask the AI assistant to help identify the topic.</p></div> : null}
               </div>
             ) : null}
           </div>
-          <div className="segmented-actions" aria-label="Policy navigator view">
-            <button type="button" aria-pressed={view === 'graph'} data-active={view === 'graph'} onClick={() => switchView('graph')}>Graph</button>
-            <button type="button" aria-pressed={view === 'hierarchy'} data-active={view === 'hierarchy'} onClick={() => switchView('hierarchy')}>Hierarchy</button>
+          <div className="segmented-actions" aria-label={t('nav.policy')}>
+            <button type="button" aria-pressed={view === 'graph'} data-active={view === 'graph'} onClick={() => switchView('graph')}>{t('policy.graph')}</button>
+            <button type="button" aria-pressed={view === 'hierarchy'} data-active={view === 'hierarchy'} onClick={() => switchView('hierarchy')}>{t('policy.hierarchy')}</button>
           </div>
         </div>
       </header>
       <main className={`policy-navigator-content policy-navigator-content--${view}${isNavigatorHome ? ' policy-navigator-content--home' : ''}`}>
-        {error ? <div className="page-error"><strong>Policy content could not be fully loaded</strong><p>{error}</p><button type="button" className="secondary-action" onClick={() => void loadPolicies()}>Try again</button></div> : null}
+        {error || graphError || listError ? <div className="page-error"><strong>Policy content could not be fully loaded</strong><p>{error ?? graphError ?? listError}</p><button type="button" className="secondary-action" onClick={() => void loadPolicies()}>Try again</button></div> : null}
         {view === 'graph' ? (
           <>
             <div className="policy-home-view policy-home-view--graph">
+              {!graph ? <ContentSkeleton variant="graph" label={isGraphLoading ? 'Loading policy graph' : 'Policy graph unavailable'} /> : null}
               {graph
                 ? (
                   <Suspense fallback={<div className="policy-loading" aria-live="polite">Preparing interactive graph…</div>}>
@@ -202,7 +239,7 @@ export function PolicyLibraryView() {
               <i aria-hidden="true">→</i>
               <span><strong>GOV.UK guidance page</strong> is the source document you can open and review</span>
             </aside>
-            <section className="policy-category-grid">
+            {isPolicyListPending && !pages.length ? <ContentSkeleton variant="card-grid" label="Loading policy categories" /> : <section className="policy-category-grid">
               {POLICY_CATEGORIES.map((item) => (
                 <button type="button" key={item.slug} onClick={() => updateQuery({ category: item.slug })}>
                   <span className="policy-category-count">
@@ -218,7 +255,7 @@ export function PolicyLibraryView() {
                   </em>
                 </button>
               ))}
-            </section>
+            </section>}
           </div>
         ) : (
           <div className="policy-hierarchy-detail">
@@ -227,7 +264,8 @@ export function PolicyLibraryView() {
               <aside className="policy-tree-panel">
                 <header><span className="page-kicker">Policy area</span><h2>{categoryLabel(category)}</h2><p>{categoryPages.length} GOV.UK guidance pages</p></header>
                 <div className="policy-tree-list">{categoryPages.map((page) => <button type="button" key={page.id} data-active={page.id === pageId} onClick={() => choosePage(page)}><strong>{page.title}</strong></button>)}</div>
-                {!categoryPages.length && !isLoading ? <div className="list-empty">No pages are currently available in this category.</div> : null}
+                {isPolicyListPending && !categoryPages.length ? <ContentSkeleton variant="list" label="Loading policy pages" /> : null}
+                {!categoryPages.length && !isPolicyListPending ? <div className="list-empty">No pages are currently available in this category.</div> : null}
               </aside>
               <PolicyDocumentContent
                 isLoading={detailLoading}
@@ -237,7 +275,6 @@ export function PolicyLibraryView() {
             </div>
           </div>
         )}
-        {isLoading ? <div className="policy-loading" aria-live="polite">Loading GOV.UK policy structure…</div> : null}
       </main>
     </div>
   )

@@ -1,0 +1,64 @@
+.application-page .guided-flow-footer {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 76px;
+  padding: 12px clamp(22px, 3vw, 38px);
+  border-top: 1px solid #dce6f0;
+  border-radius: 0 0 14px 14px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 -10px 25px rgba(35, 71, 109, 0.05);
+  backdrop-filter: blur(10px);
+}
+
+.application-page .guided-flow-footer > span {
+  justify-self: start;
+  padding-left: 2px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.application-page .guided-flow-footer .secondary-action,
+.application-page .guided-flow-footer .primary-action {
+  min-width: 142px;
+  min-height: 46px;
+  font-size: 14px;
+}
+
+.application-page .guided-flow-footer .primary-action { grid-column: 3; }
+
+@media (max-width: 640px) {
+  .application-page .guided-flow-footer {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .application-page .guided-flow-footer > span { grid-column: 1 / -1; }
+  .application-page .guided-flow-footer .primary-action { grid-column: auto; }
+  .application-page .guided-flow-footer .secondary-action,
+  .application-page .guided-flow-footer .primary-action { min-width: 0; }
+}
+
+@container (max-width: 620px) {
+  .application-page .guided-flow-footer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding-inline: 16px;
+  }
+
+  .application-page .guided-flow-footer > span {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    padding-left: 0;
+  }
+
+  .application-page .guided-flow-footer .primary-action {
+    grid-column: auto;
+  }
+
+  .application-page .guided-flow-footer .secondary-action,
+  .application-page .guided-flow-footer .primary-action {
+    min-width: 0;
+    width: 100%;
+  }
+}

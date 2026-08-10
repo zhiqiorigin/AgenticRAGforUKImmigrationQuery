@@ -12,17 +12,22 @@ function changeLabel(change: WorkflowChange) {
 
 export function WorkflowProposalReview({ proposal, variant }: { proposal: WorkflowProposal; variant: 'compact' | 'full' }) {
   const navigate = useNavigate()
-  const applicationVersion = useApplicationStore((state) => state.application?.version)
+  const applicationRevision = useApplicationStore((state) => state.application?.applicationRevision)
+  const actionStatus = useApplicationStore((state) => state.proposalActionStatus[proposal.id] ?? 'idle')
   const decide = useApplicationStore((state) => state.decideProposalChange)
   const apply = useApplicationStore((state) => state.applyProposal)
   const reject = useApplicationStore((state) => state.rejectProposal)
   const [isExpanded, setIsExpanded] = useState(variant === 'full')
-  const isClosed = proposal.status === 'accepted' || proposal.status === 'rejected'
-  const isStale = !isClosed && (proposal.status === 'stale' || applicationVersion !== proposal.baseWorkflowVersion)
+  const [editedDrafts, setEditedDrafts] = useState<Record<string, string>>({})
+  const isStale = proposal.status === 'stale' || proposal.status === 'expired'
+  const isClosed = proposal.status === 'accepted'
+    || proposal.status === 'rejected'
+    || proposal.status === 'conflicted'
+    || isStale
   const pendingCount = proposal.changes.filter((change) => change.decision === 'pending').length
   const acceptedCount = proposal.changes.filter((change) => change.decision === 'accept' || change.decision === 'edited').length
   const conflictCount = proposal.changes.filter((change) => change.severity === 'conflict').length
-  const canApply = !isStale && pendingCount === 0 && proposal.status !== 'accepted' && proposal.status !== 'rejected'
+  const canApply = proposal.status === 'ready_to_apply' && actionStatus === 'idle'
 
   const summary = useMemo(() => {
     const update = proposal.changes.filter((change) => change.operation === 'update').length
@@ -38,14 +43,15 @@ export function WorkflowProposalReview({ proposal, variant }: { proposal: Workfl
         <div>
           <span className="proposal-kicker">AI 申请建议</span>
           <strong>{proposal.changes.length} 项可能的变更</strong>
-          <p>{summary || '检查申请变更建议'} · 基于版本 {proposal.baseWorkflowVersion}</p>
+          <p>{summary || '检查申请变更建议'} · 基于 revision {proposal.baseApplicationRevision}</p>
         </div>
         {proposal.status === 'accepted' ? <span className="proposal-status accepted">已应用</span> : null}
         {proposal.status === 'rejected' ? <span className="proposal-status rejected">已拒绝</span> : null}
+        {proposal.status === 'conflicted' ? <span className="proposal-status stale">发生冲突</span> : null}
         {isStale ? <span className="proposal-status stale">需要重新比较</span> : null}
       </div>
 
-      {proposal.status !== 'accepted' && proposal.status !== 'rejected' ? (
+      {!isClosed ? (
         <div className="proposal-summary-actions">
           <button className="primary-action" type="button" onClick={() => setIsExpanded((value) => !value)} aria-expanded={isExpanded}>
             {isExpanded ? '收起检查' : '展开并检查'}
@@ -62,11 +68,11 @@ export function WorkflowProposalReview({ proposal, variant }: { proposal: Workfl
         </div>
       ) : null}
 
-      {isExpanded ? (
+      {isExpanded && !isClosed ? (
         <div className="proposal-change-list">
           {isStale ? (
             <div className="proposal-warning">
-              当前申请已更新到版本 {applicationVersion}。这条建议基于版本 {proposal.baseWorkflowVersion} 创建，需要重新比较后才能应用。
+              这条建议的模板或依据已经失效。当前 revision 为 {applicationRevision}，正式表单未被修改。
             </div>
           ) : null}
           {proposal.changes.map((change) => (
@@ -91,8 +97,16 @@ export function WorkflowProposalReview({ proposal, variant }: { proposal: Workfl
                 <label className="proposal-edit-field">
                   <span>编辑后的内容</span>
                   <input
-                    value={change.editedValue ?? ''}
-                    onChange={(event) => decide(proposal.id, change.id, 'edited', event.target.value)}
+                    value={editedDrafts[change.id] ?? change.editedValue ?? ''}
+                    onChange={(event) =>
+                      setEditedDrafts((current) => ({
+                        ...current,
+                        [change.id]: event.target.value,
+                      }))
+                    }
+                    onBlur={(event) =>
+                      void decide(proposal.id, change.id, 'edited', event.target.value)
+                    }
                   />
                 </label>
               ) : null}
@@ -100,24 +114,24 @@ export function WorkflowProposalReview({ proposal, variant }: { proposal: Workfl
                 <button
                   type="button"
                   className={change.decision === 'reject' ? 'selected' : ''}
-                  onClick={() => decide(proposal.id, change.id, 'reject')}
-                  disabled={isStale}
+                  onClick={() => void decide(proposal.id, change.id, 'reject')}
+                  disabled={isStale || actionStatus !== 'idle'}
                 >
                   保留当前内容
                 </button>
                 <button
                   type="button"
                   className={change.decision === 'accept' ? 'selected' : ''}
-                  onClick={() => decide(proposal.id, change.id, 'accept')}
-                  disabled={isStale}
+                  onClick={() => void decide(proposal.id, change.id, 'accept')}
+                  disabled={isStale || actionStatus !== 'idle'}
                 >
                   使用建议
                 </button>
                 <button
                   type="button"
                   className={change.decision === 'edited' ? 'selected' : ''}
-                  onClick={() => decide(proposal.id, change.id, 'edited', change.editedValue ?? change.proposedValue ?? '')}
-                  disabled={isStale}
+                  onClick={() => void decide(proposal.id, change.id, 'edited', change.editedValue ?? change.proposedValue ?? '')}
+                  disabled={isStale || actionStatus !== 'idle'}
                 >
                   编辑后使用
                 </button>
@@ -127,11 +141,11 @@ export function WorkflowProposalReview({ proposal, variant }: { proposal: Workfl
           <div className="proposal-review-footer">
             <span>{pendingCount ? `还有 ${pendingCount} 项需要决定` : `已选择 ${acceptedCount} 项变更`}</span>
             <div>
-              <button type="button" className="secondary-action" onClick={() => reject(proposal.id)} disabled={isStale}>
+              <button type="button" className="secondary-action" onClick={() => void reject(proposal.id)} disabled={isStale || actionStatus !== 'idle'}>
                 拒绝全部建议
               </button>
-              <button type="button" className="primary-action" onClick={() => apply(proposal.id)} disabled={!canApply}>
-                确认所选变更
+              <button type="button" className="primary-action" onClick={() => void apply(proposal.id)} disabled={!canApply}>
+                {actionStatus === 'applying' ? '正在应用…' : '确认所选变更'}
               </button>
             </div>
           </div>

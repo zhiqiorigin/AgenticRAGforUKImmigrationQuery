@@ -37,13 +37,24 @@ This keeps the project ready for React Router, TanStack Query, Zustand, or a des
 ## Environment
 
 ```env
-VITE_BFF_URL=http://localhost:3001/api
+VITE_BFF_URL=/api
+# Optional override; telemetry is disabled during local development and enabled
+# in production unless explicitly set to false.
+VITE_TELEMETRY_ENABLED=false
 ```
 
-If unset, the app uses:
+If unset, the app uses `/api`. Vite proxies this path to the local BFF during
+development, while production serves both the UI and BFF from the same origin.
+This avoids browser CORS preflight requests.
 
-```text
-http://localhost:3001/api
+When enabled, telemetry is buffered in `sessionStorage` and sent only when a
+batch reaches 50 events or approximately 10 KB, with a final best-effort send
+when the page exits. The BFF stores each accepted batch.
+
+To collect telemetry locally, explicitly set:
+
+```env
+VITE_TELEMETRY_ENABLED=true
 ```
 
 ## Commands

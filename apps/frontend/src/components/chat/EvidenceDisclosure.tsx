@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 import type { Citation, QueryResponse } from '../../types/api'
 import { useTranslation } from '../../i18n/useTranslation'
+import { emitTelemetry } from '../../features/telemetry'
+import { ChatMarkdown } from './ChatMarkdown'
 
 function citationHref(citation: Citation) {
   return `/workspace/policies?pageId=${encodeURIComponent(citation.policyPageId ?? '')}`
@@ -44,6 +46,16 @@ function reliabilityCopy(response: QueryResponse, t: (key: string) => string) {
 
 export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
   const { t } = useTranslation()
+
+  if (response.agentState.mode === 'vision') return null
+  const isApplicationWorkflowResponse = Boolean(
+    response.applicationTaskMode
+      || response.applicationProposal
+      || response.applicationProposalUnavailable
+      || response.applicationCaseSelection
+      || response.selectedApplicationCaseRef,
+  )
+  if (isApplicationWorkflowResponse) return null
   const reliability = reliabilityCopy(response, t)
   const citations = response.citations
   const policyLibraryLabel = t('chat.evidence.policyLibrary')
@@ -80,17 +92,25 @@ export function EvidenceDisclosure({ response }: { response: QueryResponse }) {
           {citations.map((citation, index) => (
             <li key={citation.id ?? citation.sourceId}>
               <span className="evidence-source-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-              <article className="evidence-source-card">
+              <details className="evidence-source-card">
+                <summary>
+                  <span className="evidence-source-mark" aria-hidden="true">
+                    <svg viewBox="0 0 16 16"><path d="M4 1.75h5l3 3v9.5H4z" /><path d="M9 1.75v3h3M6.25 8h3.5M6.25 10.5h3.5" /></svg>
+                  </span>
                 <div className="evidence-source-copy">
                   <strong>{citation.title}</strong>
                   <span>{citation.sectionTitle ?? citation.category ?? citationHost(citation, policyLibraryLabel)} · {citationHost(citation, policyLibraryLabel)}</span>
-                  {citation.snippet ? <p>{citation.snippet}</p> : null}
                 </div>
+                <span className="evidence-source-chevron" aria-hidden="true" />
+                </summary>
+                <div className="evidence-source-details">
+                  {citation.snippet ? <ChatMarkdown content={citation.snippet} /> : null}
                 <div className="evidence-source-actions">
-                  {citation.policyPageId ? <Link to={citationHref(citation)}>{t('chat.evidence.viewPolicy')}</Link> : null}
-                  {citation.url ? <a href={citation.url} target="_blank" rel="noreferrer">{t('chat.evidence.openOriginal')} <span aria-hidden="true">↗</span></a> : null}
+                  {citation.policyPageId ? <Link onClick={() => emitTelemetry('citation.opened', { source: 'policy_library' })} to={citationHref(citation)}>{t('chat.evidence.viewPolicy')}</Link> : null}
+                  {citation.url ? <a onClick={() => emitTelemetry('citation.opened', { source: 'govuk' })} href={citation.url} target="_blank" rel="noreferrer">{t('chat.evidence.openOriginal')} <span aria-hidden="true">↗</span></a> : null}
                 </div>
-              </article>
+                </div>
+              </details>
             </li>
           ))}
         </ol>

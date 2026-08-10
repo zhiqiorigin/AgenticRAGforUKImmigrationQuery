@@ -1,0 +1,39 @@
+groups:
+  - name: ukvisacompass
+    rules:
+      - alert: BffHighErrorRate
+        expr: rate(ukvc_bff_http_errors_total[5m]) / clamp_min(rate(ukvc_bff_http_requests_total[5m]), 0.001) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "BFF error rate exceeds 5%" }
+      - alert: PythonUpstreamFailures
+        expr: increase(ukvc_python_upstream_errors_total[10m]) > 5
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Python upstream failures are elevated" }
+      - alert: AgentTimeouts
+        expr: increase(ukvc_agent_lifecycle_total{status="timeout"}[15m]) > 2
+        labels: { severity: warning }
+        annotations: { summary: "Agent timeouts detected" }
+      - alert: AgentClientDisconnects
+        expr: increase(ukvc_agent_lifecycle_total{status="client_disconnect"}[15m]) > 10
+        labels: { severity: info }
+        annotations: { summary: "SSE client disconnect rate is elevated" }
+      - alert: AgentToolFailures
+        expr: increase(ukvc_tool_calls_total{status="failed"}[15m]) > 3
+        labels: { severity: warning }
+        annotations: { summary: "Agent Tool failures are elevated" }
+      - alert: CircuitBreakerOpen
+        expr: increase(ukvc_circuit_events_total{state="open"}[5m]) > 0
+        labels: { severity: critical }
+        annotations: { summary: "Circuit breaker opened — Python backend may be unavailable" }
+      - alert: CircuitBreakerRejecting
+        expr: increase(ukvc_circuit_events_total{state="reject"}[5m]) > 10
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Circuit breaker is rejecting requests — Python backend is down" }
+      - alert: AbnormalTokenGrowth
+        expr: sum(rate(ukvc_model_tokens_total[15m])) > 2 * sum(rate(ukvc_model_tokens_total[6h] offset 15m))
+        for: 15m
+        labels: { severity: info }
+        annotations: { summary: "Model Token consumption increased sharply" }

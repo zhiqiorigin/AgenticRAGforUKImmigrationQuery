@@ -1,7 +1,30 @@
 import { NotFoundException } from '@nestjs/common';
+import { CacheService } from '../common/cache';
 import { PythonBackendClient } from '../python/python-backend.client';
 import { PolicyMapper } from './policy.mapper';
 import { PolicyService } from './policy.service';
+
+function mockCache(): CacheService {
+  const store = new Map<string, unknown>();
+  return {
+    get: jest.fn((key: string) => store.get(key)),
+    set: jest.fn((key: string, value: unknown) => {
+      store.set(key, value);
+    }),
+    del: jest.fn(),
+    clear: jest.fn(),
+    stats: jest.fn(() => ({
+      hits: 0,
+      misses: 0,
+      sets: 0,
+      evictions: 0,
+      size: 0,
+      maxSize: 1000,
+    })),
+    keys: jest.fn(() => []),
+    enabled: true,
+  } as unknown as CacheService;
+}
 
 describe('PolicyService', () => {
   let pythonBackend: { get: jest.Mock };
@@ -12,6 +35,7 @@ describe('PolicyService', () => {
     service = new PolicyService(
       pythonBackend as unknown as PythonBackendClient,
       new PolicyMapper(),
+      mockCache(),
     );
   });
 
@@ -67,13 +91,15 @@ describe('PolicyService', () => {
       url: 'https://www.gov.uk/student-visa/documents-you-must-provide',
       category: 'student-visas',
       page_type: 'guide',
-      content: '## What you need\\n\\nYou must provide a passport and your CAS.',
+      content:
+        '## What you need\\n\\nYou must provide a passport and your CAS.',
       content_hash: 'detail-hash',
     });
 
     await expect(service.getPage('page-1')).resolves.toMatchObject({
       id: 'page-1',
-      content: '## What you need\\n\\nYou must provide a passport and your CAS.',
+      content:
+        '## What you need\\n\\nYou must provide a passport and your CAS.',
     });
     expect(pythonBackend.get).toHaveBeenCalledWith('/api/documents/page-1');
   });
@@ -171,9 +197,9 @@ describe('PolicyService', () => {
   it('returns not found when no page matches a GOV.UK URL', async () => {
     pythonBackend.get.mockResolvedValue({ total: 0, items: [] });
 
-    await expect(service.getPageByUrl('https://www.gov.uk/missing')).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      service.getPageByUrl('https://www.gov.uk/missing'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('returns read-only source status from documents and knowledge base state', async () => {

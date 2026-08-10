@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import type { AgenticChatResponseDto } from '../chat/dto/chat-response.dto';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import {
   ConversationMessageRecord,
   ConversationRecordEntity,
@@ -8,9 +9,16 @@ import {
 } from './entities/conversation.entity';
 
 export interface ConversationsPersistence {
-  createConversation(values: Partial<ConversationRecordEntity>): ConversationRecordEntity;
-  saveConversation(record: ConversationRecordEntity): Promise<ConversationRecordEntity>;
-  findOwned(id: string, userId?: string): Promise<ConversationRecordEntity | null>;
+  createConversation(
+    values: Partial<ConversationRecordEntity>,
+  ): ConversationRecordEntity;
+  saveConversation(
+    record: ConversationRecordEntity,
+  ): Promise<ConversationRecordEntity>;
+  findOwned(
+    id: string,
+    userId?: string,
+  ): Promise<ConversationRecordEntity | null>;
   findByPythonId(
     pythonConversationId: string,
     userId?: string,
@@ -26,6 +34,12 @@ export interface ConversationsPersistence {
     conversation: ConversationRecordEntity,
     messages: ConversationMessageRecord[],
   ): Promise<ConversationRecordEntity>;
+  updateLatestAssistantResponse(
+    conversationId: string,
+    response: AgenticChatResponseDto,
+  ): Promise<void>;
+  reorderOwned(orderedIds: string[], userId?: string): Promise<boolean>;
+  deleteOwned(id: string, userId?: string): Promise<boolean>;
 }
 
 @Injectable()
@@ -66,12 +80,44 @@ export class ConversationsRepository implements ConversationsPersistence {
     offset: number,
     userId?: string,
   ) {
-    return this.conversations.findAndCount({
-      where: userId ? { status, userId } : { status },
-      order: { updatedAt: 'DESC' },
-      take: limit,
-      skip: offset,
+    const query = this.conversations
+      .createQueryBuilder('conversation')
+      .where('conversation.status = :status', { status });
+    if (userId) query.andWhere('conversation.userId = :userId', { userId });
+    return query
+      .orderBy('conversation.sortOrder', 'ASC')
+      .addOrderBy('conversation.updatedAt', 'DESC')
+      .take(limit)
+      .skip(offset)
+      .getManyAndCount();
+  }
+
+  reorderOwned(orderedIds: string[], userId?: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const records = await manager.find(ConversationRecordEntity, {
+        where: userId
+          ? { id: In(orderedIds), userId, status: 'active' }
+          : { id: In(orderedIds), status: 'active' },
+      });
+      if (records.length !== orderedIds.length) return false;
+      const byId = new Map(records.map((record) => [record.id, record]));
+      await manager.save(
+        ConversationRecordEntity,
+        orderedIds.map((id, index) => {
+          const record = byId.get(id)!;
+          record.sortOrder = index + 1;
+          return record;
+        }),
+      );
+      return true;
     });
+  }
+
+  async deleteOwned(id: string, userId?: string) {
+    const result = await this.conversations.delete(
+      userId ? { id, userId } : { id },
+    );
+    return result.affected === 1;
   }
 
   getMessages(id: string) {
@@ -91,9 +137,25 @@ export class ConversationsRepository implements ConversationsPersistence {
       return saved;
     });
   }
+
+  async updateLatestAssistantResponse(
+    conversationId: string,
+    response: AgenticChatResponseDto,
+  ) {
+    const latest = await this.messages.findOne({
+      where: { conversationId, role: 'assistant' },
+      order: { createdAt: 'DESC' },
+    });
+    if (!latest) return;
+    latest.response = response;
+    latest.text = response.answer;
+    await this.messages.save(latest);
+  }
 }
 
-export class InMemoryConversationsPersistence implements ConversationsPersistence {
+export class InMemoryConversationsPersistence
+  implements ConversationsPersistence
+{
   private readonly conversations = new Map<string, ConversationRecordEntity>();
   private readonly messages = new Map<string, ConversationMessageRecord[]>();
 
@@ -133,7 +195,11 @@ export class InMemoryConversationsPersistence implements ConversationsPersistenc
     const records = [...this.conversations.values()]
       .filter((record) => record.status === status)
       .filter((record) => !userId || record.userId === userId)
-      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+      .sort(
+        (a, b) =>
+          (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+          b.updatedAt.getTime() - a.updatedAt.getTime(),
+      );
     return [records.slice(offset, offset + limit), records.length];
   }
 
@@ -156,5 +222,45 @@ export class InMemoryConversationsPersistence implements ConversationsPersistenc
     }
     this.messages.set(conversation.id, [...existing, ...messages]);
     return conversation;
+  }
+
+  async updateLatestAssistantResponse(
+    conversationId: string,
+    response: AgenticChatResponseDto,
+  ) {
+    const messages = this.messages.get(conversationId) ?? [];
+    const latest = [...messages]
+      .reverse()
+      .find((message) => message.role === 'assistant');
+    if (!latest) return;
+    latest.response = response;
+    latest.text = response.answer;
+    latest.updatedAt = new Date();
+  }
+
+  async reorderOwned(orderedIds: string[], userId?: string) {
+    const records = orderedIds.map((id) => this.conversations.get(id));
+    if (
+      records.some(
+        (record) =>
+          !record ||
+          record.status !== 'active' ||
+          (userId && record.userId !== userId),
+      )
+    ) {
+      return false;
+    }
+    records.forEach((record, index) => {
+      record!.sortOrder = index + 1;
+    });
+    return true;
+  }
+
+  async deleteOwned(id: string, userId?: string) {
+    const record = this.conversations.get(id);
+    if (!record || (userId && record.userId !== userId)) return false;
+    this.conversations.delete(id);
+    this.messages.delete(id);
+    return true;
   }
 }

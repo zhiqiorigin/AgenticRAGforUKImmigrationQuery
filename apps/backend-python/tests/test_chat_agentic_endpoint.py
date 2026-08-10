@@ -6,7 +6,11 @@ from fastapi.testclient import TestClient
 
 from app.api import chat as chat_api
 from app.core.memory.conversation_memory import ConversationNotFoundError, InvalidConversationIdError
-from app.core.agent_core.runtime.events import current_agent_event_emitter
+from app.core.agent_core.runtime.events import (
+    AgentRunEventEmitter,
+    PublicEventStore,
+    current_agent_event_emitter,
+)
 from app.schemas.agent_events import PublicActivityStatus
 from app.schemas.chat import RAGQueryRequest
 from app.database import get_db
@@ -195,8 +199,16 @@ def test_agentic_endpoint_returns_404_for_missing_conversation_id(client, monkey
     assert fake_db.rolled_back is True
 
 
-def test_agentic_stream_emits_real_lifecycle_and_commits_before_final(client):
+def test_agentic_stream_emits_real_lifecycle_and_commits_before_final(client, monkeypatch):
     test_client, fake_agent_service, fake_db = client
+    sleep_delays = []
+    original_sleep = asyncio.sleep
+
+    async def tracked_sleep(delay):
+        sleep_delays.append(delay)
+        await original_sleep(0)
+
+    monkeypatch.setattr(chat_api.asyncio, "sleep", tracked_sleep)
 
     response = test_client.post(
         "/api/chat/agentic/stream",
@@ -219,6 +231,7 @@ def test_agentic_stream_emits_real_lifecycle_and_commits_before_final(client):
     ]
     assert answer_deltas
     assert "".join(answer_deltas) == events[-1]["response"]["answer"]
+    assert sleep_delays.count(chat_api.PUBLIC_ANSWER_DELTA_INTERVAL_SECONDS) == len(answer_deltas)
     assert [event["sequence"] for event in events] == list(range(len(events)))
     assert events[1]["name"] == "understanding_question"
     assert events[1]["status"] == "started"
@@ -227,6 +240,30 @@ def test_agentic_stream_emits_real_lifecycle_and_commits_before_final(client):
     assert fake_agent_service.calls[0]["run_id"] == events[0]["runId"]
     assert fake_db.committed is True
     assert fake_db.rolled_back is False
+
+
+def test_agentic_stream_replays_only_events_after_client_cursor(client, monkeypatch):
+    test_client, _fake_agent_service, _fake_db = client
+    store = PublicEventStore()
+    emitter = AgentRunEventEmitter(run_id="resume-run", store=store)
+    emitter.emit_run_started()
+    emitter.emit_status(phase="planning", label="Already delivered")
+    monkeypatch.setattr(chat_api, "get_public_event_store", lambda: store)
+
+    response = test_client.post(
+        "/api/chat/agentic/stream",
+        json={
+            "question": "How much does a family visa cost?",
+            "run_id": "resume-run",
+            "after_sequence": 0,
+        },
+    )
+
+    events = stream_events(response)
+    assert events[0]["sequence"] == 1
+    assert events[0]["type"] == "agent.status"
+    assert all(event["sequence"] > 0 for event in events)
+    assert all(event["type"] != "run_started" for event in events)
 
 
 def test_agentic_stream_rolls_back_and_returns_safe_error(client, monkeypatch):
